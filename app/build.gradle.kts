@@ -22,8 +22,10 @@ android {
         applicationId = "com.crushlauncher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI passes -PcrushVersion=1.2.3 from the release tag. versionCode = major*10000 + minor*100 + patch.
+        val crushVersion = (project.findProperty("crushVersion") as String?) ?: "0.1.0"
+        versionName = crushVersion
+        versionCode = crushVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
     }
 
     buildFeatures {
