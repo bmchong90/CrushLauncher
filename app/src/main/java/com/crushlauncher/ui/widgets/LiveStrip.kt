@@ -31,7 +31,7 @@ fun LiveStrip(modifier: Modifier = Modifier) {
         modifier = modifier,
     ) { items, c ->
         val n = widgets.size
-        val gap = 14.dp.roundToPx()
+        val gap = 8.dp.roundToPx()
         val ruleW = 1.dp.roundToPx()
         var x = 0
         var left = c.maxWidth

@@ -81,6 +81,9 @@ import com.crushlauncher.ui.theme.CrushIcons
 import com.crushlauncher.ui.theme.CrushMotion
 import com.crushlauncher.ui.theme.CrushSpace
 import com.crushlauncher.ui.theme.CrushType
+import com.crushlauncher.ui.theme.LocalSizes
+import com.crushlauncher.ui.theme.heroFractions
+import androidx.compose.ui.platform.LocalDensity
 import com.crushlauncher.ui.theme.glass
 import com.crushlauncher.ui.theme.grain
 import com.crushlauncher.ui.widgets.StripDivider
@@ -119,8 +122,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-private const val HERO_LARGE = 0.55f
-private const val HERO_SMALL = 0.36f // leaves room for exactly two full rows
 
 /** Home scrolls whole rows itself (the focused row snaps to the top), so focus must not scroll the column too. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -255,8 +256,10 @@ fun HomeScreen(
         // Keeps dim text readable over a bright photo (darker where the rows are); the light and the grain stop the dark page banding.
         Box(Modifier.fillMaxSize().softLight().background(wallpaperScrim).grain(0.045f))
         MusicBackdrop()
-        val heroFraction = animateFloatAsState(if (inContent) HERO_SMALL else HERO_LARGE, CrushMotion.snap(), label = "hero")
+        val sizes = LocalSizes.current
         val screenHeight = constraints.maxHeight
+        val (heroLarge, heroSmall) = heroFractions(sizes.card.value, sizes.textScale, screenHeight / LocalDensity.current.density)
+        val heroFraction = animateFloatAsState(if (inContent) heroSmall else heroLarge, CrushMotion.snap(), label = "hero")
         Column(Modifier.fillMaxSize()) {
             AnimatedVisibility(
                 visible = !inContent,
@@ -266,14 +269,14 @@ fun HomeScreen(
                 // One quiet glass island, detached from the edges: time | music | weather | tickers | actions.
                 Box(Modifier.fillMaxWidth().padding(start = CrushDims.ScreenPadding, end = CrushDims.ScreenPadding, top = CrushSpace.M, bottom = CrushSpace.S)) {
                     Row(
-                        Modifier.fillMaxWidth().glass(RoundedCornerShape(50)).padding(horizontal = CrushSpace.L, vertical = CrushSpace.S),
+                        Modifier.fillMaxWidth().glass(RoundedCornerShape(50), Color.Black.copy(alpha = 0.4f)).padding(horizontal = CrushSpace.M, vertical = CrushSpace.S),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (showLiveStrip) {
                             LiveStrip(Modifier.weight(1f))
-                            Spacer(Modifier.width(14.dp))
+                            Spacer(Modifier.width(8.dp))
                             StripDivider()
-                            Spacer(Modifier.width(14.dp))
+                            Spacer(Modifier.width(8.dp))
                         } else Spacer(Modifier.weight(1f))
                         Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
                             UpdateBadge(onOpenUpdates)
@@ -300,7 +303,8 @@ fun HomeScreen(
             }) else null)
             CompositionLocalProvider(LocalBringIntoViewSpec provides NoFocusScroll) { LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                // The bottom inset hides the next row's title, which would otherwise show sliced by the screen edge under two full rows.
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(bottom = CrushSpace.M + CrushSpace.Xs),
                 verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap),
                 contentPadding = PaddingValues(top = CrushSpace.S, bottom = 64.dp), // room to bring the last page to the top
             ) {
@@ -425,9 +429,11 @@ private val tileFill = Brush.linearGradient(listOf(CrushColors.SurfaceHigh, Crus
 @Composable
 private fun ContentCard(item: ContentItem, modifier: Modifier, onLongClick: () -> Unit, onFocused: () -> Unit) {
     val context = LocalContext.current
+    val card = LocalSizes.current.card
+    val small = card < 130.dp // the tile text has to fit a 120 dp card
     var focused by remember { mutableStateOf(false) }
     Column(
-        Modifier.width(CrushDims.TileWidth).onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
+        Modifier.width(card).onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
         verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs),
     ) {
         CrushCard(
@@ -444,7 +450,7 @@ private fun ContentCard(item: ContentItem, modifier: Modifier, onLongClick: () -
                         Text(it.uppercase(), style = CrushType.Eyebrow, fontSize = 10.sp, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopStart).padding(CrushSpace.S + 2.dp))
                     }
                     Text(
-                        item.title, fontSize = CrushType.Label, fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        item.title, fontSize = if (small) CrushType.Caption else CrushType.Label, fontWeight = FontWeight.Medium, maxLines = if (small) 2 else 3, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.align(Alignment.BottomStart).padding(CrushSpace.S + 2.dp),
                     )
                 }

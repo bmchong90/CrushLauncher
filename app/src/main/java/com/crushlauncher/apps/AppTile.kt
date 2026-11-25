@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
 import com.crushlauncher.ui.theme.CrushMotion
+import com.crushlauncher.ui.theme.LocalSizes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -93,7 +94,7 @@ fun AppTile(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier
-            .width(CrushDims.TileWidth)
+            .width(LocalSizes.current.card)
             .aspectRatio(16f / 9f)
             .onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
     ) {
@@ -104,11 +105,11 @@ fun AppTile(
             } else {
                 Column(
                     // The app's colour, muted towards the card surface so a row of icons stays quiet.
-                    Modifier.fillMaxSize().background(lerp(CrushColors.Surface, a?.color ?: CrushColors.Surface, 0.6f)).padding(CrushSpace.S),
-                    verticalArrangement = Arrangement.spacedBy(CrushSpace.S, Alignment.CenterVertically),
+                    Modifier.fillMaxSize().background(lerp(CrushColors.Surface, a?.color ?: CrushColors.Surface, 0.6f)).padding(horizontal = CrushSpace.S, vertical = CrushSpace.Xs),
+                    verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (a != null) Image(a.image, null, Modifier.size(48.dp))
+                    if (a != null) Image(a.image, null, Modifier.size(LocalSizes.current.card * 0.28f))
                     Text(app.label, fontSize = CrushType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                 }
             }

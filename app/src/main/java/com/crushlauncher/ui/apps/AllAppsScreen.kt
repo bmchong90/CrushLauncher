@@ -32,6 +32,7 @@ import com.crushlauncher.apps.AppEntry
 import com.crushlauncher.apps.AppMenu
 import com.crushlauncher.apps.AppTile
 import com.crushlauncher.ui.theme.CrushDims
+import com.crushlauncher.ui.theme.LocalSizes
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -72,7 +73,7 @@ fun AllAppsScreen(apps: List<AppEntry>, onLaunch: (AppEntry) -> Unit, onBack: ()
     Column(Modifier.fillMaxSize().padding(horizontal = CrushDims.ScreenPadding, vertical = 24.dp)) {
         Text("All apps", fontSize = CrushType.Title, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.padding(bottom = CrushSpace.S))
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(CrushDims.TileWidth + 16.dp),
+            columns = GridCells.Adaptive(LocalSizes.current.card + 16.dp),
             contentPadding = PaddingValues(vertical = 16.dp, horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),

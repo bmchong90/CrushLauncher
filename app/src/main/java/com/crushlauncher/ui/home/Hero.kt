@@ -22,6 +22,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
+import com.crushlauncher.ui.theme.LocalSizes
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -88,7 +90,7 @@ fun Hero(stateProvider: () -> HeroState?, modifier: Modifier, dots: Pair<Int, In
                         null,
                         Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
-                        alignment = Alignment.CenterEnd,
+                        alignment = BiasAlignment(1f, -0.5f), // keeps heads in frame
                     )
                     // Darkens inside the dissolving layer, so bright art and text baked into it never fight the title.
                     Box(Modifier.fillMaxSize().background(sideScrim))
@@ -119,12 +121,14 @@ private fun HeroText(s: HeroState, modifier: Modifier) {
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Unit) { enter.animateTo(1f, CrushMotion.fade(260)) }
     Column(
-        modifier.fillMaxWidth(0.52f).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.S)
+        modifier.fillMaxWidth(0.6f).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.L)
             .graphicsLayer { alpha = enter.value; translationY = (1f - enter.value) * 8.dp.toPx() },
         verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs),
     ) {
         s.subtitle?.let { Text(it.uppercase(), style = CrushType.Eyebrow.copy(shadow = textShadow), color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        Text(s.title, style = CrushType.Hero.copy(shadow = textShadow), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // The title has its own size setting, so the text scale is divided back out.
+        val sizes = LocalSizes.current
+        Text(s.title, style = CrushType.Hero.copy(fontSize = sizes.title / sizes.textScale, shadow = textShadow), maxLines = 2, overflow = TextOverflow.Ellipsis)
         s.description?.let {
             Text(it, style = LocalTextStyle.current.copy(fontSize = CrushType.Label, color = CrushColors.TextDim, shadow = textShadow), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }

@@ -40,6 +40,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.Bezel
+import com.crushlauncher.ui.theme.NoTextScale
 import com.crushlauncher.ui.theme.CrushFont
 import androidx.compose.ui.unit.sp
 import com.crushlauncher.ui.theme.CrushDims
@@ -53,9 +54,13 @@ private val shadow = Shadow(Color.Black.copy(alpha = 0.8f), blurRadius = 10f)
 private fun style(size: androidx.compose.ui.unit.TextUnit, dim: Boolean = false) =
     TextStyle(fontFamily = CrushFont, fontSize = size, fontFeatureSettings = "tnum", letterSpacing = 0.sp, color = if (dim) CrushColors.TextDim else CrushColors.Text, shadow = shadow)
 
+/** The player keeps its own sizes: the text-size setting does not apply here. */
+@Composable
+fun PlayerScreen(onBack: () -> Unit) = NoTextScale { PlayerContent(onBack) }
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun PlayerScreen(onBack: () -> Unit) {
+private fun PlayerContent(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val levels = rememberAudioLevels()
     val link by Spotify.link.collectAsState()

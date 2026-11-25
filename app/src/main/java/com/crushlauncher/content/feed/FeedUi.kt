@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.crushlauncher.ui.theme.Bezel
+import com.crushlauncher.ui.theme.LocalSizes
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -156,9 +157,11 @@ private val tileFill = Brush.linearGradient(listOf(CrushColors.SurfaceHigh, Crus
 /** Image-led: the headline sits on a bottom scrim. Without an image it is a typographic tile with an accent rule. */
 @Composable
 private fun HeadlineCard(item: FeedItem, modifier: Modifier, onClick: () -> Unit, onFocused: () -> Unit) {
+    val card = LocalSizes.current.card
+    val ratio = card.value / 176f // 240 x 120 at the largest card size
     CrushCard(
         onClick = onClick,
-        modifier = modifier.width(240.dp).height(120.dp).onFocusChanged { if (it.hasFocus) onFocused() },
+        modifier = modifier.width(240.dp * ratio).height(120.dp * ratio).onFocusChanged { if (it.hasFocus) onFocused() },
     ) {
         Box(Modifier.fillMaxSize()) {
             if (item.imageUrl != null) {
@@ -166,15 +169,16 @@ private fun HeadlineCard(item: FeedItem, modifier: Modifier, onClick: () -> Unit
                 Box(Modifier.fillMaxSize().background(cardScrim))
             } else {
                 Box(Modifier.fillMaxSize().background(tileFill))
-                Box(Modifier.padding(start = CrushSpace.M, top = CrushSpace.M).width(20.dp).height(2.dp).background(CrushColors.Accent))
+                if (card >= 160.dp) Box(Modifier.padding(start = CrushSpace.M, top = CrushSpace.M).width(20.dp).height(2.dp).background(CrushColors.Accent)) // no room for it on smaller cards
             }
             Column(
                 Modifier.align(Alignment.BottomStart).padding(CrushSpace.M - 4.dp),
                 verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs),
             ) {
+                // The title takes what the source line leaves: two lines on small cards, three otherwise, never overlapping.
                 Text(
-                    item.title, fontSize = if (item.imageUrl != null) CrushType.Label else CrushType.Body,
-                    maxLines = if (item.imageUrl != null) 2 else 3, overflow = TextOverflow.Ellipsis,
+                    item.title, fontSize = if (card < 130.dp) CrushType.Caption else CrushType.Label, fontWeight = FontWeight.Medium,
+                    maxLines = if (card < 130.dp) 2 else 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
                 Text(age(item), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

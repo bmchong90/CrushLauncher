@@ -40,7 +40,7 @@ class CrushDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwne
         val id = runCatching { runBlocking { Prefs(this@CrushDreamService).string("screensaver.id", first).first() } }
             .getOrDefault(first)
         val view = ComposeView(this).apply {
-            setContent { CrushTheme { Screensavers.byId(id).content() } }
+            setContent { CrushTheme(sized = false) { Screensavers.byId(id).content() } }
         }
         // Compose finds the owners from the window root, so set them on the decor view too.
         for (v in listOf(window.decorView, view)) {

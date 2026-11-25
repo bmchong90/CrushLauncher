@@ -73,7 +73,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(CrushSpace.M))
         Row(Modifier.fillMaxSize()) {
             // Compact rows so every section fits at 1080p; if more are added the list scrolls with focus.
-            Column(Modifier.fillMaxWidth(0.3f).fillMaxHeight().focusGroup().verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxWidth(0.3f).fillMaxHeight().focusGroup().verticalScroll(rememberScrollState()).padding(CrushSpace.S)) { // padding: the scroll area would clip the focus ring
                 sections.forEachIndexed { i, s ->
                     CrushSurface(
                         onClick = { runCatching { content.requestFocus() } },

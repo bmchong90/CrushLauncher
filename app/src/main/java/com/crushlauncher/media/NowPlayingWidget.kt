@@ -53,7 +53,7 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
     CrushSurface(
         onClick = onOpenPlayer,
         shape = RoundedCornerShape(50),
-        modifier = Modifier.widthIn(max = 200.dp).onKeyEvent { e ->
+        modifier = Modifier.widthIn(max = 164.dp).onKeyEvent { e ->
             val k = e.key
             if (e.type == KeyEventType.KeyDown && (k == Key.MediaPlayPause || k == Key.MediaPlay || k == Key.MediaPause)) {
                 Spotify.toggle(); true

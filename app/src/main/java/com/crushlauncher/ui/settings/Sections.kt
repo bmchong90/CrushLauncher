@@ -54,6 +54,7 @@ import com.crushlauncher.update.UpdateSettings
 import com.crushlauncher.ui.dpadLeavesField
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushSpace
+import com.crushlauncher.ui.theme.sizeIndex
 import kotlinx.coroutines.launch
 
 fun defaultSections(allApps: List<AppEntry>) = listOf(
@@ -109,6 +110,10 @@ fun AppearanceSettings() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Size", fontSize = CrushType.Heading)
+        SizeChoice("Title size", "size.title")
+        SizeChoice("Text size", "size.text")
+        SizeChoice("Card size", "size.cards")
         Text("Home wallpaper (shown when there is no artwork)", fontSize = CrushType.Body)
         val active = (parseWallpaper(current) as? Wallpaper.Preset)?.preset
         Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
@@ -128,6 +133,26 @@ fun AppearanceSettings() {
         CrushField(url, { url = it; error = null }, "https://…", Modifier.fillMaxWidth(), KeyboardType.Uri, onDone = ::apply)
         error?.let { Text(it, fontSize = CrushType.Label, color = CrushColors.Down) }
         CrushButton(onClick = ::apply) { Text("Use this URL") }
+    }
+}
+
+/** Small / Medium / Large as three rows; applied live (the theme reads the pref). */
+@Composable
+private fun SizeChoice(title: String, key: String) {
+    val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
+    val scope = rememberCoroutineScope()
+    val current = sizeIndex(prefs.string(key, "").collectAsState("").value)
+    Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
+        Text(title, fontSize = CrushType.Body, color = CrushColors.TextDim)
+        listOf("Small", "Medium", "Large").forEachIndexed { i, label ->
+            CrushListItem(
+                selected = i == current,
+                onClick = { scope.launch { prefs.setString(key, label.lowercase()) } },
+                headlineContent = { Text(label, fontSize = CrushType.Body) },
+                trailingContent = { if (i == current) Text("Selected", fontSize = CrushType.Label) },
+            )
+        }
     }
 }
 

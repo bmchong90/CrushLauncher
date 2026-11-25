@@ -6,6 +6,19 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import com.crushlauncher.data.Prefs
+import kotlinx.coroutines.flow.combine
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -55,7 +68,7 @@ object CrushType {
     val Caption = 12.sp
 
     /** Editorial hero title: tight and heavy. */
-    val Hero = TextStyle(fontFamily = CrushFont, fontSize = 40.sp, lineHeight = 1.05.em, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.9).sp)
+    val Hero = TextStyle(fontFamily = CrushFont, fontSize = 28.sp, lineHeight = 1.1.em, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.022).em)
 
     /** Small uppercase label above a title; pass the text uppercased. */
     val Eyebrow = TextStyle(fontFamily = CrushFont, fontSize = Caption, fontWeight = FontWeight.Medium, letterSpacing = 1.6.sp)
@@ -76,8 +89,38 @@ object CrushSpace {
 object CrushDims {
     val ScreenPadding = CrushSpace.Xl
     val RowGap = CrushSpace.S
-    val TileWidth = 176.dp
 }
+
+/** Settings > Appearance > Size: the preview title, all other text (a scale) and the card width. */
+data class CrushSizes(val title: TextUnit = 28.sp, val textScale: Float = 1f, val card: Dp = 144.dp)
+
+val LocalSizes = compositionLocalOf { CrushSizes() }
+
+/** The density before the text scale, for screens that keep their own sizes (player, screensavers). */
+val LocalBaseDensity = staticCompositionLocalOf<Density?> { null }
+
+internal val TITLE_SP = listOf(24, 28, 36)
+internal val TEXT_SCALE = listOf(0.9f, 1f, 1.15f)
+internal val CARD_DP = listOf(120, 144, 176)
+internal const val CARD_REFERENCE_DP = 176f // the card width the hero fractions were tuned for
+
+/** "small" / "medium" / "large"; anything else (including nothing stored) is medium. */
+fun sizeIndex(raw: String?) = when (raw) { "small" -> 0; "large" -> 2; else -> 1 }
+
+fun crushSizes(title: String?, text: String?, cards: String?) =
+    CrushSizes(TITLE_SP[sizeIndex(title)].sp, TEXT_SCALE[sizeIndex(text)], CARD_DP[sizeIndex(cards)].dp)
+
+/**
+ * Hero height as a fraction of the screen for (large hero, small hero). Tuned at 176 dp cards and normal text so that
+ * the small hero leaves room for exactly two rows: every row-height dp that cards save goes to the hero, every dp
+ * that larger text adds to a row's title and caption comes off it.
+ */
+fun heroFractions(cardDp: Float, textScale: Float, screenDp: Float): Pair<Float, Float> {
+    val perRow = (CARD_REFERENCE_DP - cardDp) * 9f / 16f - ROW_TEXT_DP * (textScale - 1f)
+    return (0.55f + perRow / screenDp) to (0.36f + 2 * perRow / screenDp)
+}
+
+private const val ROW_TEXT_DP = 34f // title + caption of a row at scale 1
 
 /** Shared motion: critically damped springs for focus and size, one soft ease-out curve for fades and screen changes. */
 object CrushMotion {
@@ -97,8 +140,31 @@ private fun Typography.geist() = Typography(
     labelLarge.geist(), labelMedium.geist(), labelSmall.geist(),
 )
 
+/** Drops the text scale for content that keeps its own sizes. */
 @Composable
-fun CrushTheme(content: @Composable () -> Unit) {
+fun NoTextScale(content: @Composable () -> Unit) {
+    val base = LocalBaseDensity.current
+    if (base == null) content() else CompositionLocalProvider(LocalDensity provides base, content = content)
+}
+
+/** [sized] false (screensaver service) skips the user's sizes. Until they are read nothing is drawn: no jump from the defaults. */
+@Composable
+fun CrushTheme(sized: Boolean = true, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val read = if (sized) remember { sizesFlow(Prefs(context)) }.collectAsState(null).value else CrushSizes()
+    if (read == null) { Box(Modifier.fillMaxSize().background(CrushColors.Background)); return }
+    val base = LocalDensity.current
+    CompositionLocalProvider(
+        LocalBaseDensity provides base,
+        LocalDensity provides Density(base.density, base.fontScale * read.textScale),
+        LocalSizes provides read,
+    ) { ThemedContent(content) }
+}
+
+private fun sizesFlow(prefs: Prefs) = combine(prefs.string("size.title", ""), prefs.string("size.text", ""), prefs.string("size.cards", "")) { t, x, c -> crushSizes(t, x, c) }
+
+@Composable
+private fun ThemedContent(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = CrushColors.Accent,
