@@ -1,0 +1,12 @@
+.gradle/
+.kotlin/
+.idea/
+build/
+captures/
+*.iml
+local.properties
+
+# Signing and secrets: never commit (public repo)
+*.jks
+*.keystore
+keystore.properties
