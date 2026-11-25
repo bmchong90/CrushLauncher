@@ -132,7 +132,7 @@ private val wallpaperScrim = Brush.verticalGradient(0f to Color.Black.copy(alpha
 private val Keyline = 132.dp
 private val DockShift = 16.dp
 private val BottomFade = 56.dp
-private const val OpenAreaFraction = 0.38f
+private const val OpenAreaFraction = 0.48f
 
 private class AppSection(val id: String, val title: String, val apps: List<AppEntry>)
 
