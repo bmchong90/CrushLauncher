@@ -1,5 +1,8 @@
 package com.crushlauncher.ui.home
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.height
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -185,19 +188,21 @@ fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem
             // Lines are reserved, not sized to the text, and the hint is always laid out: otherwise focus or a shorter/longer
             // headline or excerpt would change the block's height and move the text and dots.
             Crossfade(item, Modifier.fillMaxWidth().graphicsLayer { alpha = textAlpha }, animationSpec = tween(FADE_MS, easing = CrushMotion.Ease), label = "article-text") { a ->
-                Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
+                // Room for two headline and three excerpt lines; a shorter headline pulls the excerpt up instead of leaving a hole.
+                val room = with(LocalDensity.current) { ((CrushType.Caption.value + LocalSizes.current.title.value * 0.9f * 2 + CrushType.Label.value * 3) * 1.25f).sp.toDp() } + CrushSpace.Xs * 2
+                Column(Modifier.height(room), verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
                     Text(age(a).uppercase(), style = CrushType.Eyebrow, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(a.title, fontSize = LocalSizes.current.title * 0.9f, fontWeight = FontWeight.Medium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(if (a.summary.isBlank()) "" else a.summary, fontSize = CrushType.Label, color = CrushColors.TextDim.copy(alpha = 0.75f), minLines = 3, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(a.title, fontSize = LocalSizes.current.title * 0.9f, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(a.summary, fontSize = CrushType.Label, color = CrushColors.TextDim.copy(alpha = 0.75f), maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.Xs + 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 repeat(articles.pool.size) { Box(Modifier.size(5.dp).background(Color.White.copy(alpha = if (it == articles.at) (if (isFocused) 0.8f else 0.4f) else 0.15f), CircleShape)) }
                 Text("Read", fontSize = CrushType.Caption, fontWeight = FontWeight.Medium, color = CrushColors.Text,
                     modifier = Modifier.padding(start = CrushSpace.S)
+                        .graphicsLayer { alpha = pill; scaleX = 0.9f + 0.1f * pill; scaleY = scaleX }
                         .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
-                        .padding(horizontal = 10.dp, vertical = 3.dp)
-                        .graphicsLayer { alpha = pill; scaleX = 0.9f + 0.1f * pill; scaleY = scaleX })
+                        .padding(horizontal = 10.dp, vertical = 3.dp))
             }
         }
     }

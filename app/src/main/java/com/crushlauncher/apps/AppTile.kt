@@ -206,7 +206,7 @@ fun AppIconTile(
             contentColor = CrushColors.Text, focusedContentColor = CrushColors.Text, pressedContentColor = CrushColors.Text,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(glow.copy(alpha = 0.2f), 18.dp)),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(glow.copy(alpha = 0.1f), 12.dp)),
     ) {
         Column(Modifier.padding(vertical = CrushSpace.S), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(CrushSpace.S - 2.dp)) {
             Box(Modifier.size(PhoneIconDp * ratio).clip(RoundedCornerShape(12.dp * ratio))) { // the space is kept while the icon loads

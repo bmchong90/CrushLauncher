@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -89,16 +88,6 @@ fun UpdateSettings() {
             if (pending) Text("Allow installs first, then download.", fontSize = CrushType.Label)
             CrushButton(onClick = { Updater.openInstallSettings(context) }) { Text("Allow installs", fontSize = CrushType.Body) }
         }
-    }
-}
-
-/** Renders nothing unless an update is available. */
-@Composable
-fun UpdateBadge(onClick: () -> Unit) {
-    val state by Updater.state.collectAsState()
-    if (state !is UpdateState.Available && state !is UpdateState.Ready) return
-    CrushButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-        Text("Update available", fontSize = CrushType.Label)
     }
 }
 

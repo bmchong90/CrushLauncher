@@ -227,11 +227,12 @@ fun LiveBar(
     onOpenSection: (String) -> Unit,
     onFocusInside: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    onOpenWeather: () -> Unit = {},
 ) {
     val strip = remember { StripState() }
     strip.openSection = onOpenSection
-    strip.openWeather = onOpenWeather
+    var weather by remember { mutableStateOf(false) }
+    strip.openWeather = { weather = true }
+    if (weather) WeatherDetails({ weather = false }) { weather = false; onOpenSection("livestrip") }
     val expanded = state == BarState.Expanded
     val docked = state == BarState.Docked || (state == BarState.Hidden && scroll == BarScroll.DockThenHide)
     strip.expanded = expanded
@@ -244,7 +245,7 @@ fun LiveBar(
     val away by remember { derivedStateOf { hid.value >= 0.999f } }
     if (away && state == BarState.Hidden) return
     val shape = remember { barShape(e, d) }
-    val update = Updater.state.collectAsState().value is UpdateState.Available
+    val update = Updater.state.collectAsState().value.let { it is UpdateState.Available || it is UpdateState.Ready }
     CompositionLocalProvider(LocalStrip provides strip) {
         Box(
             modifier.fillMaxWidth()
