@@ -69,6 +69,7 @@ import com.crushlauncher.media.LocalMusicGlow
 import com.crushlauncher.media.Music
 import com.crushlauncher.media.rememberMusicGlow
 import com.crushlauncher.media.liquidGlass
+import com.crushlauncher.media.musicHalo
 import com.crushlauncher.media.spinBrush
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
@@ -260,9 +261,13 @@ fun LiveBar(
     val shape = remember(ts) { barShape(e, d, ts) }
     val update = Updater.state.collectAsState().value.let { it is UpdateState.Available || it is UpdateState.Ready }
     val glow = rememberMusicGlow()
-    CompositionLocalProvider(LocalStrip provides strip, LocalMusicGlow provides glow, LocalDensity provides Density(base.density * ts, base.fontScale / text)) {
+    val scaled = Density(base.density * ts, base.fontScale / text)
+    CompositionLocalProvider(LocalStrip provides strip, LocalMusicGlow provides glow, LocalDensity provides scaled) {
         Box(
             modifier.fillMaxWidth()
+                // Halo in a layer of its own behind the bar's layer; it follows the bar's translation and is gone docked or hidden.
+                .graphicsLayer {}
+                .musicHalo(glow, shape, { (1f - d.value) * (1f - hid.value) }, { with(scaled) { val y = lerp(BarTop.toPx(), 0f, d.value); y - (y + CompactH.toPx()) * hid.value } })
                 .layout { m, c ->
                     val p = m.measure(Constraints.fixed(c.maxWidth, lerp(CompactH.toPx(), ExpandedH.toPx(), e.value).roundToInt()))
                     layout(p.width, p.height) {

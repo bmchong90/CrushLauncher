@@ -19,6 +19,9 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.util.lerp
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -146,8 +149,26 @@ fun spinBrush(center: Offset, color: Color, deg: Float, base: Float, peak: Float
  */
 class MusicGlow(val live: State<Float>, val time: State<Float>, val c1: State<Color>, val c2: State<Color>) {
     var levels: () -> AudioLevels = { AudioLevels.Zero }
+    /** 0..1, fades over 1.5 s with playback (not paused): the bar halo's presence. */
+    var halo: State<Float> = mutableFloatStateOf(0f)
     private var deg = 0f
     private var last = -1f
+    private var hit = 0f
+    private var avg = 0f
+    private var lastHit = -1f
+
+    /** The strong-hit envelope (0..1); advances once per clock tick however many callers draw in it. */
+    fun hit(): Float {
+        val t = time.value
+        if (lastHit >= 0f && t != lastHit) {
+            val dt = (t - lastHit).coerceIn(0f, 0.1f)
+            val l = levels()
+            hit = strongHit(hit, l.bass, l.beat, avg, dt)
+            avg += (l.bass - avg) * (dt / 1.5f).coerceAtMost(1f)
+        }
+        lastHit = t
+        return hit
+    }
 
     /** The arc's angle; advances once per clock tick however many callers draw in it. */
     fun angle(): Float {
@@ -175,7 +196,54 @@ fun rememberMusicGlow(): MusicGlow {
     val first = colors.firstOrNull() ?: Color.White
     val c1 = animateColorAsState(first, tween(1200), label = "glow-c1")
     val c2 = animateColorAsState(colors.getOrNull(1) ?: first, tween(1200), label = "glow-c2")
-    return remember { MusicGlow(live, time, c1, c2) }.also { it.levels = levels }
+    val halo = animateFloatAsState(if (playing) 1f else 0f, tween(1500), label = "halo")
+    return remember { MusicGlow(live, time, c1, c2) }.also { it.levels = levels; it.halo = halo }
+}
+
+/**
+ * Strong-hit envelope 0..1 from eased levels: jumps up when the eased [beat] is high or [bass] is well above its running
+ * average [bassAvg], then relaxes over about 0.8 s. Ordinary steady music stays near 0. Thresholds tuned by eye, not on real audio.
+ */
+fun strongHit(prev: Float, bass: Float, beat: Float, bassAvg: Float, dtSec: Float): Float {
+    val trig = maxOf((beat - 0.6f) / 0.3f, (bass - bassAvg - 0.1f) / 0.2f).coerceIn(0f, 1f)
+    return maxOf(trig, prev - dtSec.coerceIn(0f, 0.1f) / 0.8f)
+}
+
+private const val BLOBS = 5
+private val BLOB_PHASE = floatArrayOf(0.03f, 0.22f, 0.41f, 0.63f, 0.84f)
+private val BLOB_SPEED = floatArrayOf(0.006f, -0.009f, 0.012f, -0.005f, 0.008f) // turns per second along the outline
+private val BLOB_RATE = floatArrayOf(0.31f, 0.47f, 0.23f, 0.61f, 0.39f) // rad/s of each blob's own swell
+
+/**
+ * Soft light bleeding out from behind the bar's outline: five blobs drift slowly along it and swell at their own rates;
+ * only a strong bass hit lifts them (more alpha, more reach) for a moment. Draw only, drawn behind the glass. Put it on a
+ * node with its own layer; [fade] (0..1, e.g. 0 while docked or hidden) and [yShift] (px) are read in the draw phase.
+ */
+fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift: () -> Float): Modifier = drawWithCache {
+    val o = shape.createOutline(size, layoutDirection, this) as Outline.Rounded
+    val measure = PathMeasure().apply { setPath(Path().apply { addRoundRect(o.roundRect) }, true) }
+    val len = measure.length
+    val brushes = listOf(softBrush(glow.c1.value), softBrush(glow.c2.value))
+    val rest = 24.dp.toPx(); val swell = 40.dp.toPx(); val peak = 60.dp.toPx()
+    onDrawBehind {
+        val f = glow.halo.value * fade()
+        if (f <= 0.003f || len <= 0f) return@onDrawBehind
+        val l = glow.levels()
+        val t = glow.time.value
+        val hit = glow.hit()
+        translate(0f, yShift()) {
+            for (i in 0 until BLOBS) {
+                val u = ((BLOB_PHASE[i] + t * BLOB_SPEED[i]) % 1f + 1f) % 1f
+                val s = 0.5f + 0.5f * sin(t * BLOB_RATE[i] + i * 2.1f)
+                val r = lerp(lerp(rest, swell, s), peak, hit) / 1000f
+                val a = (0.10f + 0.06f * s + 0.04f * l.bass.coerceIn(0f, 1f)).let { it + (0.35f - it) * hit } * f
+                val p = measure.getPosition(u * len)
+                translate(p.x, p.y) {
+                    scale(r * 1.5f, r, Offset.Zero) { drawCircle(brushes[i % 2], 1000f, Offset.Zero, alpha = a) }
+                }
+            }
+        }
+    }
 }
 
 /** The cover decoded to about 16 px (Coil caches it): drawn scaled up it reads as frosted glass in the album colours. */
@@ -194,7 +262,7 @@ fun rememberTinyArt(url: String?): ImageBitmap? {
  * two slow palette glows that swell with the eased bass and beat, a faint top highlight, grain and a hairline with one
  * brighter arc turning around it. Own layer, no offscreen pass; nothing is animated unless [MusicGlow.time] runs.
  */
-fun Modifier.musicGlass(glow: MusicGlow, art: ImageBitmap?, radius: Dp = 16.dp): Modifier = this
+fun Modifier.musicGlass(glow: MusicGlow, art: ImageBitmap?, radius: Dp = 14.dp): Modifier = this
     .clip(RoundedCornerShape(radius))
     .grain(0.04f)
     .drawWithCache {

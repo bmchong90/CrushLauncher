@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
@@ -97,14 +98,14 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
     if (glass && glow != null) Box(Modifier.matchParentSize()) {
         Box(
             Modifier.layout { m, c ->
-                val h = lerp((StripGrid.Compact + 12.dp).toPx(), (StripGrid.Full + 6.dp).toPx(), strip.grow.value).roundToInt()
+                val h = lerp((StripGrid.Compact + 12.dp).toPx(), (StripGrid.Full + 12.dp).toPx(), strip.grow.value).roundToInt()
                 val p = m.measure(Constraints.fixed(c.maxWidth, h))
                 layout(c.maxWidth, h) { p.place(0, 0) }
             }.musicGlass(glow, art),
         )
     }
     Column(
-        Modifier.then(if (setup) Modifier else Modifier.width(GroupWidth)).onFocusChanged { strip.inMusic = it.hasFocus; groupFocused = it.hasFocus }.focusGroup(),
+        Modifier.then(if (setup) Modifier else Modifier.width(GroupWidth).padding(horizontal = 4.dp)).onFocusChanged { strip.inMusic = it.hasFocus; groupFocused = it.hasFocus }.focusGroup(),
     ) {
         if (setup) StripStop("music", { strip.openSection("spotify") }, keys) {
             Column {
@@ -116,7 +117,7 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
         } else {
             StripStop("music", onOpenPlayer, keys) {
                 Row(Modifier.fillMaxWidth().height(StripGrid.Compact), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(34.dp).clip(CrushFocus.TileShape).background(Color.White.copy(alpha = 0.06f))) {
+                    Box(Modifier.size(30.dp).clip(CrushFocus.TileShape).background(Color.White.copy(alpha = 0.06f))) {
                         s?.artUrl?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                             ?: Icon(CrushIcons.Note, null, Modifier.align(Alignment.Center).size(18.dp), tint = CrushColors.TextDim)
                     }
@@ -124,7 +125,7 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
                         Text(s?.title ?: "Nothing playing", Modifier.onLine(StripGrid.Line1), fontSize = CrushType.Label, fontWeight = FontWeight.Medium, color = if (s == null) CrushColors.TextDim else CrushColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(s?.artists.orEmpty(), Modifier.onLine(StripGrid.Line2), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (s != null) Column(Modifier.fillMaxHeight()) { Box(Modifier.onLineCentered(StripGrid.Line1)) { Bars(s.isPlaying) } }
+                    if (s != null) Column(Modifier.fillMaxHeight()) { Box(Modifier.onLineCentered(StripGrid.Line1).offset(y = 2.dp)) { Bars(s.isPlaying) } }
                 }
             }
             // The stop above pads 6 dp below its two lines; pulling this up by that puts lines 3-4 on the grid.
@@ -135,13 +136,14 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
                     StripIcon("music.play", if (s.isPlaying) CrushIcons.Pause else CrushIcons.Play, if (s.isPlaying) "Pause" else "Play", Music::toggle, track = false, size = b)
                     StripIcon("music.next", CrushIcons.Next, "Next", Music::next, track = false, size = b)
                 }
-                Row(Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(StripGrid.Line4.height), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Lifted 4 dp so the times keep 12 dp to the card's bottom edge.
+                Row(Modifier.offset(y = (-4).dp).padding(horizontal = 8.dp).fillMaxWidth().height(StripGrid.Line4.height), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (s.durationMs > 0) {
-                        Text(formatTime(position), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
+                        Text(formatTime(position), style = CrushType.Tabular, fontSize = TimeSize, color = CrushColors.TextDim, maxLines = 1)
                         Box(Modifier.weight(1f).height(2.dp).background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(1.dp))) {
                             Box(Modifier.fillMaxHeight().fillMaxWidth((position.toFloat() / s.durationMs).coerceIn(0f, 1f)).background(CrushColors.Accent, RoundedCornerShape(1.dp)))
                         }
-                        Text(formatTime(s.durationMs), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
+                        Text(formatTime(s.durationMs), style = CrushType.Tabular, fontSize = TimeSize, color = CrushColors.TextDim, maxLines = 1)
                     }
                 }
             }
@@ -151,6 +153,7 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
 }
 
 private val GroupWidth = 190.dp
+private val TimeSize = 10.5.sp // caption minus a step
 private const val BARS = 4
 
 /** The placeholder's note icon with its accent dot. */
