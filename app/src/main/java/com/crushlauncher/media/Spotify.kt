@@ -146,9 +146,9 @@ object Spotify {
         when (r.code) {
             in 200..299 -> {
                 val t = parseTokenResponse(r.body, now()) ?: throw IOException("unreadable token response")
+                t.refresh?.let { prefs.setString(K_REFRESH, it) } // rotates: store first, the old one is already dead
                 prefs.setString(K_ACCESS, t.access)
                 prefs.setString(K_EXPIRY, t.expiresAt.toString())
-                t.refresh?.let { prefs.setString(K_REFRESH, it) } // refresh tokens rotate
                 t.access
             }
             400, 401 -> { // revoked or expired for good
@@ -181,16 +181,20 @@ object Spotify {
     suspend fun saveHandoff(context: Context, clientId: String?, refreshToken: String?): Boolean {
         if (!validHandoff(clientId, refreshToken)) return false
         init(context)
-        prefs.setString(K_CLIENT_ID, clientId!!)
-        prefs.setString(K_REFRESH, refreshToken!!)
-        prefs.setString(K_ACCESS, ""); prefs.setString(K_EXPIRY, "0")
+        tokenLock.withLock { // an in-flight refresh must not overwrite or wipe the new link
+            prefs.setString(K_CLIENT_ID, clientId!!)
+            prefs.setString(K_REFRESH, refreshToken!!)
+            prefs.setString(K_ACCESS, ""); prefs.setString(K_EXPIRY, "0")
+        }
         resetState()
         return true
     }
 
     suspend fun unlink() {
-        for (k in listOf(K_CLIENT_ID, K_REFRESH, K_ACCESS)) prefs.setString(k, "")
-        prefs.setString(K_EXPIRY, "0")
+        tokenLock.withLock {
+            for (k in listOf(K_CLIENT_ID, K_REFRESH, K_ACCESS)) prefs.setString(k, "")
+            prefs.setString(K_EXPIRY, "0")
+        }
         resetState()
     }
 

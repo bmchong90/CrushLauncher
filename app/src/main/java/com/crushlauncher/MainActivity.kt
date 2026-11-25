@@ -13,13 +13,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crushlauncher.content.tvprovider.TvListingsPermission
+import com.crushlauncher.media.PlayerNav
+import com.crushlauncher.media.PlayerScreen
 import com.crushlauncher.ui.apps.AllAppsScreen
 import com.crushlauncher.ui.home.HomeScreen
 import com.crushlauncher.ui.settings.SettingsScreen
 import com.crushlauncher.ui.theme.CrushTheme
 import com.crushlauncher.update.Updater
 
-enum class Screen { Home, AllApps, Settings }
+enum class Screen { Home, AllApps, Settings, Player }
 
 class MainActivity : ComponentActivity() {
     private val vm: HomeViewModel by viewModels()
@@ -42,6 +44,7 @@ class MainActivity : ComponentActivity() {
                 val wallpaper by vm.wallpaper.collectAsStateWithLifecycle()
                 TvListingsPermission(onGranted = { vm.tv.refresh() })
                 LaunchedEffect(Unit) { Updater.check(applicationContext) }
+                LaunchedEffect(Unit) { PlayerNav.openRequests.collect { screen = Screen.Player } }
                 // Back on Home is swallowed; elsewhere it returns Home.
                 BackHandler { screen = Screen.Home }
                 when (screen) {
@@ -67,6 +70,7 @@ class MainActivity : ComponentActivity() {
                         onBack = { screen = Screen.Home },
                     )
                     Screen.Settings -> SettingsScreen(allApps = allApps, initialSectionId = settingsSection, onBack = { screen = Screen.Home })
+                    Screen.Player -> PlayerScreen(onBack = { screen = Screen.Home })
                 }
             }
         }

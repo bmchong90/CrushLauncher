@@ -7,7 +7,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-/** Slim top bar: every registered [LiveWidgets] item in a row. Nothing here takes focus. */
+/** Slim top bar: every registered [LiveWidgets] item in a row. Only the now-playing pill takes focus. */
 @Composable
 fun LiveStrip(modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {

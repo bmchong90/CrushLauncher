@@ -44,6 +44,7 @@ import com.crushlauncher.content.feed.FeedSettings
 import com.crushlauncher.content.tvprovider.ChannelSettings
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.dream.ScreensaverSettings
+import com.crushlauncher.media.MusicSettings
 import com.crushlauncher.ui.widgets.LiveStripSettings
 import com.crushlauncher.update.UpdateSettings
 import com.crushlauncher.ui.dpadLeavesField
@@ -54,6 +55,7 @@ fun defaultSections(allApps: List<AppEntry>) = listOf(
     SettingsSection("general", "General") { GeneralSettings() },
     SettingsSection("appearance", "Appearance") { AppearanceSettings() },
     SettingsSection("livestrip", "Live strip") { LiveStripSettings() },
+    SettingsSection("spotify", "Spotify") { MusicSettings() },
     SettingsSection("feed", "Feed") { FeedSettings() },
     SettingsSection("channels", "Channels") { ChannelSettings() },
     SettingsSection("apps", "Apps") { ManageAppsSettings(allApps) },
