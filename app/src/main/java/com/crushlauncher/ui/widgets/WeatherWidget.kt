@@ -7,7 +7,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,8 +111,23 @@ internal fun wmoCondition(code: Int): String = when (code) {
     else -> "Unknown"
 }
 
+
+private val DimDay = CrushColors.TextDim.copy(alpha = 0.6f)
+private val TimeW = 90.dp // "12:44 PM" fits, so the weather beside it never moves with the time
+
+private fun hiLo(d: Day) = "${d.high.roundToInt()}°/${d.low.roundToInt()}°"
+
+private fun weekday(iso: String) =
+    runCatching { LocalDate.parse(iso).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }.getOrDefault("")
+
+/**
+ * Time and weather in one group and one focus stop (OK opens the weather, or the city setting when there is none).
+ * Lines 1-2: time over date, with the weather in the same two baselines beside them (icon, temperature over high and low);
+ * line 3 the condition and feels-like, line 4 a two day forecast. Without a city only the time and date show, with a tiny
+ * pin where the temperature would be.
+ */
 @Composable
-fun WeatherWidget() {
+fun TimeWeatherWidget() {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val city = prefs.string("weather.city", "").collectAsState("").value
@@ -122,43 +139,34 @@ fun WeatherWidget() {
         if (shown) LiveData.refreshWeather(lat!!, lon!!, unit)
     }
     val strip = LocalStrip.current
-    val open = { strip.openSection("livestrip") }
-    if (!shown) {
-        StripStop("weather", open) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(CrushIcons.Pin, null, Modifier.size(20.dp), tint = CrushColors.TextDim)
-                Text("Set city", fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1)
-            }
-        }
-        return
-    }
-    val state = LiveData.weather.collectAsState().value
-    if (state == null || state.key != "$lat,$lon,$unit") return
-    val f = state.reading
-    val today = f.days.firstOrNull()
-    val temp = "${f.temp.roundToInt()}°$unit"
-    StripStop("weather", open) {
-        if (!strip.expanded) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(weatherIcon(f.code, f.isDay), null, Modifier.size(26.dp))
+    val clock = rememberClock()
+    val reading = LiveData.weather.collectAsState().value
+    val f = if (shown) reading?.takeIf { it.key == "$lat,$lon,$unit" }?.reading else null
+    val today = f?.days?.firstOrNull()
+    StripStop("timeweather", { if (shown) strip.openWeather() else strip.openSection("livestrip") }) {
+        Column(Modifier.widthIn(min = 236.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column {
-                    Text(temp, Modifier.onLine(StripGrid.Line1), style = CrushType.Tabular, fontSize = CrushType.Body, maxLines = 1)
-                    today?.let { Text("H ${it.high.roundToInt()}° L ${it.low.roundToInt()}°", Modifier.onLine(StripGrid.Line2), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1) }
+                    Text(clock.time, Modifier.onLine(StripGrid.Line1).widthIn(min = TimeW), style = CrushType.Tabular, fontSize = CrushType.Heading, fontWeight = FontWeight.Medium, maxLines = 1)
+                    Text(clock.date, Modifier.onLine(StripGrid.Line2), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
                 }
+                if (f != null) Row(Modifier.height(StripGrid.Compact), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(weatherIcon(f.code, f.isDay), null, Modifier.size(20.dp))
+                    Column {
+                        Text("${f.temp.roundToInt()}°", Modifier.onLine(StripGrid.Line1), style = CrushType.Tabular, fontSize = CrushType.Label, maxLines = 1)
+                        Text(today?.let { "H ${it.high.roundToInt()}° L ${it.low.roundToInt()}°" }.orEmpty(), Modifier.onLine(StripGrid.Line2), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
+                    }
+                } else if (!shown) Icon(CrushIcons.Pin, null, Modifier.onLineCentered(StripGrid.Line1).size(14.dp), tint = CrushColors.TextDim.copy(alpha = 0.6f))
             }
-        } else {
-            val feels = listOfNotNull(f.feelsLike?.let { "Feels ${it.roundToInt()}°" }, f.rainPct?.let { "Rain $it%" }).joinToString(" · ")
-            val days = f.days.drop(1).take(3)
-            // Caption line, then icon, temperature and condition, then the next three days inline on the bottom line.
-            Column {
-                Caption(feels, StripGrid.Top, strip)
-                MainRow(weatherIcon(f.code, f.isDay), temp, weatherText(f.code, f.isDay))
-                Row(Modifier.stripExtra(strip).heightIn(min = StripGrid.Bottom.height), horizontalArrangement = Arrangement.spacedBy(12.dp)) { // the line is kept with no forecast
-                    days.forEach { d ->
+            Column(Modifier.stripExtra(strip)) {
+                val line3 = f?.let { listOfNotNull(weatherText(it.code, it.isDay), it.feelsLike?.let { t -> "feels ${t.roundToInt()}°" }).joinToString(", ") }.orEmpty()
+                Text(line3, Modifier.onLine(StripGrid.Line3), style = CrushType.Tabular, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1)
+                Row(Modifier.height(StripGrid.Line4.height), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    f?.days?.drop(1)?.take(2)?.forEach { d ->
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(weekday(d.date), Modifier.onLine(StripGrid.Bottom), fontSize = CrushType.Caption, color = DimDay, maxLines = 1)
-                            Icon(weatherIcon(d.code, true), null, Modifier.onLineCentered(StripGrid.Bottom).size(14.dp), tint = DimDay)
-                            Text(hiLo(d), Modifier.onLine(StripGrid.Bottom), style = CrushType.Tabular, fontSize = CrushType.Caption, color = DimDay, maxLines = 1)
+                            Text(weekday(d.date), Modifier.onLine(StripGrid.Line4), fontSize = CrushType.Caption, color = DimDay, maxLines = 1)
+                            Icon(weatherIcon(d.code, true), null, Modifier.onLineCentered(StripGrid.Line4).size(12.dp), tint = DimDay)
+                            Text(hiLo(d), Modifier.onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = CrushType.Caption, color = DimDay, maxLines = 1)
                         }
                     }
                 }
@@ -166,25 +174,3 @@ fun WeatherWidget() {
         }
     }
 }
-
-private val DimDay = CrushColors.TextDim.copy(alpha = 0.6f)
-
-private fun hiLo(d: Day) = "${d.high.roundToInt()}°/${d.low.roundToInt()}°"
-
-@Composable
-private fun Caption(text: String, line: StripLine, strip: StripState) {
-    Text(text, Modifier.onLine(line).stripExtra(strip), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
-}
-
-/** Icon, temperature and condition on the main line. */
-@Composable
-private fun MainRow(icon: androidx.compose.ui.graphics.vector.ImageVector, temp: String, cond: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(icon, null, Modifier.onLineCentered(StripGrid.Main).size(34.dp))
-        Text(temp, Modifier.onLine(StripGrid.Main), style = CrushType.Tabular, fontSize = CrushType.Heading, maxLines = 1)
-        Text(cond, Modifier.onLine(StripGrid.Main), fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1)
-    }
-}
-
-private fun weekday(iso: String) =
-    runCatching { LocalDate.parse(iso).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }.getOrDefault("")

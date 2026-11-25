@@ -3,8 +3,10 @@ package com.crushlauncher.ui.widgets
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -18,13 +20,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.paddingFromBaseline
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -34,8 +35,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -50,13 +56,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import androidx.compose.ui.zIndex
 import androidx.tv.material3.Icon
 import com.crushlauncher.media.Music
 import com.crushlauncher.ui.theme.CrushColors
@@ -64,26 +69,39 @@ import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.theme.CrushIcons
 import com.crushlauncher.ui.theme.CrushMotion
 import com.crushlauncher.ui.theme.CrushSpace
-import com.crushlauncher.ui.theme.glass
-import com.crushlauncher.update.UpdateBadge
+import com.crushlauncher.update.UpdateState
+import com.crushlauncher.update.Updater
+import androidx.compose.runtime.collectAsState
+import kotlin.math.roundToInt
 
-private val CompactH = 64.dp
-private val ExpandedH = 128.dp
+/** Padding of every stop above and below its lines; the bar adds [BarInset] outside it. */
+private val StopPad = 6.dp
+private val BarInset = 8.dp
+private val CompactH = StripGrid.Compact + (StopPad + BarInset) * 2
+private val ExpandedH = StripGrid.Full + (StopPad + BarInset) * 2
+private val BarTop = CrushSpace.M
+
+/** What the open area reserves at the top of Home so the compact, floating bar never covers its content. */
+val BarReserve = BarTop + CompactH
+
+/** The compact bar's height: a docked bar covers this much of the top. */
+val BarHeight = CompactH
 
 /** One text line of the strip's shared grid: [baseline] is the distance from the line's top to its text baseline. */
 class StripLine(val height: Dp, val baseline: Dp)
 
 /**
- * The line metrics every group in the bar shares, so baselines match across clock, weather, music and tickers.
- * Compact: two lines. Expanded: a caption line, a main line and a bottom line. A group stacks exactly these lines,
- * so its height (and with it the top and bottom inset in the bar) is the same everywhere.
+ * The four text lines every group in the bar shares, so baselines match across time, music and tickers. Lines 1-2 are the
+ * compact bar; lines 3-4 are only revealed while it is expanded (the bar then just grows downwards). Groups always lay
+ * all four out, so their width and the position of lines 1-2 are the same in both states.
  */
 object StripGrid {
     val Line1 = StripLine(24.dp, 19.dp)
     val Line2 = StripLine(18.dp, 13.dp)
-    val Top = StripLine(20.dp, 14.dp)
-    val Main = StripLine(40.dp, 29.dp)
-    val Bottom = StripLine(28.dp, 18.dp)
+    val Line3 = StripLine(26.dp, 19.dp)
+    val Line4 = StripLine(18.dp, 13.dp)
+    val Compact = Line1.height + Line2.height
+    val Full = Compact + Line3.height + Line4.height
 }
 
 /** Puts a text's baseline on [line]'s baseline and gives it the line's height. */
@@ -92,11 +110,33 @@ fun Modifier.onLine(line: StripLine) = paddingFromBaseline(top = line.baseline, 
 /** For a non-text item (icon, button) sharing [line]: centred on the line's height. */
 fun Modifier.onLineCentered(line: StripLine) = height(line.height).wrapContentHeight(Alignment.CenterVertically)
 
-/** The strip's shared state: expanded while focus is anywhere inside, and the last stop that had focus. */
+enum class BarState { Expanded, Compact, Docked, Hidden }
+enum class BarHome { Expanded, Compact }
+enum class BarScroll { DockThenHide, StayDocked, Hide }
+
+fun parseBarHome(raw: String?) = if (raw == "compact") BarHome.Compact else BarHome.Expanded
+fun parseBarScroll(raw: String?) = when (raw) { "stay" -> BarScroll.StayDocked; "hide" -> BarScroll.Hide; else -> BarScroll.DockThenHide }
+
+/**
+ * Where the bar is for the focused row ([focusedIndex] 0 is the first row, the article and the bar itself). At the top it is
+ * in its home state (a compact home still expands while focus is [inBar]); on the second row it docks (or hides), below
+ * that it hides unless it stays docked. [inBar] cannot be true below the first row: a docked bar takes no focus.
+ */
+fun barState(focusedIndex: Int, inBar: Boolean, home: BarHome, scroll: BarScroll): BarState = when {
+    focusedIndex <= 0 -> if (home == BarHome.Expanded || inBar) BarState.Expanded else BarState.Compact
+    scroll == BarScroll.Hide -> BarState.Hidden
+    focusedIndex == 1 || scroll == BarScroll.StayDocked -> BarState.Docked
+    else -> BarState.Hidden
+}
+
+/** The strip's shared state: expanded or not, whether it takes focus, and the last stop that had focus. */
 class StripState {
     var expanded by mutableStateOf(false)
-    var extra: State<Float> = mutableStateOf(0f) // 0..1, rises a moment after expanding: the extra content's alpha
+    var focusable = true
+    var extra: State<Float> = mutableStateOf(0f) // 0..1, rises a moment after expanding: the alpha of lines 3-4
+    var grow: State<Float> = mutableStateOf(0f) // 0..1, the bar's own expansion
     var openSection: (String) -> Unit = {}
+    var openWeather: () -> Unit = {}
     /** True while focus is on the music stop or its buttons: the buttons are only reachable from there, so DOWN from any other stop leaves the strip. */
     var inMusic = false
     internal var last: String? = null
@@ -105,11 +145,17 @@ class StripState {
 
 val LocalStrip = staticCompositionLocalOf { StripState() }
 
-fun Modifier.stripExtra(strip: StripState) = graphicsLayer { alpha = strip.extra.value }
+/** Lines 3-4 of a group: fade in with a 6 dp slide. */
+fun Modifier.stripExtra(strip: StripState) = graphicsLayer {
+    val e = strip.extra.value
+    alpha = e
+    translationY = (1 - e) * 6.dp.toPx()
+}
 
 /**
  * One focus stop of the strip: a soft fill when focused, no stroke. [track] stops are what UP from the article lands on
- * (the last used one); the others (the player buttons) only exist while expanded.
+ * (the last used one); the others (the player buttons) only take focus while the music stop has it. [grows] stops
+ * fill only lines 1-2 while the bar is compact.
  */
 @Composable
 fun StripStop(
@@ -118,6 +164,7 @@ fun StripStop(
     modifier: Modifier = Modifier,
     track: Boolean = true,
     padding: Dp = 8.dp,
+    grows: Boolean = true,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     val strip = LocalStrip.current
@@ -129,69 +176,96 @@ fun StripStop(
         strip.stops[id] = requester
         onDispose { strip.stops.remove(id); if (strip.last == id) strip.last = null }
     }
-    val gate = if (track) Modifier else Modifier.focusProperties { canFocus = strip.inMusic } // untracked: the player buttons
     Box(
-        modifier.then(gate).clip(RoundedCornerShape(16.dp)).drawBehind { drawRect(fill) }
+        modifier.focusProperties { canFocus = strip.focusable && (track || (strip.inMusic && strip.expanded)) }
+            .drawBehind {
+                val h = if (grows) lerp((StripGrid.Compact + StopPad * 2).toPx(), size.height, strip.grow.value) else size.height
+                drawRoundRect(fill, size = Size(size.width, h), cornerRadius = CornerRadius(16.dp.toPx()))
+            }
             .focusRequester(requester)
             .onFocusChanged { if (track && it.hasFocus) strip.last = id }
             .clickable(interactionSource = source, indication = null, onClick = onClick)
-            .padding(horizontal = padding, vertical = if (padding == 0.dp) 0.dp else 6.dp),
+            .padding(horizontal = padding, vertical = if (padding == 0.dp) 0.dp else StopPad),
         content = { content(focused) },
     )
 }
 
-/** A round icon stop (the player buttons). [quiet] (All apps, Settings): a small dim glyph that only lights up on focus. */
+/** A round icon stop. [quiet] (All apps, Settings): a small dim glyph that only lights up on focus. [badge]: a small accent dot. */
 @Composable
-fun StripIcon(id: String, icon: ImageVector, description: String, onClick: () -> Unit, track: Boolean = true, size: Dp = 40.dp, quiet: Boolean = false) {
-    StripStop(id, onClick, Modifier.size(size), track, padding = 0.dp) { focused ->
+fun StripIcon(id: String, icon: ImageVector, description: String, onClick: () -> Unit, track: Boolean = true, size: Dp = 40.dp, quiet: Boolean = false, badge: Boolean = false) {
+    StripStop(id, onClick, Modifier.size(size), track, padding = 0.dp, grows = false) { focused ->
         val tint by animateColorAsState(if (!quiet || focused) CrushColors.Text else CrushColors.TextDim.copy(alpha = 0.55f), CrushMotion.fade(120), label = "icon-tint")
         Icon(icon, description, Modifier.align(Alignment.Center).size(if (quiet) 18.dp else size * 0.55f), tint = tint)
+        if (badge) Box(Modifier.align(Alignment.Center).offset(7.dp, (-7).dp).size(7.dp).background(CrushColors.Accent, CircleShape))
     }
 }
 
-private fun barShape(e: State<Float>) = object : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val r = minOf(size.height / 2, with(density) { lerp(32.dp.toPx(), 24.dp.toPx(), e.value) })
-        return Outline.Rounded(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)))
+private fun barShape(e: State<Float>, d: State<Float>) = object : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
+        val r = minOf(size.height / 2, lerp(32.dp.toPx(), 24.dp.toPx(), e.value))
+        val inset = lerp(CrushDims.ScreenPadding.toPx(), 0f, d.value) // docked: full width
+        val top = CornerRadius(lerp(r, 0f, d.value))
+        val bottom = CornerRadius(lerp(r, 14.dp.toPx(), d.value))
+        Outline.Rounded(RoundRect(inset, 0f, size.width - inset, size.height, top, top, bottom, bottom))
     }
 }
 
 /**
- * The glass island at the top of Home. Compact, it is one line; while focus is anywhere inside it grows to about twice
- * the height and every widget shows more. It reports only the compact height to its parent and overflows downward over
- * the empty top of the open area, so nothing below it moves. [visible] false collapses it (and the space) away.
+ * The glass island at the top of Home, drawn over the open area. Expanded it shows four text lines per group, compact
+ * only the first two (the same place, the bar just grows downwards). Docked it attaches to the top edge; hidden it slides
+ * away. Each state animates one progress, read only in layout (the height) and draw.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun LiveBar(
-    visible: Boolean,
+    state: BarState,
+    scroll: BarScroll,
     showStrip: Boolean,
     onOpenAllApps: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenUpdates: () -> Unit,
     onOpenSection: (String) -> Unit,
+    onFocusInside: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenWeather: () -> Unit = {},
 ) {
     val strip = remember { StripState() }
     strip.openSection = onOpenSection
-    val shown = animateFloatAsState(if (visible) 1f else 0f, CrushMotion.fade(), label = "strip-visible")
-    val gone by remember { derivedStateOf { shown.value <= 0f } }
-    LaunchedEffect(visible) { if (!visible) strip.expanded = false }
-    if (gone && !visible) return
-    val e = animateFloatAsState(if (strip.expanded) 1f else 0f, CrushMotion.snap(), label = "strip-expand")
-    strip.extra = animateFloatAsState(if (strip.expanded) 1f else 0f, tween(160, delayMillis = if (strip.expanded) 60 else 0), label = "strip-extra")
-    val shape = remember(e) { barShape(e) }
+    strip.openWeather = onOpenWeather
+    val expanded = state == BarState.Expanded
+    val docked = state == BarState.Docked || (state == BarState.Hidden && scroll == BarScroll.DockThenHide)
+    strip.expanded = expanded
+    strip.focusable = state == BarState.Expanded || state == BarState.Compact
+    val e = animateFloatAsState(if (expanded) 1f else 0f, CrushMotion.snap(), label = "bar-expand")
+    val d = animateFloatAsState(if (docked) 1f else 0f, CrushMotion.snap(), label = "bar-dock")
+    val hid = animateFloatAsState(if (state == BarState.Hidden) 1f else 0f, CrushMotion.snap(), label = "bar-hide")
+    strip.grow = e
+    strip.extra = animateFloatAsState(if (expanded) 1f else 0f, tween(160, delayMillis = if (expanded) 60 else 0, easing = CrushMotion.Ease), label = "bar-extra")
+    val away by remember { derivedStateOf { hid.value >= 0.999f } }
+    if (away && state == BarState.Hidden) return
+    val shape = remember { barShape(e, d) }
+    val update = Updater.state.collectAsState().value is UpdateState.Available
     CompositionLocalProvider(LocalStrip provides strip) {
         Box(
-            Modifier.fillMaxWidth().zIndex(1f).graphicsLayer { alpha = shown.value }
-                .padding(horizontal = CrushDims.ScreenPadding)
+            modifier.fillMaxWidth()
                 .layout { m, c ->
-                    val top = CrushSpace.M.roundToPx()
-                    val h = lerp(CompactH.toPx(), ExpandedH.toPx(), e.value).toInt()
-                    val p = m.measure(Constraints.fixed(c.maxWidth, h))
-                    layout(p.width, ((top + CompactH.roundToPx()) * shown.value).toInt()) { p.place(0, top) }
+                    val p = m.measure(Constraints.fixed(c.maxWidth, lerp(CompactH.toPx(), ExpandedH.toPx(), e.value).roundToInt()))
+                    layout(p.width, p.height) {
+                        p.placeWithLayer(0, 0) {
+                            val y = lerp(BarTop.toPx(), 0f, d.value)
+                            translationY = y - (y + CompactH.toPx()) * hid.value
+                        }
+                    }
                 }
-                .glass(shape, Color.Black.copy(alpha = 0.4f))
-                .onFocusChanged { strip.expanded = it.hasFocus }
+                .background(Color.Black.copy(alpha = 0.4f), shape)
+                .drawBehind {
+                    val o = shape.createOutline(size, layoutDirection, this)
+                    drawOutline(o, SolidColor(Color.Black), alpha = 0.3f * d.value) // docked: a little more opaque
+                    drawOutline(o, SolidColor(CrushColors.Hairline), style = Stroke(1.dp.toPx()))
+                    val b = o.bounds // glass() would draw its edge and highlight at the full width
+                    drawLine(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent), b.left, b.right), Offset(b.left + b.width * 0.06f, 0.5f), Offset(b.right - b.width * 0.06f, 0.5f), 1.5f)
+                }
+                .onFocusChanged { onFocusInside(it.hasFocus) }
                 .focusProperties {
                     enter = {
                         val id = strip.last ?: if (Music.nowPlaying.value?.isPlaying == true && Music.ready.value) "music" else "apps"
@@ -200,17 +274,17 @@ fun LiveBar(
                 }
                 .focusGroup(),
         ) {
-            Row(Modifier.fillMaxSize().padding(horizontal = CrushSpace.L), verticalAlignment = Alignment.CenterVertically) {
+            // The text sits CrushDims.ScreenPadding + L from the screen edge whatever the glass does (docked it spans the full width).
+            Row(Modifier.fillMaxSize().clipToBounds().padding(horizontal = CrushDims.ScreenPadding + CrushSpace.L, vertical = BarInset)) {
                 if (showStrip) {
-                    LiveStrip(Modifier.weight(1f))
+                    LiveStrip(Modifier.weight(1f).wrapContentHeight(Alignment.Top, unbounded = true)) // taller than the compact bar: the rest is clipped
                     Spacer(Modifier.width(12.dp))
                     StripDivider()
                     Spacer(Modifier.width(12.dp))
                 } else Spacer(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
-                    UpdateBadge(onOpenUpdates)
+                Row(Modifier.height(StripGrid.Compact + StopPad * 2), horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
                     StripIcon("apps", CrushIcons.Apps, "All apps", onOpenAllApps, size = 36.dp, quiet = true)
-                    StripIcon("settings", CrushIcons.Settings, "Settings", onOpenSettings, size = 36.dp, quiet = true)
+                    StripIcon("settings", CrushIcons.Settings, "Settings", if (update) onOpenUpdates else onOpenSettings, size = 36.dp, quiet = true, badge = update)
                 }
             }
         }

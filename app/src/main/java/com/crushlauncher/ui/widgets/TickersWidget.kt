@@ -116,6 +116,15 @@ internal fun formatPrice(p: Double): String =
     if (abs(p) >= 1000) String.format(Locale.US, "%,.0f", p) else String.format(Locale.US, "%.2f", p)
 
 internal fun formatPct(p: Double): String = String.format(Locale.US, "%+.2f%%", p)
+
+/** The change in price terms, derived from the same base as the percent (so crypto's rolling 24h base carries over); null without a percent. */
+internal fun priceDiff(q: Quote): String? =
+    q.changePct?.takeIf { it > -100 }?.let { String.format(Locale.US, "%+,.2f", q.price * it / (100 + it)) }
+
+/** "H 60,120  L 58,410"; a missing end is left out, both missing gives an empty string. */
+internal fun rangeText(q: Quote): String =
+    listOfNotNull(q.dayHigh?.let { "H ${formatPrice(it)}" }, q.dayLow?.let { "L ${formatPrice(it)}" }).joinToString("  ")
+
 @Composable
 fun TickersWidget() {
     val context = LocalContext.current
@@ -128,11 +137,10 @@ fun TickersWidget() {
     val loaded = tickers.mapNotNull { t -> quotes[t.symbol]?.let { t to it.quote } }
     if (loaded.isEmpty()) return
     val strip = LocalStrip.current
-    val expanded = strip.expanded
     // One stop for the whole group: OK opens its settings. Shows as many tickers as fit in the width left over by the widgets before it.
-    StripStop("tickers", { strip.openSection("livestrip") }) { Layout(content = { loaded.forEach { (t, q) -> TickerItem(t.label, q, expanded) } }) { items, c ->
+    StripStop("tickers", { strip.openSection("livestrip") }) { Layout(content = { loaded.forEach { (t, q) -> TickerItem(t.label, q) } }) { items, c ->
         val placeables = items.map { it.measure(Constraints()) }
-        val gapPx = (if (expanded) 20.dp else 24.dp).roundToPx()
+        val gapPx = 24.dp.roundToPx()
         var x = 0
         val placed = ArrayList<Pair<Placeable, Int>>()
         for (p in placeables) {
@@ -179,35 +187,29 @@ private fun Sparkline(line: List<Float>, color: Color, modifier: Modifier) {
 }
 
 /**
- * Compact: label (and line) on the first grid line, price and change on the second. Expanded: label and line on the top
- * line, price on the main line, change on the bottom line. The day's range is left out so four tickers fit beside weather and music.
+ * Line 1: label and 24h line, line 2: price and percent. Under them, revealed when the bar is expanded: the change in
+ * price (coloured like the percent) and the day's range. The width counts all four lines, so it is the same in both states.
  */
 @Composable
-private fun TickerItem(label: String, q: Quote, expanded: Boolean) {
+private fun TickerItem(label: String, q: Quote) {
     val color = when {
         q.changePct == null -> CrushColors.TextDim
         q.changePct >= 0 -> CrushColors.Up
         else -> CrushColors.Down
     }
-    val labelText = @Composable { line: StripLine -> Text(label, Modifier.onLine(line), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, softWrap = false) }
-    val price = @Composable { line: StripLine ->
-        Text(formatPrice(q.price), Modifier.onLine(line), style = CrushType.Tabular, fontSize = if (expanded) CrushType.Body else CrushType.Label, maxLines = 1, softWrap = false)
-    }
-    val change = @Composable { line: StripLine ->
-        Text(q.changePct?.let(::formatPct) ?: "", Modifier.onLine(line), style = CrushType.Tabular, fontSize = CrushType.Caption, maxLines = 1, softWrap = false, color = color)
-    }
-    if (expanded) Column(Modifier.width(IntrinsicSize.Max)) { // same width rule as compact; the line is centred on the top line
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            labelText(StripGrid.Top)
-            if (q.line.size >= 2) Sparkline(q.line, color, Modifier.weight(1f).padding(start = 6.dp).widthIn(min = 28.dp).height(18.dp))
-        }
-        price(StripGrid.Main)
-        change(StripGrid.Bottom)
-    } else Column(Modifier.width(IntrinsicSize.Max)) { // max intrinsic width keeps the label row from widening the item beyond the price row
+    val strip = LocalStrip.current
+    Column(Modifier.widthIn(min = 96.dp).width(IntrinsicSize.Max)) { // max intrinsic width keeps the label row from widening the item beyond the widest line
         Row {
-            labelText(StripGrid.Line1)
+            Text(label, Modifier.onLine(StripGrid.Line1), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, softWrap = false)
             if (q.line.size >= 2) Sparkline(q.line, color, Modifier.weight(1f).padding(start = 6.dp, top = 7.dp).widthIn(min = 28.dp).height(12.dp)) // its bottom sits on the label's baseline
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { price(StripGrid.Line2); change(StripGrid.Line2) }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(formatPrice(q.price), Modifier.onLine(StripGrid.Line2), style = CrushType.Tabular, fontSize = CrushType.Label, maxLines = 1, softWrap = false)
+            Text(q.changePct?.let(::formatPct) ?: "", Modifier.onLine(StripGrid.Line2), style = CrushType.Tabular, fontSize = CrushType.Caption, maxLines = 1, softWrap = false, color = color)
+        }
+        Column(Modifier.stripExtra(strip)) {
+            Text(priceDiff(q) ?: "", Modifier.onLine(StripGrid.Line3), style = CrushType.Tabular, fontSize = CrushType.Label, maxLines = 1, softWrap = false, color = color)
+            Text(rangeText(q), Modifier.onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.7f), maxLines = 1, softWrap = false)
+        }
     }
 }
