@@ -26,24 +26,80 @@ class LiveParsersTest {
         assertTrue(parseGeocoding("garbage").isEmpty())
     }
 
-    private fun chart(meta: String) = """{"chart":{"result":[{"meta":{$meta}}],"error":null}}"""
+    private fun chart(meta: String, series: String = "") =
+        """{"chart":{"result":[{"meta":{$meta}$series}],"error":null}}"""
 
-    @Test fun quote() {
-        val q = parseQuote(chart(""""regularMarketPrice":110.0,"chartPreviousClose":100.0,"previousClose":50.0"""))!!
+    /** Points every [step] seconds from t=0; null closes are written as JSON null. */
+    private fun series(closes: List<Double?>, step: Int = 900, tsCount: Int = closes.size) =
+        ""","timestamp":[${(0 until tsCount).joinToString(",") { (it * step).toString() }}],""" +
+            """"indicators":{"quote":[{"close":[${closes.joinToString(",") { it?.toString() ?: "null" }}]}]}"""
+
+    private val dayMeta = """"regularMarketPrice":110.0,"chartPreviousClose":50.0,"previousClose":100.0"""
+
+    @Test fun quoteUsesPreviousCloseNotChartPreviousClose() {
+        val q = parseQuote(chart(""""instrumentType":"INDEX",$dayMeta""", series(List(30) { 100.0 + it })))!!
         assertEquals(110.0, q.price, 0.0)
         assertEquals(10.0, q.changePct!!, 1e-9)
+        assertEquals(30, q.line.size)
     }
 
-    @Test fun quotePreviousCloseFallback() {
-        val q = parseQuote(chart(""""regularMarketPrice":90.0,"previousClose":100.0"""))!!
-        assertEquals(-10.0, q.changePct!!, 1e-9)
+    @Test fun quoteWithoutPreviousCloseHasNoChange() {
+        assertNull(parseQuote(chart(""""regularMarketPrice":90.0,"chartPreviousClose":100.0"""))!!.changePct)
+        assertNull(parseQuote(chart(""""regularMarketPrice":90.0"""))!!.changePct)
     }
 
     @Test fun quoteMissingFields() {
         assertNull(parseQuote(chart(""""chartPreviousClose":100.0""")))
         assertNull(parseQuote("""{"chart":{"result":null,"error":{"code":"Not Found"}}}"""))
         assertNull(parseQuote("{}"))
-        assertNull(parseQuote(chart(""""regularMarketPrice":90.0"""))!!.changePct)
+    }
+
+    @Test fun cryptoChangeIsRolling24h() {
+        // 3 days of hourly points: 25 fall within 24h of the last, padded up to 26 (first kept = index 46).
+        val closes = List(72) { 50.0 + it }
+        val q = parseQuote(chart(""""instrumentType":"CRYPTOCURRENCY",$dayMeta""", series(closes, step = 3600)))!!
+        assertEquals(26, q.line.size)
+        assertEquals(96.0f, q.line.first(), 0f)
+        assertEquals((110.0 - 96.0) / 96.0 * 100, q.changePct!!, 1e-9)
+    }
+
+    @Test fun lineKeepsTwentyFourHours() {
+        // 5-minute round-the-clock points over 25h: exactly the last 24h (289 points) is kept.
+        val q = parseQuote(chart(dayMeta, series(List(300) { it.toDouble() }, step = 300)))!!
+        assertEquals(24 * 12 + 1, q.line.size)
+    }
+
+    @Test fun lineHasAtLeastOneTradingDay() {
+        // Monday morning: only 3 points within 24h of the last one, so 26 are kept.
+        val ts = List(40) { if (it < 37) it * 100_000 else 3_700_000 + (it - 37) * 900 }
+        val json = chart(dayMeta, ""","timestamp":[${ts.joinToString(",")}],"indicators":{"quote":[{"close":[${List(40) { it }.joinToString(",")}]}]}""")
+        assertEquals(26, parseQuote(json)!!.line.size)
+    }
+
+    @Test fun lineDropsNulls() {
+        val q = parseQuote(chart(dayMeta, series(listOf(1.0, null, 3.0, null, 5.0))))!!
+        assertEquals(listOf(1f, 3f, 5f), q.line)
+    }
+
+    @Test fun brokenSeriesStillGivesThePrice() {
+        for (s in listOf(
+            "", // missing
+            series(listOf(1.0, 2.0, 3.0), tsCount = 2), // mismatched lengths
+            series(listOf(1.0)), // too short to draw
+            series(listOf(null, null, null)),
+            ""","timestamp":[1,2],"indicators":{"quote":[{"close":["x",{}]}]}""",
+            ""","timestamp":"oops","indicators":5""",
+        )) {
+            val q = parseQuote(chart(dayMeta, s))!!
+            assertEquals(110.0, q.price, 0.0)
+            assertTrue(q.line.isEmpty())
+            assertEquals(10.0, q.changePct!!, 1e-9)
+        }
+    }
+
+    @Test fun sparkScaling() {
+        assertEquals(listOf(0f, 0.5f, 1f), sparkFractions(listOf(10f, 15f, 20f)))
+        assertEquals(listOf(0.5f, 0.5f), sparkFractions(listOf(7f, 7f)))
     }
 
     @Test fun wmo() {
