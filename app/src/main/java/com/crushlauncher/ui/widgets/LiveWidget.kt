@@ -1,6 +1,8 @@
 package com.crushlauncher.ui.widgets
 
 import androidx.compose.runtime.Composable
+import com.crushlauncher.media.NowPlayingWidget
+import com.crushlauncher.media.PlayerNav
 
 /**
  * HOW TO ADD A LIVE-STRIP WIDGET
@@ -15,6 +17,7 @@ data class LiveWidget(val id: String, val content: @Composable () -> Unit)
 object LiveWidgets {
     val all: List<LiveWidget> = listOf(
         LiveWidget("clock") { ClockWidget() },
+        LiveWidget("nowplaying") { NowPlayingWidget(onOpenPlayer = PlayerNav::open) },
         LiveWidget("weather") { WeatherWidget() },
         LiveWidget("tickers") { TickersWidget() },
     )

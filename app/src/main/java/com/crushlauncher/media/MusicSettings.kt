@@ -1,0 +1,107 @@
+package com.crushlauncher.media
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Button
+import androidx.tv.material3.ListItem
+import androidx.tv.material3.Switch
+import androidx.tv.material3.Text
+import com.crushlauncher.apps.ConfirmDialog
+import com.crushlauncher.data.Prefs
+import kotlinx.coroutines.launch
+
+/** Settings section; the settings pane scrolls, so this does not. */
+@Composable
+fun MusicSettings() {
+    MusicActive()
+    val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
+    val scope = rememberCoroutineScope()
+    val link by Spotify.link.collectAsState()
+    val account by Spotify.account.collectAsState()
+    val np by Spotify.nowPlaying.collectAsState()
+    val fallback by Audio.usingFallback.collectAsState()
+    val reactive = prefs.string("music.reactive", "false").collectAsState("false").value == "true"
+    var confirmUnlink by remember { mutableStateOf(false) }
+    val firstSwitch = remember { FocusRequester() }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scope.launch { prefs.setString("music.reactive", "true") }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Spotify", fontSize = 22.sp)
+        Text(
+            when (val l = link) {
+                Link.NotLinked -> "Not linked"
+                Link.Linked -> "Linked" + (account?.let { " as $it" } ?: "")
+                is Link.Error -> "Linked, but: ${l.message}"
+            },
+            fontSize = 18.sp,
+        )
+        np?.deviceName?.let { Text("Last device: $it", fontSize = 14.sp) }
+        if (link == Link.NotLinked) {
+            Text("To link: on your PC run scripts\\spotify-login.ps1 with your Spotify client id and this device's address. The steps are in the Spotify section of the setup guide.", fontSize = 14.sp)
+        } else {
+            Button(onClick = { confirmUnlink = true }) { Text("Unlink", fontSize = 14.sp) }
+        }
+
+        Toggle("music.showWidget", "Show music in the live strip", "A small now-playing pill with play and pause.", Modifier.focusRequester(firstSwitch))
+        Toggle("music.tintBackdrop", "Tint the home background", "A soft colour glow from the album art while music plays.")
+        ListItem(
+            selected = false,
+            onClick = {
+                val granted = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                when {
+                    reactive -> scope.launch { prefs.setString("music.reactive", "false") }
+                    granted -> scope.launch { prefs.setString("music.reactive", "true") }
+                    else -> permission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+            headlineContent = { Text("Sound-reactive visuals", fontSize = 20.sp) },
+            supportingContent = { Text("Uses the sound this device is playing. The microphone is never used.", fontSize = 14.sp) },
+            trailingContent = { Switch(checked = reactive, onCheckedChange = null) },
+        )
+        if (reactive && fallback) Text("Sound data unavailable on this device, using tempo instead", fontSize = 14.sp)
+    }
+
+    if (confirmUnlink) {
+        ConfirmDialog(
+            "Unlink Spotify from this device?",
+            onYes = { scope.launch { Spotify.unlink() }; runCatching { firstSwitch.requestFocus() } }, // the Unlink button vanishes
+            onDismiss = { confirmUnlink = false },
+        )
+    }
+}
+
+@Composable
+private fun Toggle(key: String, title: String, detail: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
+    val scope = rememberCoroutineScope()
+    val on = prefs.string(key, "true").collectAsState("true").value == "true"
+    ListItem(
+        selected = false,
+        onClick = { scope.launch { prefs.setString(key, (!on).toString()) } },
+        headlineContent = { Text(title, fontSize = 20.sp) },
+        supportingContent = { Text(detail, fontSize = 14.sp) },
+        trailingContent = { Switch(checked = on, onCheckedChange = null) },
+        modifier = modifier,
+    )
+}
