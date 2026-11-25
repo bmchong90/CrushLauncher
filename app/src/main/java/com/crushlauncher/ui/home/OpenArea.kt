@@ -83,7 +83,8 @@ fun pickArticles(sources: List<FeedSource>, byId: Map<String, List<FeedItem>>, c
     fun lists(types: Set<String>) = sources.filter { it.type in types }.mapNotNull { byId[it.id] }.filter { it.isNotEmpty() }
     val chosen = lists(setOf("rss")).ifEmpty { lists(sources.map { it.type }.toSet()) }
     val ranked = chosen.map { l -> l.sortedWith(compareBy({ it.summary.isBlank() }, { -it.publishedAt })) }.sortedByDescending { it.first().publishedAt }
-    return (0 until (ranked.maxOfOrNull { it.size } ?: 0)).flatMap { n -> ranked.mapNotNull { it.getOrNull(n) } }.distinctBy { it.url }.take(count)
+    return (0 until (ranked.maxOfOrNull { it.size } ?: 0)).flatMap { n -> ranked.mapNotNull { it.getOrNull(n) } }.distinctBy { it.url }
+        .sortedBy { (if (it.summary.isBlank()) 2 else 0) + (if (it.imageUrl == null) 1 else 0) }.take(count) // stable: complete articles first, still mixed
 }
 
 /** BBC thumbnails come as .../standard/240/...; the same file exists at 800. */

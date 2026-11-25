@@ -30,6 +30,11 @@ class OpenAreaTest {
         assertEquals(listOf("a3", "a2", "a1"), ids(listOf(src("a")), m))
     }
 
+    @Test fun completeArticlesComeFirstAcrossSources() {
+        val m = mapOf("a" to listOf(item("a", 1, 100, summary = "")), "b" to listOf(item("b", 1, 50), item("b", 2, 40)))
+        assertEquals(listOf("b1", "b2", "a1"), ids(listOf(src("a"), src("b")), m))
+    }
+
     @Test fun bbcThumbnailsAreRewrittenToLarger() {
         assertEquals("https://ichef.bbci.co.uk/ace/standard/800/cpsprodpb/x.jpg", hiResImage("https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/x.jpg"))
         assertEquals("https://img.example.com/240/x.jpg", hiResImage("https://img.example.com/240/x.jpg"))

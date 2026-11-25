@@ -227,7 +227,9 @@ fun HomeScreen(
     @Composable
     fun HomeRow(key: String, content: @Composable () -> Unit) {
         CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec) {
-            Column(Modifier.onFocusChanged { if (it.hasFocus) focusedRow = key }) { content() }
+            // While a lower row is active the others step back, so it stands out.
+            val dim = animateFloatAsState(if (!inContent || focusedRow == key) 1f else 0.45f, CrushMotion.fade(), label = "row")
+            Column(Modifier.onFocusChanged { if (it.hasFocus) focusedRow = key }.graphicsLayer { alpha = dim.value }) { content() }
         }
     }
 

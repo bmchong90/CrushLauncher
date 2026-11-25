@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -44,6 +45,7 @@ import kotlin.math.roundToInt
 /** What sits under the focused card: a title, one dim meta line, a short description. Any part may be missing. */
 data class Details(val title: String, val meta: String?, val body: String?)
 
+private val BELOW = 36.dp // air between the active row and the next one
 private val SMALL = 11.sp // meta and description
 private const val LINE = 1.25f // every details text uses this line height, so the block's height can be worked out
 private fun TextUnit.line() = (value * LINE).sp
@@ -63,7 +65,7 @@ fun RowDetails(active: Boolean, details: () -> Details?) {
         if (d != null) { if (shown != null) delay(80); shown = d }
     }
     val title = LocalSizes.current.title * 0.7f // quieter than a headline: the card itself is the subject
-    val height = with(LocalDensity.current) { (title.value * LINE + SMALL.value * LINE * 3).sp.toDp() } + CrushSpace.Xs * 2
+    val height = with(LocalDensity.current) { (title.value * LINE + SMALL.value * LINE * 3).sp.toDp() } + CrushSpace.Xs + CrushSpace.S + BELOW
     Column(
         Modifier.fillMaxWidth()
             .clipToBounds() // before the layout, so it clips to the animated size
@@ -73,7 +75,7 @@ fun RowDetails(active: Boolean, details: () -> Details?) {
                 layout(p.width, h) { p.place(0, 0) }
             }
             .graphicsLayer { alpha = open.value }
-            .height(height).padding(start = CrushDims.ScreenPadding, top = CrushSpace.Xs),
+            .height(height).padding(start = CrushDims.ScreenPadding, top = CrushSpace.S),
     ) {
         Crossfade(shown, Modifier.fillMaxWidth(0.6f), animationSpec = tween(130, easing = CrushMotion.Ease), label = "details-text") { s ->
             if (s != null) Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs / 2)) {
