@@ -69,7 +69,7 @@ fun RowDetails(active: Boolean, details: () -> Details?) {
         if (d != null) { if (shown != null) delay(80); shown = d }
     }
     val title = LocalSizes.current.title * 0.7f // quieter than a headline: the card itself is the subject
-    val height = with(LocalDensity.current) { (title.value * LINE + SMALL.value * LINE * 3).sp.toDp() } + CrushSpace.Xs + CrushSpace.S + BELOW
+    val height = with(LocalDensity.current) { (title.value * LINE + SMALL.value * LINE * 3).sp.toDp() } + CrushSpace.Xs + CrushSpace.M + BELOW
     Column(
         Modifier.fillMaxWidth()
             .clipToBounds() // before the layout, so it clips to the animated size
@@ -79,7 +79,7 @@ fun RowDetails(active: Boolean, details: () -> Details?) {
                 layout(p.width, h) { p.place(0, 0) }
             }
             .graphicsLayer { alpha = open.value }
-            .height(height).padding(start = CrushDims.ScreenPadding, top = CrushSpace.S),
+            .height(height).padding(start = CrushDims.ScreenPadding, top = CrushSpace.M),
     ) {
         Crossfade(shown, Modifier.fillMaxWidth(0.6f), animationSpec = tween(130, easing = CrushMotion.Ease), label = "details-text") { s ->
             if (s != null) Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs / 2)) {
@@ -93,9 +93,9 @@ fun RowDetails(active: Boolean, details: () -> Details?) {
 
 /** The focused card of a row goes to the left keyline and the row scrolls under it. */
 @OptIn(ExperimentalFoundationApi::class)
-private class KeylineSpec(private val px: Float, private val card: Float) : BringIntoViewSpec {
+private class KeylineSpec(private val px: Float) : BringIntoViewSpec {
     override val scrollAnimationSpec get() = CrushMotion.snap<Float>()
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = offset + (size - card) / 2 - px // by the centre: the bounds grow with the focus scale
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = offset - px
 }
 
 /** A row of cards that keeps the focused one at the screen padding; the end padding lets even the last card get there. */
@@ -103,13 +103,12 @@ private class KeylineSpec(private val px: Float, private val card: Float) : Brin
 @Composable
 fun KeylineRow(cardWidth: Dp, modifier: Modifier = Modifier, active: Boolean = false, content: LazyListScope.() -> Unit) {
     val edge = with(LocalDensity.current) { CrushDims.ScreenPadding.toPx() }
-    val card = with(LocalDensity.current) { cardWidth.toPx() }
-    val spec = remember(edge, card) { KeylineSpec(edge, card) }
+    val spec = remember(edge) { KeylineSpec(edge) }
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
         BoxWithConstraints(Modifier.activeRow(active)) {
             LazyRow(
                 modifier = modifier,
-                contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = (maxWidth - CrushDims.ScreenPadding - cardWidth).coerceAtLeast(CrushDims.ScreenPadding), top = CrushSpace.S, bottom = CrushSpace.S),
+                contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = (maxWidth - CrushDims.ScreenPadding - cardWidth).coerceAtLeast(CrushDims.ScreenPadding), top = 14.dp, bottom = 14.dp), // room for the taller focused card
                 horizontalArrangement = Arrangement.spacedBy(CrushSpace.M),
                 content = content,
             )
