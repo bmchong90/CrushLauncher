@@ -178,16 +178,18 @@ fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem
         .focusable()
     Box(Modifier.fillMaxSize().then(keys)) {
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.4f).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M), verticalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
-            Crossfade(item, Modifier.graphicsLayer { alpha = textAlpha }, animationSpec = tween(FADE_MS, easing = CrushMotion.Ease), label = "article-text") { a ->
+            // Lines are reserved, not sized to the text, and the hint is always laid out: otherwise focus or a shorter/longer
+            // headline or excerpt would change the block's height and move the text and dots.
+            Crossfade(item, Modifier.fillMaxWidth().graphicsLayer { alpha = textAlpha }, animationSpec = tween(FADE_MS, easing = CrushMotion.Ease), label = "article-text") { a ->
                 Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
                     Text(age(a).uppercase(), style = CrushType.Eyebrow, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(a.title, fontSize = LocalSizes.current.title * 0.9f, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (a.summary.isNotBlank()) Text(a.summary, fontSize = CrushType.Label, color = CrushColors.TextDim.copy(alpha = 0.75f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(a.title, fontSize = LocalSizes.current.title * 0.9f, fontWeight = FontWeight.Medium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(if (a.summary.isBlank()) "" else a.summary, fontSize = CrushType.Label, color = CrushColors.TextDim.copy(alpha = 0.75f), minLines = 3, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.Xs + 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 repeat(articles.pool.size) { Box(Modifier.size(5.dp).background(Color.White.copy(alpha = if (it == articles.at) (if (isFocused) 0.8f else 0.4f) else 0.15f), CircleShape)) }
-                if (isFocused) Text("OK to read", fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.7f), modifier = Modifier.padding(start = CrushSpace.S))
+                Text("OK to read", fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.7f), modifier = Modifier.padding(start = CrushSpace.S).graphicsLayer { alpha = if (isFocused) 1f else 0f })
             }
         }
     }
