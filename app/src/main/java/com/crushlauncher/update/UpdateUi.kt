@@ -3,7 +3,15 @@ package com.crushlauncher.update
 import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.CrushButton
 
+import com.crushlauncher.data.Prefs
+import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushSwitch
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -41,6 +49,10 @@ fun UpdateSettings() {
         onDispose { lifecycle.removeObserver(observer) }
     }
 
+    val prefs = remember { Prefs(context) }
+    val scope = rememberCoroutineScope()
+    val auto = prefs.string(Updater.PREF_AUTO, "false").collectAsState("false").value == "true"
+
     val busy = state is UpdateState.Checking || state is UpdateState.Downloading || state is UpdateState.Installing
 
     Column {
@@ -57,15 +69,24 @@ fun UpdateSettings() {
         CrushButton(onClick = { Updater.check(force = true) }, enabled = !busy) {
             Text("Check for updates", fontSize = CrushType.Body)
         }
-        if (state is UpdateState.Available) {
+        val pending = state is UpdateState.Available || state is UpdateState.Ready
+        if (pending) {
             Spacer(Modifier.height(8.dp))
             CrushButton(onClick = { Updater.downloadAndInstall(context) }, enabled = !busy && canInstall) {
-                Text("Download and install", fontSize = CrushType.Body)
+                Text(if (state is UpdateState.Ready) "Install" else "Download and install", fontSize = CrushType.Body)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CrushSwitch(checked = auto, onCheckedChange = { v -> scope.launch { prefs.setString(Updater.PREF_AUTO, v.toString()) } })
+            Column {
+                Text("Automatic updates", fontSize = CrushType.Body)
+                Text("Downloads by itself; Android asks you to confirm the install", fontSize = CrushType.Label, color = CrushColors.TextDim)
             }
         }
         if (!canInstall) {
             Spacer(Modifier.height(8.dp))
-            if (state is UpdateState.Available) Text("Allow installs first, then download.", fontSize = CrushType.Label)
+            if (pending) Text("Allow installs first, then download.", fontSize = CrushType.Label)
             CrushButton(onClick = { Updater.openInstallSettings(context) }) { Text("Allow installs", fontSize = CrushType.Body) }
         }
     }
@@ -75,7 +96,7 @@ fun UpdateSettings() {
 @Composable
 fun UpdateBadge(onClick: () -> Unit) {
     val state by Updater.state.collectAsState()
-    if (state !is UpdateState.Available) return
+    if (state !is UpdateState.Available && state !is UpdateState.Ready) return
     CrushButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
         Text("Update available", fontSize = CrushType.Label)
     }
@@ -88,6 +109,7 @@ private fun describe(s: UpdateState): String = when (s) {
     is UpdateState.Available -> "Version ${s.version} is available" +
         if (s.sizeBytes > 0) " (${s.sizeBytes / 1_048_576} MB)" else ""
     is UpdateState.Downloading -> "Downloading ${(s.progress * 100).toInt()}%"
+    is UpdateState.Ready -> "Version ${s.version} is ready to install"
     UpdateState.Installing -> "Installing... confirm on screen if asked"
     is UpdateState.Failed -> s.message
 }

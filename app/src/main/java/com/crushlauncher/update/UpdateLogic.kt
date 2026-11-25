@@ -41,6 +41,26 @@ internal fun parseRelease(json: String): ReleaseInfo? = runCatching {
 
 private fun JsonObject.str(key: String) = this[key]?.jsonPrimitive?.contentOrNull
 
+internal enum class AutoStep { None, Download, Prompt }
+
+internal const val DOWNLOAD_BACKOFF_MS = 6L * 60 * 60 * 1000
+
+/**
+ * What automatic updates do on a Home resume. [available] is a found, not yet downloaded version; [downloaded] is the
+ * version already stored; [declined] is the version whose install prompt was already shown this run.
+ */
+internal fun autoStep(
+    auto: Boolean, canInstall: Boolean, available: String?, downloaded: String?, declined: String?,
+    lastFailMs: Long, nowMs: Long,
+): AutoStep {
+    if (!auto || !canInstall) return AutoStep.None
+    // A newer version than the stored one wins over prompting for the old file.
+    if (available != null && available != downloaded) {
+        return if (nowMs - lastFailMs in 0 until DOWNLOAD_BACKOFF_MS) AutoStep.None else AutoStep.Download
+    }
+    return if (downloaded != null && downloaded != declined) AutoStep.Prompt else AutoStep.None
+}
+
 /** https only, and only GitHub hosts. */
 internal fun isAllowedDownloadUrl(url: String): Boolean = runCatching {
     val u = URI(url)
