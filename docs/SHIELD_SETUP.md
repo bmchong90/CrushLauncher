@@ -173,3 +173,21 @@ Notes:
 - Settings > Spotify has the link status, Unlink, and the switches for the pill, the home tint and sound-reactive visuals. Sound-reactive visuals ask for the audio permission. They use the sound the Shield is playing, never the microphone. If the device does not provide sound data, the visuals pulse at the track's tempo instead.
 - To link a different account, run the script again.
 - Pick "Now Playing" in Settings > Screensaver for a screensaver that shows the album art.
+- Settings > Music > Music source chooses between None, Spotify and any app on the Shield (next section). An already linked Spotify stays selected until you change it.
+
+## 12. Music from any app on the Shield
+
+Settings > Music > Music source > "Any app on this TV" shows whatever is playing (YouTube, the Spotify app, Stremio and others) in the same pill, player and home glow. It needs no Spotify account. Play, pause, next and previous go to the app that is playing.
+
+1. Choose "Any app on this TV", then "Open notification access" and switch on this launcher. If the Shield has no such screen, run this on your PC instead:
+
+```
+adb shell cmd notification allow_listener com.crushlauncher/com.crushlauncher.media.MediaAccessService
+```
+
+2. Settings > Music then says "Allowed". Start something playing in any app.
+
+Notes:
+- Android ties media access to "notification access", but the launcher only asks which media is playing. It does not read, keep or send any notification.
+- Apps that publish no title are ignored. Apps that give no album art show a plain tile.
+- To take the access away, switch it off in the same notification access screen, or run `adb shell cmd notification disallow_listener com.crushlauncher/com.crushlauncher.media.MediaAccessService`.

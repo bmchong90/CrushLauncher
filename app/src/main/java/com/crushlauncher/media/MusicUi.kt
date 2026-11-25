@@ -43,29 +43,29 @@ object PlayerNav {
     fun open() { openRequests.tryEmit(Unit) }
 }
 
-/** Keeps Spotify polling (and, with [audio], the audio levels) alive while composed and STARTED. */
+/** Keeps the chosen music source polling (and, with [audio], the audio levels) alive while composed and STARTED. */
 @Composable
 fun MusicActive(audio: Boolean = false) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, audio) {
-        Spotify.init(context)
+        Music.init(context)
         var held = false
         val observer = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_START && !held) {
                 held = true
-                Spotify.lease.acquire()
+                Music.lease.acquire()
                 if (audio) Audio.lease.acquire()
             } else if (e == Lifecycle.Event.ON_STOP && held) {
                 held = false
                 if (audio) Audio.lease.release()
-                Spotify.lease.release()
+                Music.lease.release()
             }
         }
         lifecycle.addObserver(observer) // replays the current state, so an already started owner acquires at once
         onDispose {
             lifecycle.removeObserver(observer)
-            if (held) { if (audio) Audio.lease.release(); Spotify.lease.release() }
+            if (held) { if (audio) Audio.lease.release(); Music.lease.release() }
         }
     }
 }
@@ -195,12 +195,12 @@ fun MusicBackdrop(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val enabled by remember { Prefs(context).string("music.tintBackdrop", "true") }.collectAsState("true")
     if (enabled != "true") return
-    MusicActive() // keeps Spotify polling so the glow can appear; audio levels are only tapped once it is visible
-    val link by Spotify.link.collectAsState()
-    val playing = Spotify.nowPlaying.collectAsState().value?.isPlaying == true
-    val fade by animateFloatAsState(if (playing && link == Link.Linked) 1f else 0f, tween(1500), label = "backdrop")
+    MusicActive() // keeps the source polling so the glow can appear; audio levels are only tapped once it is visible
+    val ready by Music.ready.collectAsState()
+    val playing = Music.nowPlaying.collectAsState().value?.isPlaying == true
+    val fade by animateFloatAsState(if (playing && ready) 1f else 0f, tween(1500), label = "backdrop")
     if (fade <= 0.01f) return // nothing composed below: no clock, no audio levels, no drawing
-    val colors by Spotify.palette.collectAsState()
+    val colors by Music.palette.collectAsState()
     val time = rememberClock()
     val levels = rememberEased(rememberAudioLevels(), time)
     val brushes = rememberRibbons(colors, darken = 0.5f)

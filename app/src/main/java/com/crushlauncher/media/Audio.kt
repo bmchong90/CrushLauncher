@@ -42,7 +42,7 @@ object Audio {
         try {
             val app = Spotify.appContext()
             val reactive = Prefs(app).string("music.reactive", "false").map { it == "true" }
-            val playing = Spotify.nowPlaying.map { it?.isPlaying == true }.distinctUntilChanged()
+            val playing = Music.nowPlaying.map { it?.isPlaying == true }.distinctUntilChanged()
             combine(reactive, playing) { r, p -> r to p }.distinctUntilChanged().collectLatest { (r, p) ->
                 if (!p) { _levels.value = AudioLevels.Zero; return@collectLatest }
                 val granted = app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -58,7 +58,7 @@ object Audio {
 
     private suspend fun synthetic() {
         while (true) {
-            Spotify.nowPlaying.value?.let { s -> _levels.value = syntheticLevels(bpmFor(s), positionNow(s, System.currentTimeMillis())) }
+            Music.nowPlaying.value?.let { s -> _levels.value = syntheticLevels(bpmFor(s), positionNow(s, System.currentTimeMillis())) }
             delay(FRAME_MS)
         }
     }
