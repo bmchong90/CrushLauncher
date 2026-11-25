@@ -45,6 +45,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.util.lerp
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,6 +93,18 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
     val position by rememberPositionMs(s)
     var groupFocused by remember { mutableStateOf(false) }
     val hint by animateFloatAsState(if (groupFocused) 1f else 0f, CrushMotion.fade(), label = "setup-hint")
+    val glow = LocalMusicGlow.current
+    val glass = glow != null && !setup && s != null
+    val art = rememberTinyArt(if (glass) s?.artUrl else null)
+    Box {
+    // Own layer behind the group; as tall as the visible part of the bar (compact lines 1-2, or all four lines when expanded).
+    if (glass && glow != null) Box(
+        Modifier.matchParentSize().layout { m, c ->
+            val h = lerp((StripGrid.Compact + 12.dp).toPx(), (StripGrid.Full + 6.dp).toPx(), strip.grow.value).roundToInt()
+            val p = m.measure(Constraints.fixed(c.maxWidth, h))
+            layout(c.maxWidth, h) { p.place(0, 0) }
+        }.musicGlass(glow, art),
+    )
     Column(
         Modifier.then(if (setup) Modifier else Modifier.width(GroupWidth)).onFocusChanged { strip.inMusic = it.hasFocus; groupFocused = it.hasFocus }.focusGroup(),
     ) {
@@ -132,6 +148,7 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
                 }
             }
         }
+    }
     }
 }
 

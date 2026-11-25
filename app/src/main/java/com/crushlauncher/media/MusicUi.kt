@@ -89,12 +89,14 @@ internal fun rememberPositionMs(s: NowPlayingState?): State<Long> =
 
 /** Seconds since start, ~30 updates a second; read it in a draw lambda. */
 @Composable
-private fun rememberClock(): State<Float> {
+internal fun rememberClock(active: Boolean = true): State<Float> {
     val t = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect // no frame requests at all while idle; the time just holds
+        val base = t.floatValue
         val start = androidx.compose.runtime.withFrameNanos { it } // counted from here: seconds since boot lose precision after days
         while (true) {
-            androidx.compose.runtime.withFrameNanos { t.floatValue = (it - start) / 1e9f }
+            androidx.compose.runtime.withFrameNanos { t.floatValue = base + (it - start) / 1e9f }
             delay(30)
         }
     }
@@ -105,7 +107,7 @@ private class Eased { var l = AudioLevels.Zero; var t = -1f }
 
 /** [levels] eased by [follow] once per clock tick; call the result in a draw lambda only (a repeat draw at the same tick changes nothing). */
 @Composable
-private fun rememberEased(levels: () -> AudioLevels, time: State<Float>): () -> AudioLevels {
+internal fun rememberEased(levels: () -> AudioLevels, time: State<Float>): () -> AudioLevels {
     val e = remember { Eased() }
     return remember(levels) {
         {
@@ -122,7 +124,7 @@ private const val RIBBONS = 4
 private const val SHIMMERS = 3
 
 /** A glow that is [c] at the centre and fully transparent at the edge, so a scaled copy has no visible outline. */
-private fun softBrush(c: Color) =
+internal fun softBrush(c: Color) =
     Brush.radialGradient(0f to c, 0.45f to c.copy(alpha = c.alpha * 0.45f), 1f to Color.Transparent, center = Offset.Zero, radius = ORB)
 
 /** Soft ribbons drifting around [yMid]; bass thickens them and beats lift them slightly. [l] must be eased. */
@@ -201,10 +203,20 @@ fun MusicBackdrop(modifier: Modifier = Modifier) {
     val fade by animateFloatAsState(if (playing && ready) 1f else 0f, tween(1500), label = "backdrop")
     if (fade <= 0.01f) return // nothing composed below: no clock, no audio levels, no drawing
     val colors by Music.palette.collectAsState()
-    val time = rememberClock()
+    val time = rememberClock(playing)
     val levels = rememberEased(rememberAudioLevels(), time)
-    val brushes = rememberRibbons(colors, darken = 0.5f)
+    val brushes = rememberRibbons(colors)
     Canvas(modifier.fillMaxSize()) {
-        ribbons(brushes, levels(), time.value, alpha = fade * 0.2f, reach = 0.4f, yMid = 0.9f, ySwing = 0.12f)
+        val l = levels()
+        val t = time.value
+        val drive = (0.7f * l.bass + 0.2f * l.mid + 0.3f * l.beat).coerceIn(0f, 1f)
+        val a = fade * (0.12f + 0.23f * drive) // calm range: about 0.12 at rest, 0.35 at the peak
+        for (i in 0 until 3) { // three layers, wide to narrow, breathing at their own rates
+            val half = size.width * (0.45f - 0.1f * i) * (1f + 0.06f * l.mid + 0.03f * sin(t * (0.23f + 0.11f * i) + i))
+            val high = size.height * (0.22f - 0.03f * i) * (1f + 0.5f * l.bass + 0.2f * l.beat)
+            translate(size.width / 2, size.height * 1.02f) {
+                scale(half / ORB, high / ORB, Offset.Zero) { drawCircle(brushes[i], ORB, Offset.Zero, alpha = a * (0.5f - 0.15f * i)) }
+            }
+        }
     }
 }

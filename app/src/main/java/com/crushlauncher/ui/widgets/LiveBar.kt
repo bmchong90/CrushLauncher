@@ -65,7 +65,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.tv.material3.Icon
+import com.crushlauncher.media.LocalMusicGlow
 import com.crushlauncher.media.Music
+import com.crushlauncher.media.rememberMusicGlow
+import com.crushlauncher.media.spinBrush
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.theme.CrushIcons
@@ -255,7 +258,8 @@ fun LiveBar(
     val ts = barScale(text)
     val shape = remember(ts) { barShape(e, d, ts) }
     val update = Updater.state.collectAsState().value.let { it is UpdateState.Available || it is UpdateState.Ready }
-    CompositionLocalProvider(LocalStrip provides strip, LocalDensity provides Density(base.density * ts, base.fontScale / text)) {
+    val glow = rememberMusicGlow()
+    CompositionLocalProvider(LocalStrip provides strip, LocalMusicGlow provides glow, LocalDensity provides Density(base.density * ts, base.fontScale / text)) {
         Box(
             modifier.fillMaxWidth()
                 .layout { m, c ->
@@ -284,6 +288,17 @@ fun LiveBar(
                 }
                 .focusGroup(),
         ) {
+            // Music echo in its own layer, so the bar's text is not re-recorded while it animates: a 5% tint and the card's arc at a third of its strength.
+            Box(
+                Modifier.matchParentSize().graphicsLayer {}.drawBehind {
+                    val live = glow.live.value
+                    if (live <= 0.001f) return@drawBehind
+                    val o = shape.createOutline(size, layoutDirection, this)
+                    drawOutline(o, SolidColor(glow.c1.value), alpha = 0.05f * live)
+                    val arc = 1f - d.value // docked: only the tint
+                    if (arc > 0.01f) drawOutline(o, spinBrush(o.bounds.center, androidx.compose.ui.graphics.lerp(glow.c1.value, Color.White, 0.3f), glow.angle(), 0f, 0.35f / 3f * live * arc), style = Stroke(1.dp.toPx()))
+                },
+            )
             // The text sits CrushDims.ScreenPadding + L from the screen edge whatever the glass does (docked it spans the full width).
             Row(Modifier.fillMaxSize().clipToBounds().padding(horizontal = (CrushDims.ScreenPadding + CrushSpace.L) / ts, vertical = BarInset)) {
                 if (showStrip) {

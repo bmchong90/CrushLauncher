@@ -103,7 +103,7 @@ fun MusicSettings() {
         }
 
         SwitchRow("music.showWidget", "Show music in the live strip", "A small now-playing pill with play and pause.", Modifier.focusRequester(firstSwitch))
-        SwitchRow("music.tintBackdrop", "Tint the home background", "A soft colour glow from the album art while music plays.")
+        SwitchRow("music.tintBackdrop", "Glow at the bottom of Home", "A faint glow in the album colours that reacts to the sound while music plays.")
         CrushListItem(
             selected = false,
             onClick = {
