@@ -10,6 +10,8 @@
     <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <queries>
         <intent>
@@ -20,6 +22,8 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
         </intent>
+        <package android:name="com.spotify.tv.android" />
+        <package android:name="com.spotify.music" />
         <!-- Settings shortcuts check resolveActivity first. -->
         <intent><action android:name="android.settings.SETTINGS" /></intent>
         <intent><action android:name="android.settings.WIFI_SETTINGS" /></intent>
@@ -53,6 +57,16 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- Only the ADB shell holds DUMP, so only it can hand over Spotify credentials. -->
+        <receiver
+            android:name=".media.SpotifyHandoffReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.crushlauncher.SPOTIFY_HANDOFF" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".dream.CrushDreamService"

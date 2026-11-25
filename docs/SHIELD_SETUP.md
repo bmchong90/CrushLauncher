@@ -152,3 +152,24 @@ Then repeat step 4 of section 4.
 - **Home still opens the old launcher:** The disable command did not run, or the package name is different. Repeat section 6, step 1, and check the name it prints.
 - **Content rows are empty:** Grant the permission in section 5. Then open YouTube once, so it publishes its rows.
 - **The Shield's IP address changed:** Reserve an address for the Shield in your router, or reconnect using the new address from section 2.
+
+## 11. Spotify
+
+This adds a small now-playing pill to the live strip, a full-screen player with a visualizer, and a background that follows the music. It needs Spotify Premium and the Spotify app installed on the Shield. The login happens on the PC, because the Shield has no browser.
+
+1. Go to developer.spotify.com/dashboard and create an app. Add `http://127.0.0.1:8888/callback` as a redirect URI. Use exactly that address, not `localhost`. Copy the app's Client ID. The Client ID is not secret, but keep it out of the repository.
+2. Check that the PC can reach the Shield (`adb devices` shows it, see section 3).
+3. In the repository folder, run:
+
+```
+.\scripts\spotify-login.ps1 -ClientId <your client id> -Ip <shield-ip>
+```
+
+   For the emulator, use `-Emulator` instead of `-Ip`. A browser opens. Sign in to Spotify and approve. The script prints SUCCESS when the launcher has the link. It never prints or saves the tokens.
+4. Open CrushLauncher on the Shield. The pill appears in the live strip. Press center on it to open the player. The play/pause key on the remote toggles playback while the pill is focused.
+
+Notes:
+- To start music without opening Spotify yourself, the launcher uses a Spotify Connect device. If none is active, it opens the Spotify app once, waits for it to appear, and then moves playback to it. If that fails, open Spotify once yourself and try again.
+- Settings > Spotify has the link status, Unlink, and the switches for the pill, the home tint and sound-reactive visuals. Sound-reactive visuals ask for the audio permission. They use the sound the Shield is playing, never the microphone. If the device does not provide sound data, the visuals pulse at the track's tempo instead.
+- To link a different account, run the script again.
+- Pick "Now Playing" in Settings > Screensaver for a screensaver that shows the album art.

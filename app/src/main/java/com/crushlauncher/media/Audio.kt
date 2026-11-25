@@ -1,0 +1,119 @@
+package com.crushlauncher.media
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.audiofx.Visualizer
+import android.util.Log
+import com.crushlauncher.data.Prefs
+import com.crushlauncher.ui.widgets.httpGet
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+
+private const val TAG = "Audio"
+private const val FRAME_MS = 40L // 25 fps
+private const val SILENT_MS = 4_000L
+
+/**
+ * The one shared source of [AudioLevels]. Real mode taps the device output mix with the platform
+ * Visualizer (never the microphone); synthetic mode pulses at the track's tempo. Runs only while leased.
+ */
+object Audio {
+    private val _levels = MutableStateFlow(AudioLevels.Zero)
+    val levels: StateFlow<AudioLevels> = _levels
+    private val _fallback = MutableStateFlow(false)
+    /** True when sound reactivity was asked for but synthetic tempo levels are used instead. */
+    val usingFallback: StateFlow<Boolean> = _fallback
+
+    private val bpmCache = ConcurrentHashMap<String, Int>()
+    private val bpmPending = ConcurrentHashMap.newKeySet<String>()
+
+    internal val lease = Lease { run() }
+
+    private suspend fun run() {
+        try {
+            val app = Spotify.appContext()
+            val reactive = Prefs(app).string("music.reactive", "false").map { it == "true" }
+            val playing = Spotify.nowPlaying.map { it?.isPlaying == true }.distinctUntilChanged()
+            combine(reactive, playing) { r, p -> r to p }.distinctUntilChanged().collectLatest { (r, p) ->
+                if (!p) { _levels.value = AudioLevels.Zero; return@collectLatest }
+                val granted = app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                if (r && granted) real() // returns only on failure; a cancel ends the whole block
+                _fallback.value = r
+                synthetic()
+            }
+        } finally {
+            _levels.value = AudioLevels.Zero
+            _fallback.value = false
+        }
+    }
+
+    private suspend fun synthetic() {
+        while (true) {
+            Spotify.nowPlaying.value?.let { s -> _levels.value = syntheticLevels(bpmFor(s), positionNow(s, System.currentTimeMillis())) }
+            delay(FRAME_MS)
+        }
+    }
+
+    /** Returns false when real capture failed or stayed silent; never returns while it works. */
+    private suspend fun real(): Boolean {
+        val v = try {
+            Visualizer(0).apply {
+                enabled = false
+                captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
+                enabled = true
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Visualizer unavailable: ${e.javaClass.simpleName}")
+            return false
+        }
+        try {
+            val buf = ByteArray(v.captureSize)
+            val rate = v.samplingRate / 1000 // reported in milliHertz
+            val beats = BeatDetector()
+            var cur = AudioLevels.Zero
+            var lastSound = System.currentTimeMillis()
+            while (true) {
+                if (v.getFft(buf) != Visualizer.SUCCESS) return false
+                val e = bandEnergies(buf, rate)
+                val now = System.currentTimeMillis()
+                if (maxOf(e.bass, e.mid, e.treble) > 0.03f) lastSound = now
+                if (now - lastSound > SILENT_MS) return false
+                val bass = smooth(cur.bass, e.bass)
+                cur = AudioLevels(bass, smooth(cur.mid, e.mid), smooth(cur.treble, e.treble), beats.update(e.bass))
+                _levels.value = cur
+                _fallback.value = false
+                delay(FRAME_MS)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "capture failed: ${e.javaClass.simpleName}")
+            return false
+        } finally {
+            runCatching { v.enabled = false; v.release() }
+        }
+    }
+
+    private fun bpmFor(s: NowPlayingState): Int {
+        bpmCache[s.trackId]?.let { return it }
+        val isrc = s.isrc?.filter { it.isLetterOrDigit() } ?: return tempoOrDefault(null) // not looked up yet
+        if (isrc.isEmpty()) return tempoOrDefault(null).also { bpmCache[s.trackId] = it }
+        if (bpmPending.add(s.trackId)) {
+            musicScope.launch(Dispatchers.IO) {
+                val bpm = try { parseBpm(httpGet("https://api.deezer.com/track/isrc:$isrc")) } catch (e: Exception) { null }
+                bpmCache[s.trackId] = tempoOrDefault(bpm)
+                bpmPending.remove(s.trackId)
+            }
+        }
+        return tempoOrDefault(null)
+    }
+}
