@@ -394,7 +394,7 @@ fun HomeScreen(
                         RowTitle(row.title, on, appPkg)
                         val ratios = row.items.map { it.ratio }
                         val cardH = rowHeight(ratios, LocalSizes.current.card) // one height per row; each card's width follows its own shape
-                        val focusScale = if (rowFactor(ratios) >= 1.6f) 1.15f else CrushFocus.CardScale
+                        val focusScale = if (rowFactor(ratios) >= PORTRAIT_ROW) 1.15f else CrushFocus.CardScale
                         val images = rememberCardImages()
                         KeylineRow(cardH * (ratios.lastOrNull() ?: DEFAULT_RATIO), Modifier.focusRestorer(), active = on) {
                             itemsIndexed(row.items, key = { _, it -> it.id }, contentType = { _, _ -> "card" }) { i, item ->

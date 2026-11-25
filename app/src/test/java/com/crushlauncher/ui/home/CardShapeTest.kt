@@ -16,13 +16,13 @@ class CardShapeTest {
     }
 
     @Test fun squareAndPortraitRowsAreTaller() {
-        assertEquals(101.25f, rowHeight(listOf(1f, 4f / 3, wide), 144.dp).value, 0.01f)
-        assertEquals(129.6f, rowHeight(listOf(poster, 2f / 3, wide), 144.dp).value, 0.01f)
+        assertEquals(89.1f, rowHeight(listOf(1f, 4f / 3, wide), 144.dp).value, 0.01f)
+        assertEquals(101.25f, rowHeight(listOf(poster, 2f / 3, wide), 144.dp).value, 0.01f)
     }
 
     @Test fun tiesGoToTheWiderShape() {
         assertEquals(1f, rowFactor(listOf(wide, poster)), 0f)
-        assertEquals(1.25f, rowFactor(listOf(1f, poster)), 0f)
+        assertEquals(1.1f, rowFactor(listOf(1f, poster)), 0f)
     }
 
     @Test fun fitOnlyWhenTheArtIsFarFromTheDeclaredShape() {
