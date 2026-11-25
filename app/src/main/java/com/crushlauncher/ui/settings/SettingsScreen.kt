@@ -1,7 +1,9 @@
 package com.crushlauncher.ui.settings
 
+import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushSpace
+import com.crushlauncher.ui.theme.CrushSurface
 import com.crushlauncher.ui.theme.CrushType
-import com.crushlauncher.ui.theme.CrushListItem
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusGroup
@@ -32,6 +34,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
@@ -63,21 +66,24 @@ fun SettingsScreen(
         runCatching { titles[initial].requestFocus() }
     }
 
-    Column(Modifier.fillMaxSize().padding(48.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = CrushSpace.L + CrushSpace.S)) {
         Text("Settings", fontSize = CrushType.Title)
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(CrushSpace.M))
         Row(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxWidth(0.3f).fillMaxHeight().focusGroup()) {
+            // Compact rows so every section fits at 1080p; if more are added the list scrolls with focus.
+            Column(Modifier.fillMaxWidth(0.3f).fillMaxHeight().focusGroup().verticalScroll(rememberScrollState())) {
                 sections.forEachIndexed { i, s ->
-                    CrushListItem(
-                        selected = i == index,
+                    CrushSurface(
                         onClick = { runCatching { content.requestFocus() } },
-                        headlineContent = { Text(s.title, fontSize = CrushType.Body) },
+                        container = if (i == index) CrushColors.Accent.copy(alpha = 0.16f) else Color.Transparent,
                         modifier = Modifier
+                            .fillMaxWidth()
                             .focusRequester(titles[i])
                             .focusProperties { right = content }
                             .onFocusChanged { if (it.isFocused) selected = i },
-                    )
+                    ) {
+                        Text(s.title, fontSize = CrushType.Body, modifier = Modifier.padding(horizontal = CrushSpace.M, vertical = 9.dp))
+                    }
                 }
             }
             Spacer(Modifier.width(32.dp))

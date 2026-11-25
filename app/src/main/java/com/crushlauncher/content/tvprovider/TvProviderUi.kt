@@ -24,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +56,7 @@ fun ChannelSettings() {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
     val settings by remember { settingsFlow(prefs) }.collectAsState(ChannelPrefs())
     var granted by remember { mutableStateOf(hasTvListings(context)) }
     var channels by remember { mutableStateOf(emptyList<TvChannel>()) }
@@ -88,7 +91,10 @@ fun ChannelSettings() {
         } else if (shown.isEmpty()) {
             Text("No channels found. Apps add them once you use them.", fontSize = CrushType.Label)
         }
-        if (settings.hiddenItems.isNotEmpty()) CrushButton(onClick = { scope.launch { prefs.setString(KEY_HIDDEN, "[]") } }) {
+        if (settings.hiddenItems.isNotEmpty()) CrushButton(onClick = {
+            focus.moveFocus(FocusDirection.Down) // this button is about to vanish
+            scope.launch { prefs.setString(KEY_HIDDEN, "[]") }
+        }) {
             Text("Show hidden items again (${settings.hiddenItems.size})", fontSize = CrushType.Label)
         }
         shown.forEachIndexed { i, ch ->

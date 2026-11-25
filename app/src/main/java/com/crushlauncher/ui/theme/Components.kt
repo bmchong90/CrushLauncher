@@ -171,13 +171,15 @@ fun CrushSurface(
     content = content,
 )
 
-/** Accent track with a dark thumb when on; a quiet grey pair when off. */
+/** Accent track with a dark thumb when on; a quiet grey pair when off. The tv Switch draws no focus mark, so it gets the shared ring. */
 @Composable
-fun CrushSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier) =
+fun CrushSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier) {
+    var focused by remember { mutableStateOf(false) }
     androidx.tv.material3.Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
-        modifier = modifier,
+        modifier = modifier.onFocusChanged { focused = it.isFocused }
+            .then(if (focused) Modifier.border(CrushFocus.border(CircleShape).border, CircleShape) else Modifier),
         colors = SwitchDefaults.colors(
             checkedThumbColor = CrushColors.OnAccent,
             checkedTrackColor = CrushColors.Accent,
@@ -187,6 +189,7 @@ fun CrushSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifie
             uncheckedBorderColor = CrushColors.SurfaceHigh,
         ),
     )
+}
 
 /** Settings list row: calm type, accent tint when selected, the shared focus treatment. */
 @Composable
