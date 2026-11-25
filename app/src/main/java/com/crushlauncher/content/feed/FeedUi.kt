@@ -194,7 +194,7 @@ private fun HeadlineCard(item: FeedItem, modifier: Modifier, onClick: () -> Unit
 }
 
 @Composable
-private fun Reader(item: FeedItem, onDismiss: () -> Unit) {
+internal fun Reader(item: FeedItem, onDismiss: () -> Unit) {
     val close = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { close.requestFocus() } }
     ScaledDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {

@@ -81,6 +81,7 @@ import com.crushlauncher.apps.MenuDialog
 import com.crushlauncher.apps.rememberAppIcon
 import com.crushlauncher.content.ContentItem
 import com.crushlauncher.content.ContentRow
+import com.crushlauncher.content.feed.FeedItem
 import com.crushlauncher.content.feed.FeedSection
 import com.crushlauncher.content.tvprovider.metaLine
 import com.crushlauncher.data.AppRow
@@ -164,6 +165,11 @@ fun HomeScreen(
     var focusedRow by remember { mutableStateOf<String?>(null) }
     val focusedIndex = rowKeys.indexOf(focusedRow).coerceAtLeast(0)
     val inContent = focusedIndex > 0
+    // Read in layout and draw only, so animating the area never recomposes Home.
+    val open = animateFloatAsState(if (inContent) 0f else 1f, CrushMotion.snap(), label = "open-area")
+    val areaFocused = remember { mutableStateOf(false) }
+    val reading = remember { mutableStateOf<FeedItem?>(null) }
+    val articles = rememberArticles(areaFocused, reading) { open.value > 0.5f }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var menuItem by remember { mutableStateOf<ContentItem?>(null) }
     // "row|item" of the tile that last had focus. Not state, so moving focus does not recompose Home.
@@ -230,6 +236,7 @@ fun HomeScreen(
         // Keeps dim text readable over a bright photo (darker where the rows are); the light and the grain stop the dark page banding.
         Box(Modifier.fillMaxSize().softLight().background(wallpaperScrim).grain(0.045f))
         MusicBackdrop()
+        ArticleImage(articles, open, Modifier.align(Alignment.TopEnd))
         Column(Modifier.fillMaxSize()) {
             AnimatedVisibility(
                 visible = !inContent,
@@ -256,14 +263,17 @@ fun HomeScreen(
                     }
                 }
             }
-            // The open area under the strip: wallpaper and a few headlines. Its height is read in layout, so collapsing never recomposes Home.
-            val open = animateFloatAsState(if (inContent) 0f else 1f, CrushMotion.snap(), label = "open-area")
+            // The open area under the strip: one quiet article. Its height is read in layout, so collapsing never recomposes Home.
             val screenHeight = this@BoxWithConstraints.constraints.maxHeight
             Box(Modifier.fillMaxWidth().clipToBounds().layout { m, c ->
                 val h = (screenHeight * OpenAreaFraction * open.value).roundToInt()
                 val p = m.measure(Constraints.fixed(c.maxWidth, (screenHeight * OpenAreaFraction).roundToInt()))
                 layout(p.width, h) { p.place(0, 0) }
-            }.graphicsLayer { alpha = open.value }) { OpenArea { open.value > 0.5f } }
+            }.graphicsLayer { alpha = open.value }) {
+                OpenArea(articles, { areaFocused.value = it }, { reading.value = it }, focusable = !inContent) {
+                    scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } }
+                }
+            }
             CompositionLocalProvider(LocalBringIntoViewSpec provides NoFocusScroll) { LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f).fadeEdges(),
