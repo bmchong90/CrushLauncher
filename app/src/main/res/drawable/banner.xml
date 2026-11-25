@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path
+        android:fillColor="#141418"
+        android:pathData="M0,0h320v180h-320z" />
+    <!-- The word CRUSH drawn as strokes -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M64,72 L46,72 L46,108 L64,108 M78,108 L78,72 L94,72 L94,90 L78,90 M94,90 L104,108 M118,72 L118,108 L136,108 L136,72 M174,72 L156,72 L156,90 L174,90 L174,108 L156,108 M190,72 L190,108 M190,90 L214,90 M214,72 L214,108"
+        android:strokeColor="#E91E63"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
