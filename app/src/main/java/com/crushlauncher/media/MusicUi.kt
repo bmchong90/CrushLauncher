@@ -38,6 +38,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
+import androidx.compose.ui.graphics.nativeCanvas
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -210,37 +212,75 @@ fun MusicBackdrop(modifier: Modifier = Modifier) {
     val colors by Music.palette.collectAsState()
     val time = rememberClock(playing)
     val levels = rememberEased(rememberAudioLevels(), time)
-    val n = colors.size.coerceAtLeast(1)
-    // Unit space: bright at the base (y = 0), transparent at the tip (y = -1), scaled to size at draw time.
-    val peaks = remember(colors) {
-        List(3) { Brush.verticalGradient(0f to Color.Transparent, 1f to colors.getOrElse(it % n) { Color.Gray }, startY = -1f, endY = 0f) }
-    }
-    Canvas(modifier.fillMaxSize()) {
-        val l = levels()
-        val t = time.value
-        val drive = (0.7f * l.bass + 0.2f * l.mid + 0.3f * l.beat).coerceIn(0f, 1f)
-        val a = fade * (0.12f + 0.23f * drive) // calm range: about 0.12 at rest, 0.35 at the peak
-        for (i in 0 until 3) { // three peaks, wide to narrow, each breathing at its own rate
-            val wide = size.width * (0.88f - 0.22f * i) * (1f + 0.05f * l.mid + 0.02f * sin(t * (0.23f + 0.11f * i) + i))
-            val tip = size.height * (0.10f + 0.20f * l.bass.coerceIn(0f, 1f) + 0.04f * l.beat) * (1f - 0.2f * i)
-            translate(size.width / 2, size.height) {
-                for (w in PEAK_WIDTHS) { // nested copies stand in for a feathered edge: no hard line anywhere
-                    scale(wide * w, tip, Offset.Zero) { drawPath(PeakPath, peaks[i], alpha = a * (0.5f - 0.15f * i) / 1.6f) }
-                }
-            }
-        }
-    }
+    val band = remember { WaveBand() }
+    val c0 = colors.firstOrNull() ?: Color.Gray
+    val c1 = colors.getOrElse(1) { c0 }
+    val c2 = colors.getOrElse(2) { c1 }
+    Canvas(modifier.fillMaxSize()) { band.draw(this, levels(), time.value, fade, c0, c1, c2) }
 }
 
-private val PEAK_WIDTHS = floatArrayOf(1f, 0.82f, 0.66f, 0.52f, 0.4f)
+private const val COLS = 48
+private const val LAYERS = 3
 
-/** Unit mountain: base from x = -0.5 to 0.5 on y = 0, concave flanks, a rounded tip near y = -1. */
-private val PeakPath = Path().apply {
-    moveTo(-0.5f, 0f)
-    cubicTo(-0.28f, 0f, -0.14f, -0.5f, -0.05f, -0.93f)
-    quadraticBezierTo(0f, -1.04f, 0.05f, -0.93f)
-    cubicTo(0.14f, -0.5f, 0.28f, 0f, 0.5f, 0f)
-    close()
+/**
+ * The bottom glow: three overlapping liquid waves hugging the bottom edge, like a voice assistant listening. Each layer is a
+ * triangle mesh with a colour per vertex (palette colours drifting along the width) that fades to nothing at its own crest,
+ * so there is no hard edge anywhere. The centre follows bass, the left lower mids and the right upper mids (smooth weights
+ * along x); highs add a quick shimmer to the brightness. All arrays and the paint are reused: a frame allocates nothing.
+ */
+private class WaveBand {
+    private val wl = FloatArray(COLS); private val wc = FloatArray(COLS); private val wr = FloatArray(COLS)
+    private val verts = FloatArray(COLS * 3 * 2)
+    private val cols = IntArray(COLS * 3)
+    private val idx = ShortArray((COLS - 1) * 12)
+    private val paint = android.graphics.Paint()
+
+    init {
+        fun g(u: Float, c: Float, s: Float) = exp(-((u - c) / s) * ((u - c) / s))
+        for (k in 0 until COLS) {
+            val u = k / (COLS - 1f)
+            val a = g(u, 0.15f, 0.22f); val b = g(u, 0.5f, 0.2f); val c = g(u, 0.85f, 0.22f)
+            val s = a + b + c
+            wl[k] = a / s; wc[k] = b / s; wr[k] = c / s
+        }
+        var n = 0
+        for (k in 0 until COLS - 1) for (r in 0..1) {
+            val a = 3 * k + r; val b = a + 1; val c = a + 3; val d = a + 4
+            for (v in intArrayOf(a, b, c, b, d, c)) idx[n++] = v.toShort()
+        }
+    }
+
+    private fun palette(u: Float, c0: Color, c1: Color, c2: Color) =
+        if (u < 0.5f) lerp(c1, c0, (u / 0.5f).coerceIn(0f, 1f)) else lerp(c0, c2, ((u - 0.5f) / 0.5f).coerceIn(0f, 1f))
+
+    fun draw(scope: DrawScope, l: AudioLevels, t: Float, fade: Float, c0: Color, c1: Color, c2: Color) {
+        if (fade <= 0.003f) return
+        val w = scope.size.width
+        val h = scope.size.height
+        val canvas = scope.drawContext.canvas.nativeCanvas
+        val twoPi = 2f * PI.toFloat()
+        for (j in 0 until LAYERS) {
+            for (k in 0 until COLS) {
+                val u = k / (COLS - 1f)
+                val lvl = (wl[k] * l.lowMid + wc[k] * l.bass + wr[k] * l.highMid).coerceIn(0f, 1f)
+                // Long wavelengths, each layer drifting sideways at its own speed and direction.
+                val shape = 0.72f + 0.18f * sin(twoPi * 1.1f * u + t * (0.35f + 0.1f * j) * (if (j == 1) -1f else 1f) + j * 2.1f) +
+                    0.10f * sin(twoPi * 1.9f * u - t * (0.27f + 0.07f * j) + j * 1.3f)
+                val crest = h * (0.035f + 0.19f * lvl) * (1f - 0.18f * j) * shape
+                val shimmer = 1f + 0.25f * l.treble * (0.5f + 0.5f * sin(t * 3.1f + u * 9f + j * 1.7f))
+                val a = (fade * (0.14f + 0.12f * lvl) * (1f - 0.2f * j) * shimmer).coerceIn(0f, 1f)
+                val c = palette((u + 0.07f * sin(t * 0.12f + j * 2f)).coerceIn(0f, 1f), c0, c1, c2)
+                val x = u * w
+                verts[6 * k] = x; verts[6 * k + 1] = h
+                verts[6 * k + 2] = x; verts[6 * k + 3] = h - 0.45f * crest
+                verts[6 * k + 4] = x; verts[6 * k + 5] = h - crest
+                cols[3 * k] = c.copy(alpha = a).toArgb()
+                cols[3 * k + 1] = c.copy(alpha = a * 0.55f).toArgb()
+                cols[3 * k + 2] = c.copy(alpha = 0f).toArgb()
+            }
+            canvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, verts.size, verts, 0, null, 0, cols, 0, idx, 0, idx.size, paint)
+        }
+    }
 }
 
 /** A deep wash of the cover's dominant colour over the whole of Home's background: fades in with playback, holds while paused, fades out when stopped. */

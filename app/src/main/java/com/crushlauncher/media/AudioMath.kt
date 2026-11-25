@@ -6,7 +6,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** All values 0..1. [beat] spikes to 1 on a beat and decays. */
-data class AudioLevels(val bass: Float = 0f, val mid: Float = 0f, val treble: Float = 0f, val beat: Float = 0f) {
+data class AudioLevels(
+    val bass: Float = 0f, val mid: Float = 0f, val treble: Float = 0f, val beat: Float = 0f,
+    /** [mid] split at 1 kHz (the Visualizer is mono, so the bottom glow's sides use bands, not channels). */
+    val lowMid: Float = mid, val highMid: Float = mid,
+) {
     companion object { val Zero = AudioLevels() }
 }
 
@@ -20,16 +24,17 @@ fun bandEnergies(fft: ByteArray, sampleRateHz: Int): AudioLevels {
     val binHz = sampleRateHz.toFloat() / n
     var bs = 0f; var ms = 0f; var ts = 0f
     var bc = 0; var mc = 0; var tc = 0
+    var lms = 0f; var hms = 0f; var lmc = 0; var hmc = 0
     for (k in 1 until n / 2) {
         val re = fft[2 * k].toInt()
         val im = fft[2 * k + 1].toInt()
         val mag = sqrt((re * re + im * im).toFloat())
         val f = k * binHz
-        if (f < 250f) { bs += mag; bc++ } else if (f < 4000f) { ms += mag; mc++ } else { ts += mag; tc++ }
+        if (f < 250f) { bs += mag; bc++ } else if (f < 4000f) { ms += mag; mc++; if (f < 1000f) { lms += mag; lmc++ } else { hms += mag; hmc++ } } else { ts += mag; tc++ }
     }
     // sqrt compresses the huge dynamic range so quiet passages still move.
     fun norm(sum: Float, count: Int) = if (count == 0) 0f else sqrt(sum / count / 48f).coerceIn(0f, 1f)
-    return AudioLevels(norm(bs, bc), norm(ms, mc), norm(ts, tc), 0f)
+    return AudioLevels(norm(bs, bc), norm(ms, mc), norm(ts, tc), 0f, norm(lms, lmc), norm(hms, hmc))
 }
 
 /** Fast attack, slow release. */
@@ -45,6 +50,7 @@ fun follow(prev: AudioLevels, target: AudioLevels, dtSec: Float): AudioLevels {
     return AudioLevels(
         ease(prev.bass, target.bass, 0.4f, 1.2f), ease(prev.mid, target.mid, 0.4f, 1.2f),
         ease(prev.treble, target.treble, 0.4f, 1.2f), ease(prev.beat, target.beat, 0.5f, 1.0f),
+        ease(prev.lowMid, target.lowMid, 0.4f, 1.2f), ease(prev.highMid, target.highMid, 0.4f, 1.2f),
     )
 }
 
@@ -83,5 +89,10 @@ fun syntheticLevels(bpm: Int, positionMs: Long): AudioLevels {
     val bass = 0.25f + 0.65f * beat
     val mid = 0.4f + 0.25f * sin(2 * PI * positionMs / (beatMs * 2)).toFloat()
     val treble = 0.3f + 0.2f * sin(2 * PI * positionMs / (beatMs / 2)).toFloat()
-    return AudioLevels(bass.coerceIn(0f, 1f), mid.coerceIn(0f, 1f), treble.coerceIn(0f, 1f), beat.coerceIn(0f, 1f))
+    // The tempo fallback has no spectrum: the two mid halves just breathe against each other so the sides still move, gently.
+    val slow = sin(2 * PI * positionMs / (beatMs * 8)).toFloat()
+    return AudioLevels(
+        bass.coerceIn(0f, 1f), mid.coerceIn(0f, 1f), treble.coerceIn(0f, 1f), beat.coerceIn(0f, 1f),
+        (mid + 0.2f * slow).coerceIn(0f, 1f), (mid - 0.2f * slow).coerceIn(0f, 1f),
+    )
 }

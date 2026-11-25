@@ -23,6 +23,18 @@ class AudioMathTest {
         assertTrue(hi.treble > 0f); assertEquals(0f, hi.mid, 0f)
     }
 
+    @Test fun midSplitsAtOneKilohertz() {
+        val low = bandEnergies(fft(20 to 100), 44100) // ~860 Hz
+        assertTrue(low.lowMid > 0f); assertEquals(0f, low.highMid, 0f)
+        val high = bandEnergies(fft(40 to 100), 44100) // ~1.7 kHz
+        assertTrue(high.highMid > 0f); assertEquals(0f, high.lowMid, 0f); assertTrue(high.mid > 0f)
+    }
+
+    @Test fun tempoFallbackMovesTheMidHalvesApart() {
+        val l = syntheticLevels(120, 1000)
+        assertTrue(l.lowMid != l.highMid && l.lowMid in 0f..1f && l.highMid in 0f..1f)
+    }
+
     @Test fun silenceAndBadInput() {
         assertEquals(AudioLevels.Zero, bandEnergies(ByteArray(1024), 44100))
         assertEquals(AudioLevels.Zero, bandEnergies(ByteArray(2), 44100))

@@ -88,7 +88,7 @@ object Audio {
                 if (maxOf(e.bass, e.mid, e.treble) > 0.03f) lastSound = now
                 if (now - lastSound > SILENT_MS) return false
                 val bass = smooth(cur.bass, e.bass)
-                cur = AudioLevels(bass, smooth(cur.mid, e.mid), smooth(cur.treble, e.treble), beats.update(e.bass))
+                cur = AudioLevels(bass, smooth(cur.mid, e.mid), smooth(cur.treble, e.treble), beats.update(e.bass), smooth(cur.lowMid, e.lowMid), smooth(cur.highMid, e.highMid))
                 _levels.value = cur
                 _fallback.value = false
                 delay(FRAME_MS)
