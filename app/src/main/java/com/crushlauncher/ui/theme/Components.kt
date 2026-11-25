@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.LocalContentColor
+import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.Text
 import com.crushlauncher.ui.dpadLeavesField
 import kotlinx.coroutines.android.awaitFrame
@@ -266,7 +267,7 @@ fun CrushField(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { editing = false; runCatching { box.requestFocus() }; onDone() }), // the TV keyboard's check key
-                textStyle = TextStyle(color = CrushColors.Text, fontSize = CrushType.Body),
+                textStyle = LocalTextStyle.current.copy(color = CrushColors.Text, fontSize = CrushType.Body),
                 cursorBrush = SolidColor(CrushColors.Text),
                 modifier = Modifier.fillMaxWidth().focusRequester(field).dpadLeavesField()
                     .border(BorderStroke(1.5.dp, CrushColors.Accent), shape).then(pad),

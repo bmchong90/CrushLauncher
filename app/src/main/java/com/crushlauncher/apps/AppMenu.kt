@@ -91,7 +91,7 @@ internal fun NameDialog(title: String, initial: String, onName: (String) -> Unit
             text, { text = it }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { save() }), // the TV keyboard's check key saves
-            textStyle = TextStyle(color = CrushColors.Text, fontSize = CrushType.Body),
+            textStyle = androidx.tv.material3.LocalTextStyle.current.copy(color = CrushColors.Text, fontSize = CrushType.Body),
             cursorBrush = SolidColor(CrushColors.Text),
             modifier = Modifier.fillMaxWidth().background(CrushColors.Background, RoundedCornerShape(6.dp))
                 .padding(12.dp).focusRequester(field).dpadLeavesField(),

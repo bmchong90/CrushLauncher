@@ -78,7 +78,7 @@ fun WeatherWidget() {
     val state = LiveData.weather.collectAsState().value
     if (!shown || state == null || state.key != "$lat,$lon,$unit") return
     Column {
-        Text("${state.reading.temp.roundToInt()}°$unit", fontSize = CrushType.Body, maxLines = 1)
+        Text("${state.reading.temp.roundToInt()}°$unit", style = CrushType.Tabular, fontSize = CrushType.Body, maxLines = 1)
         Text(wmoCondition(state.reading.code), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
     }
 }

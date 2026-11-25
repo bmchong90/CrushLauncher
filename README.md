@@ -10,3 +10,5 @@ A minimal, ad-free home launcher for Android TV (built for the Nvidia Shield).
 - In-app updates from GitHub Releases
 
 Status: early development.
+
+Typeface: [Geist](https://github.com/vercel/geist-font), SIL Open Font License 1.1 (licence text in `app/src/main/assets/licenses/Geist-OFL.txt`).

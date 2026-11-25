@@ -2,6 +2,7 @@ package com.crushlauncher.ui.widgets
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -31,7 +32,7 @@ fun ClockWidget() {
     val time = DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm a", locale)
     val date = DateTimeFormatter.ofPattern("EEE, MMM d", locale)
     Column {
-        Text(now.format(time), fontSize = CrushType.Heading, maxLines = 1)
-        Text(now.format(date), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
+        Text(now.format(time), style = CrushType.Tabular, fontSize = CrushType.Heading, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(now.format(date), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
     }
 }

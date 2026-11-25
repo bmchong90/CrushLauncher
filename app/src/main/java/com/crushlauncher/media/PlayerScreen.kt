@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushFont
+import androidx.compose.ui.unit.sp
 import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.theme.CrushIconButton
 import com.crushlauncher.ui.theme.CrushIcons
@@ -48,7 +50,7 @@ import com.crushlauncher.ui.theme.CrushType
 
 private val shadow = Shadow(Color.Black.copy(alpha = 0.8f), blurRadius = 10f)
 private fun style(size: androidx.compose.ui.unit.TextUnit, dim: Boolean = false) =
-    TextStyle(fontSize = size, color = if (dim) CrushColors.TextDim else CrushColors.Text, shadow = shadow)
+    TextStyle(fontFamily = CrushFont, fontSize = size, fontFeatureSettings = "tnum", letterSpacing = 0.sp, color = if (dim) CrushColors.TextDim else CrushColors.Text, shadow = shadow)
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable

@@ -101,11 +101,12 @@ private fun TickerItem(label: String, q: Quote) {
     Column {
         Text(label, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, softWrap = false)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(formatPrice(q.price), fontSize = CrushType.Label, maxLines = 1, softWrap = false)
+            Text(formatPrice(q.price), style = CrushType.Tabular, fontSize = CrushType.Label, maxLines = 1, softWrap = false)
             q.changePct?.let {
                 Spacer(Modifier.width(4.dp))
                 Text(
                     formatPct(it),
+                    style = CrushType.Tabular,
                     fontSize = CrushType.Caption,
                     maxLines = 1,
                     softWrap = false,
