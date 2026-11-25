@@ -11,6 +11,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.crushlauncher.BuildConfig
+import com.crushlauncher.data.Prefs
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -20,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.launch
@@ -33,6 +35,8 @@ sealed interface UpdateState {
     data object UpToDate : UpdateState
     data class Available(val version: String, val notes: String, val apkUrl: String, val sizeBytes: Long) : UpdateState
     data class Downloading(val progress: Float) : UpdateState
+    /** Automatic updates stored and verified the apk; only the install is left. */
+    data class Ready(val version: String) : UpdateState
     data object Installing : UpdateState
     data class Failed(val message: String) : UpdateState
 }
@@ -51,6 +55,52 @@ object Updater {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var lastCheck = 0L // in memory, so a restart checks again and the badge comes back
 
+    const val PREF_AUTO = "updates.auto"
+    private class Staged(val info: UpdateState.Available, val file: File)
+    // All in memory on purpose: a restart forgets a declined prompt and re-downloads rather than trusting an old file.
+    @Volatile private var staged: Staged? = null
+    @Volatile private var declined: String? = null
+    @Volatile private var lastFail = Long.MIN_VALUE / 2
+    @Volatile private var appContext: Context? = null
+
+    /** Called whenever Home is resumed: the periodic check, then the automatic download or install prompt if enabled. */
+    fun onHomeResumed(context: Context) {
+        appContext = context.applicationContext
+        check()
+        scope.launch { autoTick() }
+    }
+
+    private suspend fun autoTick() {
+        val app = appContext ?: return
+        val s = _state.value
+        if (s !is UpdateState.Available && s !is UpdateState.Ready) return // not busy, not failed, not current
+        val auto = Prefs(app).string(PREF_AUTO, "false").first() == "true"
+        val have = staged?.takeIf { it.file.exists() }?.info?.version
+        val step = autoStep(
+            auto, canInstall(app), (s as? UpdateState.Available)?.version, have, declined, lastFail, System.currentTimeMillis(),
+        )
+        when (step) {
+            AutoStep.Download -> autoDownload(app, s as UpdateState.Available)
+            AutoStep.Prompt -> staged?.let { declined = it.info.version; downloadAndInstall(app) } // marked before: once per version
+            AutoStep.None -> {}
+        }
+    }
+
+    private fun autoDownload(app: Context, info: UpdateState.Available) {
+        if (!busy.tryLock()) return
+        scope.launch { try {
+            _state.value = UpdateState.Downloading(0f)
+            val file = withContext(Dispatchers.IO) { download(app, info) }
+            staged = Staged(info, file)
+            _state.value = UpdateState.Ready(info.version)
+        } catch (e: Exception) {
+            lastFail = System.currentTimeMillis() // silent in the background: back to Available, retry after the backoff
+            _state.value = info
+        } finally {
+            busy.unlock()
+        } }
+    }
+
     /** Cheap to call often: unless [force], GitHub is asked at most every 6 hours. */
     fun check(force: Boolean = false) {
         val s = _state.value
@@ -61,10 +111,17 @@ object Updater {
         scope.launch { try {
             val body = withContext(Dispatchers.IO) { httpGetText(LATEST_URL) }
             val release = parseRelease(body)
-            _state.value = if (release != null && isNewer(release.tag, BuildConfig.VERSION_NAME)) {
+            val found = if (release != null && isNewer(release.tag, BuildConfig.VERSION_NAME)) {
                 UpdateState.Available(release.tag.removePrefix("v"), release.notes, release.apkUrl, release.sizeBytes)
-            } else UpdateState.UpToDate
+            } else null
+            // The stored file stays "ready" when the same version is found again.
+            _state.value = when {
+                found == null -> UpdateState.UpToDate
+                staged?.takeIf { it.file.exists() }?.info?.version == found.version -> UpdateState.Ready(found.version)
+                else -> found
+            }
             lastCheck = now
+            autoTick() // right after the periodic check
         } catch (e: Exception) {
             // Silent in the background: go back to what we showed before.
             _state.value = if (force) UpdateState.Failed("Could not check for updates: ${e.message ?: "network error"}") else s
@@ -73,13 +130,18 @@ object Updater {
 
     fun downloadAndInstall(context: Context) {
         val app = context.applicationContext
-        val available = _state.value as? UpdateState.Available ?: return
+        val s = _state.value
+        val info = (s as? UpdateState.Available) ?: (s as? UpdateState.Ready)?.let { staged?.info } ?: return
         if (!busy.tryLock()) return
         scope.launch { try {
             if (!canInstall(app)) return@launch // stays Available; the settings screen shows the "Allow installs" hint
-            _state.value = UpdateState.Downloading(0f)
-            val apk = withContext(Dispatchers.IO) { download(app, available) }
+            val stored = staged?.takeIf { it.info.version == info.version && it.file.exists() }
+            val apk = stored?.file ?: run {
+                _state.value = UpdateState.Downloading(0f)
+                withContext(Dispatchers.IO) { download(app, info) }
+            }
             _state.value = UpdateState.Installing
+            staged = null // install() deletes the file whatever the outcome
             install(app, apk)
         } catch (e: Exception) {
             _state.value = UpdateState.Failed(e.message ?: "Update failed")

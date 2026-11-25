@@ -7,6 +7,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdateLogicTest {
+    private fun step(
+        auto: Boolean = true, can: Boolean = true, available: String? = null, downloaded: String? = null,
+        declined: String? = null, fail: Long = Long.MIN_VALUE / 2, now: Long = 1_000_000_000L,
+    ) = autoStep(auto, can, available, downloaded, declined, fail, now)
+
+    @Test fun autoOffOrNotAllowedDoesNothing() {
+        assertEquals(AutoStep.None, step(auto = false, available = "2"))
+        assertEquals(AutoStep.None, step(can = false, available = "2"))
+        assertEquals(AutoStep.None, step(auto = false, downloaded = "2"))
+    }
+
+    @Test fun foundUpdateDownloadsOnce() {
+        assertEquals(AutoStep.Download, step(available = "2"))
+        assertEquals(AutoStep.Prompt, step(available = "2", downloaded = "2")) // already stored: no second download
+        assertEquals(AutoStep.None, step())
+    }
+
+    @Test fun declinedPromptStaysQuiet() {
+        assertEquals(AutoStep.None, step(downloaded = "2", declined = "2"))
+        assertEquals(AutoStep.None, step(available = "2", downloaded = "2", declined = "2"))
+    }
+
+    @Test fun newerVersionDownloadsAgainAndCanBePrompted() {
+        assertEquals(AutoStep.Download, step(available = "3", downloaded = "2", declined = "2"))
+        assertEquals(AutoStep.Prompt, step(downloaded = "3", declined = "2"))
+    }
+
+    @Test fun failedDownloadBacksOffSixHours() {
+        val now = 1_000_000_000L
+        assertEquals(AutoStep.None, step(available = "2", fail = now - DOWNLOAD_BACKOFF_MS + 1, now = now))
+        assertEquals(AutoStep.Download, step(available = "2", fail = now - DOWNLOAD_BACKOFF_MS, now = now))
+    }
+
     @Test fun newerVersions() {
         assertTrue(isNewer("v1.2.4", "1.2.3"))
         assertTrue(isNewer("1.10.0", "1.9.9"))

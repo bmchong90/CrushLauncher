@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.tv.refresh()
-        Updater.check() // on every return to Home: a launcher process lives for weeks
+        Updater.onHomeResumed(this) // check, then automatic download or install prompt; on every return to Home: a launcher process lives for weeks
     }
 
     override fun onNewIntent(intent: Intent) {
