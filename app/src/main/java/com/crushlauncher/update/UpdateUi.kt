@@ -13,7 +13,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -25,12 +24,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Text
 import com.crushlauncher.BuildConfig
-import kotlinx.coroutines.launch
 
 @Composable
 fun UpdateSettings() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val state by Updater.state.collectAsState()
 
     // Re-read the install permission when coming back from system settings.
@@ -57,12 +54,12 @@ fun UpdateSettings() {
             Text(it.notes, fontSize = CrushType.Label, maxLines = 6, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(12.dp))
-        CrushButton(onClick = { scope.launch { Updater.check(context, force = true) } }, enabled = !busy) {
+        CrushButton(onClick = { Updater.check(force = true) }, enabled = !busy) {
             Text("Check for updates", fontSize = CrushType.Body)
         }
         if (state is UpdateState.Available) {
             Spacer(Modifier.height(8.dp))
-            CrushButton(onClick = { scope.launch { Updater.downloadAndInstall(context) } }, enabled = !busy && canInstall) {
+            CrushButton(onClick = { Updater.downloadAndInstall(context) }, enabled = !busy && canInstall) {
                 Text("Download and install", fontSize = CrushType.Body)
             }
         }

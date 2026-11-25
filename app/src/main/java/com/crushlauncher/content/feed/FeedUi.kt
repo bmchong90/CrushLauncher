@@ -73,11 +73,13 @@ fun FeedSection(onPreview: (HeroState) -> Unit) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
-    val sources = parseSources(prefs.string("feed.sources", DEFAULT_SOURCES_JSON).collectAsState(DEFAULT_SOURCES_JSON).value)
+    // null until the stored list is read: starting with the defaults would contact sources the user removed.
+    val raw by remember { prefs.string("feed.sources", DEFAULT_SOURCES_JSON) }.collectAsState(null)
+    val sources = remember(raw) { raw?.let(::parseSources).orEmpty() }
     val all by FeedData.items.collectAsState()
     val picked by FeedData.selected.collectAsState()
     val selected = if (sources.any { it.id == picked }) picked else FEED_ALL
-    val items = FeedData.itemsFor(selected, sources, all)
+    val items = if (raw == null) null else FeedData.itemsFor(selected, sources, all)
     var open by remember { mutableStateOf<FeedItem?>(null) }
     val back = remember { FocusRequester() }
     var lastClicked by remember { mutableStateOf<String?>(null) }

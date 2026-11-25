@@ -28,6 +28,8 @@ data class TvProgram(
     val season: String? = null,
     val episode: String? = null,
     val episodeTitle: String? = null,
+    /** false = the user or system removed it from the home screen. */
+    val browsable: Boolean = true,
 ) {
     val itemId get() = "tv:$table:$id"
 }
@@ -85,7 +87,7 @@ fun buildRows(
         intent = intentOf(p),
     )
 
-    val visible = programs.filter { it.itemId !in s.hiddenItems && it.pkg != GOOGLE_PROMO_PACKAGE && it.title.isNotBlank() }
+    val visible = programs.filter { it.browsable && it.itemId !in s.hiddenItems && it.pkg != GOOGLE_PROMO_PACKAGE && it.title.isNotBlank() }
     val rows = mutableListOf<ContentRow>()
 
     val watchNext = visible.filter { it.table == TABLE_WATCH_NEXT }.sortedByDescending { it.lastEngagement }
@@ -101,14 +103,6 @@ fun buildRows(
         rows += ContentRow("tv-channel-${ch.id}", rowTitle(label(ch.pkg), ch.name, appEnabled.size), items.map(::item))
     }
     return rows
-}
-
-/** Swap two neighbours; returns the full order to persist, built from the displayed list. */
-fun moved(displayed: List<Long>, id: Long, delta: Int): List<Long> {
-    val i = displayed.indexOf(id)
-    val j = i + delta
-    if (i < 0 || j !in displayed.indices) return displayed
-    return displayed.toMutableList().also { java.util.Collections.swap(it, i, j) }
 }
 
 fun capHidden(ids: List<String>): List<String> = ids.takeLast(HIDDEN_CAP)

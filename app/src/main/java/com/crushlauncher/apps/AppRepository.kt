@@ -1,6 +1,5 @@
 package com.crushlauncher.apps
 
-import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -29,6 +28,10 @@ class AppRepository(context: Context) {
     private val _apps = MutableStateFlow<List<AppEntry>>(emptyList())
     val apps: StateFlow<List<AppEntry>> = _apps
 
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { artCache.evictAll(); refresh() }
+    }
+
     init {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
@@ -36,11 +39,11 @@ class AppRepository(context: Context) {
             addAction(Intent.ACTION_PACKAGE_CHANGED)
             addDataScheme("package")
         }
-        this.context.registerReceiver(object : BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) = refresh()
-        }, filter)
+        this.context.registerReceiver(receiver, filter)
         refresh()
     }
+
+    fun close() = context.unregisterReceiver(receiver)
 
     private fun refresh() {
         scope.launch { _apps.value = load() }
@@ -72,7 +75,7 @@ class AppRepository(context: Context) {
     fun launch(app: AppEntry) {
         try {
             context.startActivity(app.launchIntent)
-        } catch (e: ActivityNotFoundException) {
+        } catch (e: Exception) { // gone, disabled or not exported: never take Home down with it
             Log.w("AppRepository", "Cannot launch ${app.packageName}", e)
         }
     }

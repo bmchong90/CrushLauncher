@@ -1,7 +1,9 @@
 package com.crushlauncher.data
 
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -17,7 +19,8 @@ data class AppRow(val id: String, val name: String, val packages: List<String>)
 
 private const val RECENTS_CAP = 12
 
-private val Context.dataStore by preferencesDataStore("crush_prefs")
+// A corrupt file (power cut) resets settings; without this every read throws and the home screen crash-loops.
+private val Context.dataStore by preferencesDataStore("crush_prefs", ReplaceFileCorruptionHandler { emptyPreferences() })
 
 class Prefs(context: Context) {
     private val store = context.applicationContext.dataStore

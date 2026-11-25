@@ -8,6 +8,8 @@ import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,7 +59,7 @@ internal fun MenuButton(text: String, modifier: Modifier = Modifier, onClick: ()
 internal fun MenuDialog(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.width(420.dp).background(CrushColors.Dialog, RoundedCornerShape(16.dp)).padding(CrushSpace.L),
+            Modifier.width(420.dp).background(CrushColors.Dialog, RoundedCornerShape(16.dp)).verticalScroll(rememberScrollState()).padding(CrushSpace.L),
             verticalArrangement = Arrangement.spacedBy(CrushSpace.S),
         ) {
             Text(title, fontSize = CrushType.Body, maxLines = 1)

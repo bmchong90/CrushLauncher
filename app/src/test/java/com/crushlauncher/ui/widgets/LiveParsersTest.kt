@@ -84,4 +84,9 @@ class LiveParsersTest {
         assertEquals("F", defaultUnit("US"))
         assertEquals("C", defaultUnit("GB"))
     }
+
+    @Test fun oversizedBodyIsRefused() {
+        assertEquals("abc", readCapped("abc".byteInputStream(), 3))
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) { readCapped("abcd".byteInputStream(), 3) }
+    }
 }

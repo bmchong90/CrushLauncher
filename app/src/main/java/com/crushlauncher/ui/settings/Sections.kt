@@ -68,7 +68,7 @@ fun defaultSections(allApps: List<AppEntry>) = listOf(
 )
 
 @Composable
-private fun SwitchRow(key: String, title: String, detail: String) {
+internal fun SwitchRow(key: String, title: String, detail: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
@@ -79,6 +79,7 @@ private fun SwitchRow(key: String, title: String, detail: String) {
         headlineContent = { Text(title, fontSize = CrushType.Body) },
         supportingContent = { Text(detail, fontSize = CrushType.Label) },
         trailingContent = { CrushSwitch(checked = on, onCheckedChange = null) },
+        modifier = modifier,
     )
 }
 

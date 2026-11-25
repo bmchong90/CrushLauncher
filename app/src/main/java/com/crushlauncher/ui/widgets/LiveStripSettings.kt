@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import com.crushlauncher.apps.moveItem
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.dpadLeavesField
 import com.crushlauncher.ui.theme.CrushColors
@@ -68,15 +69,12 @@ fun LiveStripSettings() {
 
     fun set(key: String, value: String) = scope.launch { prefs.setString(key, value) }
     fun saveTickers(list: List<Ticker>) = set("tickers.symbols", Json.encodeToString(list))
-    fun move(i: Int, d: Int) {
-        if (i + d in tickers.indices) saveTickers(tickers.toMutableList().apply { add(i + d, removeAt(i)) })
-    }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Weather", fontSize = CrushType.Heading)
         Text(if (city.isBlank()) "No city set (weather hidden)" else "City: $city", fontSize = CrushType.Body)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Field(query, { query = it }, "City name", Modifier.width(320.dp))
+            CrushField(query, { query = it }, "City name", Modifier.width(320.dp))
             CrushButton(onClick = {
                 val q = query.trim()
                 if (q.isEmpty()) return@CrushButton
@@ -122,12 +120,12 @@ fun LiveStripSettings() {
         Spacer(Modifier.height(12.dp))
         Text("Tickers", fontSize = CrushType.Heading)
         // Up/Down stay on screen (no-ops at the ends) and rows are keyed, so focus follows a moved ticker.
-        tickers.forEachIndexed { i, t ->
+        tickers.forEach { t ->
             key(t.symbol) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${t.label} (${t.symbol})", fontSize = CrushType.Body, modifier = Modifier.width(260.dp), maxLines = 1)
-                    CrushButton(onClick = { move(i, -1) }) { Text("Up", fontSize = CrushType.Label) }
-                    CrushButton(onClick = { move(i, 1) }) { Text("Down", fontSize = CrushType.Label) }
+                    CrushButton(onClick = { saveTickers(moveItem(tickers, t, -1)) }) { Text("Up", fontSize = CrushType.Label) }
+                    CrushButton(onClick = { saveTickers(moveItem(tickers, t, 1)) }) { Text("Down", fontSize = CrushType.Label) }
                     CrushButton(onClick = {
                         saveTickers(tickers - t)
                         runCatching { addFocus.requestFocus() } // this row is about to vanish
@@ -136,8 +134,8 @@ fun LiveStripSettings() {
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Field(newSymbol, { newSymbol = it }, "Symbol, e.g. AAPL", Modifier.width(220.dp))
-            Field(newLabel, { newLabel = it }, "Label", Modifier.width(180.dp))
+            CrushField(newSymbol, { newSymbol = it }, "Symbol, e.g. AAPL", Modifier.width(220.dp))
+            CrushField(newLabel, { newLabel = it }, "Label", Modifier.width(180.dp))
             CrushButton(onClick = {
                 val s = newSymbol.trim()
                 if (s.isEmpty()) return@CrushButton
@@ -148,7 +146,3 @@ fun LiveStripSettings() {
         CrushButton(onClick = { set("tickers.symbols", "") }) { Text("Reset to defaults", fontSize = CrushType.Label) }
     }
 }
-
-@Composable
-internal fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) =
-    CrushField(value, onChange, hint, modifier)

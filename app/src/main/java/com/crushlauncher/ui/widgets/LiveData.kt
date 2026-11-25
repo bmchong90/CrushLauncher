@@ -15,6 +15,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
@@ -22,6 +24,8 @@ import java.util.concurrent.ConcurrentHashMap
 private const val TAG = "LiveData"
 private const val WEATHER_EVERY_MS = 15 * 60_000L
 private const val QUOTES_EVERY_MS = 60_000L
+private const val WEATHER_RETRY_MS = 60_000L
+private const val MAX_BODY = 4 * 1024 * 1024
 // Yahoo answers 429 to non-browser agents.
 private const val BROWSER_UA =
     "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
@@ -34,9 +38,21 @@ internal fun httpGet(url: String, userAgent: String? = null): String {
         c.readTimeout = 8_000
         userAgent?.let { c.setRequestProperty("User-Agent", it) }
         if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")
-        return c.inputStream.bufferedReader().use { it.readText() }
+        return c.inputStream.use { readCapped(it, MAX_BODY) }
     } finally {
         c.disconnect()
+    }
+}
+
+/** Throws past [max] bytes: a user-entered URL can point at anything, and running out of memory would crash-loop Home. */
+internal fun readCapped(input: InputStream, max: Int): String {
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(16 * 1024)
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) return out.toString("UTF-8")
+        if (out.size() + n > max) error("response too large")
+        out.write(buf, 0, n)
     }
 }
 
@@ -51,18 +67,22 @@ object LiveData {
     private val _quotes = MutableStateFlow<Map<String, QuoteState>>(emptyMap())
     val quotes: StateFlow<Map<String, QuoteState>> = _quotes
 
+    // When the next request is allowed, and for which reading. Short after a failure: the TV often boots before the network is up.
+    @Volatile private var weatherNext = 0L to ""
     // Attempt times (not success times) so a failing endpoint is not retried faster than its interval.
-    @Volatile private var weatherAttempt = 0L to ""
     private val quoteAttempt = ConcurrentHashMap<String, Long>()
 
     suspend fun refreshWeather(lat: Double, lon: Double, unit: String) {
         val key = "$lat,$lon,$unit"
         val now = System.currentTimeMillis()
-        if (weatherAttempt.second == key && now - weatherAttempt.first < WEATHER_EVERY_MS) return
-        weatherAttempt = now to key
+        if (weatherNext.second == key && now < weatherNext.first) return
+        weatherNext = now + WEATHER_RETRY_MS to key
         try {
             val body = withContext(Dispatchers.IO) { httpGet(forecastUrl(lat, lon, unit)) }
-            parseForecast(body)?.let { _weather.value = WeatherState(key, it, now) }
+            parseForecast(body)?.let {
+                _weather.value = WeatherState(key, it, now)
+                weatherNext = now + WEATHER_EVERY_MS to key
+            }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             Log.w(TAG, "weather refresh failed: ${e.message}")

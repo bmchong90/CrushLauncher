@@ -136,6 +136,7 @@ object Spotify {
         val id = prefs.string(K_CLIENT_ID, "").first()
         val refresh = prefs.string(K_REFRESH, "").first()
         if (id.isBlank() || refresh.isBlank()) return@withLock null
+        _link.compareAndSet(Link.NotLinked, Link.Linked) // known from storage, so being offline never reads as "not linked"
         val access = prefs.string(K_ACCESS, "").first()
         val expiry = prefs.string(K_EXPIRY, "0").first().toLongOrNull() ?: 0L
         if (!force && access.isNotBlank() && isFresh(expiry, now())) return@withLock access
@@ -169,7 +170,7 @@ object Spotify {
         var r = send(token() ?: return null.also { _link.value = Link.NotLinked })
         if (r.code == 401) {
             r = send(token(force = true) ?: return null.also { _link.value = Link.NotLinked })
-            if (r.code == 401) { _link.value = Link.NotLinked; return null }
+            if (r.code == 401) { _link.value = Link.Error("Spotify refused the sign-in. Link again."); return null }
         }
         if (r.code == 429) backoffUntil = now() + (r.retryAfterSec ?: 5L) * 1000
         return r

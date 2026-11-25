@@ -50,7 +50,6 @@ class MainActivity : ComponentActivity() {
                 val showLiveStrip by vm.showLiveStrip.collectAsStateWithLifecycle()
                 val wallpaper by vm.wallpaper.collectAsStateWithLifecycle()
                 TvListingsPermission(onGranted = { vm.tv.refresh() })
-                LaunchedEffect(Unit) { Updater.check(applicationContext) }
                 LaunchedEffect(Unit) { PlayerNav.openRequests.collect { screen = Screen.Player } }
                 // Back on Home is swallowed; elsewhere it returns Home.
                 BackHandler { screen = Screen.Home }
@@ -96,6 +95,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.tv.refresh()
+        Updater.check() // on every return to Home: a launcher process lives for weeks
     }
 
     override fun onNewIntent(intent: Intent) {

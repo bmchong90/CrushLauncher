@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "FeedData"
 private const val EVERY_MS = 15 * 60_000L
+private const val RETRY_MS = 2 * 60_000L // after a failure: the TV often boots before the network is up
 const val FEED_ALL = "all"
 private const val UA = "CrushLauncher/1.0 (Android TV launcher; reads public feeds)"
 private const val BSKY = "https://public.api.bsky.app/xrpc/app.bsky.feed."
@@ -29,21 +30,22 @@ object FeedData {
     /** Selected chip, kept here so it survives the section leaving composition. */
     val selected = MutableStateFlow(FEED_ALL)
 
-    // Attempt times (not success times) so a failing endpoint is not retried faster than its interval.
+    // When each source may be asked again.
     // The key includes the value, so editing a source's feed URL means a fresh fetch.
-    private val attempt = ConcurrentHashMap<String, Long>()
+    private val nextAt = ConcurrentHashMap<String, Long>()
 
     suspend fun refresh(sources: List<FeedSource>) {
         val now = System.currentTimeMillis()
-        val due = sources.filter { now - (attempt["${it.id}|${it.value}"] ?: 0L) >= EVERY_MS }
+        val due = sources.filter { now >= (nextAt["${it.id}|${it.value}"] ?: 0L) }
         if (due.isEmpty()) return
-        due.forEach { attempt["${it.id}|${it.value}"] = now }
+        due.forEach { nextAt["${it.id}|${it.value}"] = now + RETRY_MS }
         val fresh = try {
             coroutineScope { due.map { s -> async { s.id to fetch(s) } }.awaitAll() }
         } catch (e: CancellationException) {
-            due.forEach { attempt.remove("${it.id}|${it.value}") } // no answer yet: do not let the throttle hide the retry
+            due.forEach { nextAt.remove("${it.id}|${it.value}") } // no answer yet: do not let the throttle hide the retry
             throw e
         }
+        due.zip(fresh).forEach { (s, r) -> if (r.second.isNotEmpty()) nextAt["${s.id}|${s.value}"] = now + EVERY_MS }
         // A failed fetch keeps what we had.
         _items.value = _items.value + fresh.filter { (id, list) -> list.isNotEmpty() || id !in _items.value }
     }

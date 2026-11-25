@@ -107,6 +107,7 @@ private fun Cursor.program(table: String) = TvProgram(
     season = str("season_display_number"),
     episode = str("episode_display_number"),
     episodeTitle = str("episode_title"),
+    browsable = str("browsable") != "0",
 )
 
 class TvProviderSource(context: Context) : ContentSource {
@@ -147,7 +148,8 @@ class TvProviderSource(context: Context) : ContentSource {
 
     private fun intentFor(p: TvProgram): Intent? {
         val parsed = p.intentUri?.takeIf { it.isNotBlank() }?.let {
-            runCatching { Intent.parseUri(it, Intent.URI_INTENT_SCHEME) }.getOrNull()
+            // From another app: no hidden selector, and it may not borrow our URI permissions.
+            runCatching { Intent.parseUri(it, Intent.URI_INTENT_SCHEME).apply { selector = null; flags = 0 } }.getOrNull()
         }
         val pm = app.packageManager
         return (parsed ?: pm.getLeanbackLaunchIntentForPackage(p.pkg) ?: pm.getLaunchIntentForPackage(p.pkg))

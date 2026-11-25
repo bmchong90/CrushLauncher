@@ -152,7 +152,6 @@ fun HomeScreen(
     val firstFavorite = remember { FocusRequester() }
     val rescue = remember { FocusRequester() }
     val firstApps = sections.first().apps
-    val menuOpen = menuApp != null || menuItem != null
 
     LaunchedEffect(focusedIndex) { listState.animateScrollToItem(focusedIndex) }
     // Initial focus, and again whenever HOME is pressed.

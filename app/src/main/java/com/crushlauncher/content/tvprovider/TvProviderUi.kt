@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.tv.material3.Text
+import com.crushlauncher.apps.moveItem
 import com.crushlauncher.data.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -102,8 +103,8 @@ fun ChannelSettings() {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CrushSwitch(checked = on, onCheckedChange = { scope.launch { saveChannelOverride(prefs, ch.id, it) } })
                 Text("${labels[ch.pkg] ?: ch.pkg} · ${ch.name}", fontSize = CrushType.Body, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                CrushButton(onClick = { scope.launch { saveOrder(prefs, moved(ids, ch.id, -1)) } }, enabled = i > 0) { Text("Up") }
-                CrushButton(onClick = { scope.launch { saveOrder(prefs, moved(ids, ch.id, 1)) } }, enabled = i < shown.lastIndex) { Text("Down") }
+                CrushButton(onClick = { scope.launch { saveOrder(prefs, moveItem(ids, ch.id, -1)) } }, enabled = i > 0) { Text("Up") }
+                CrushButton(onClick = { scope.launch { saveOrder(prefs, moveItem(ids, ch.id, 1)) } }, enabled = i < shown.lastIndex) { Text("Down") }
             }
         }
     }

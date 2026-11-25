@@ -71,8 +71,9 @@ class TvRowsTest {
         assertEquals(1f, progressOf(500, 100)!!, 0f)
         assertEquals("S1 E2 · Pilot", subtitleOf(wn(1, 0).copy(season = "1", episode = "2", episodeTitle = "Pilot"), "YouTube"))
         assertEquals("YouTube", subtitleOf(wn(1, 0), "YouTube"))
-        assertEquals(listOf(2L, 1L, 3L), moved(listOf(1, 2, 3), 2, -1))
-        assertEquals(listOf(1L, 2L, 3L), moved(listOf(1, 2, 3), 1, -1))
+        assertEquals(listOf(2L, 1L, 3L), com.crushlauncher.apps.moveItem(listOf(1L, 2L, 3L), 2L, -1))
+        assertEquals(listOf(1L, 2L, 3L), com.crushlauncher.apps.moveItem(listOf(1L, 2L, 3L), 1L, -1))
+        assertEquals(emptyList<Any>(), buildRows(emptyList(), listOf(wn(1, 0).copy(browsable = false)), emptyMap(), ChannelPrefs()) { null })
         assertEquals(200, capHidden((1..250).map { "$it" }).size)
     }
 }

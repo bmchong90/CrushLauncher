@@ -92,8 +92,9 @@ internal fun rememberPositionMs(s: NowPlayingState?): State<Long> =
 private fun rememberClock(): State<Float> {
     val t = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
+        val start = androidx.compose.runtime.withFrameNanos { it } // counted from here: seconds since boot lose precision after days
         while (true) {
-            androidx.compose.runtime.withFrameNanos { t.floatValue = it / 1e9f }
+            androidx.compose.runtime.withFrameNanos { t.floatValue = (it - start) / 1e9f }
             delay(30)
         }
     }

@@ -53,6 +53,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { prefs.recordLaunch(app.packageName) }
     }
 
+    override fun onCleared() = repo.close()
+
     fun hideItem(id: String) {
         viewModelScope.launch { tv.hideItem(id) }
     }

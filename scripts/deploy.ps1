@@ -30,7 +30,10 @@ if (-not (Test-Path $adb)) { throw "adb not found at $adb" }
 
 Push-Location $root
 try {
-    & "$root\gradlew.bat" assembleRelease
+    # Match the newest release tag, or Android refuses the install as a downgrade.
+    $tag = git tag --list 'v*' --sort=-v:refname | Select-Object -First 1
+    $version = if ($tag) { $tag.TrimStart('v') } else { '0.1.0' }
+    & "$root\gradlew.bat" assembleRelease "-PcrushVersion=$version"
     if ($LASTEXITCODE -ne 0) { throw 'Gradle build failed.' }
 
     $apk = Get-ChildItem "$root\app\build\outputs\apk\release" -Filter '*.apk' | Select-Object -First 1

@@ -11,19 +11,20 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.crushlauncher.BuildConfig
-import com.crushlauncher.data.Prefs
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 
 sealed interface UpdateState {
@@ -38,55 +39,53 @@ sealed interface UpdateState {
 
 object Updater {
     private const val LATEST_URL = "https://api.github.com/repos/bmchong90/CrushLauncher/releases/latest"
-    private const val LAST_CHECK_KEY = "update.lastCheck"
     private const val CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
+    private const val INSTALL_WAIT_MS = 5L * 60 * 1000
     private const val ACTION_RESULT = "com.crushlauncher.update.INSTALL_RESULT"
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state
 
     private val busy = Mutex()
+    // Process level: leaving the settings screen must not cancel a check or install and strand the state.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile private var lastCheck = 0L // in memory, so a restart checks again and the badge comes back
 
-    suspend fun check(context: Context, force: Boolean = false) {
+    /** Cheap to call often: unless [force], GitHub is asked at most every 6 hours. */
+    fun check(force: Boolean = false) {
         val s = _state.value
         if (s is UpdateState.Downloading || s is UpdateState.Installing || s is UpdateState.Checking) return
-        val prefs = Prefs(context)
         val now = System.currentTimeMillis()
-        if (!force) {
-            val last = prefs.string(LAST_CHECK_KEY, "0").first().toLongOrNull() ?: 0L
-            if (now - last in 0 until CHECK_INTERVAL_MS) return
-        }
+        if (!force && now - lastCheck in 0 until CHECK_INTERVAL_MS) return
         _state.value = UpdateState.Checking
-        try {
+        scope.launch { try {
             val body = withContext(Dispatchers.IO) { httpGetText(LATEST_URL) }
             val release = parseRelease(body)
             _state.value = if (release != null && isNewer(release.tag, BuildConfig.VERSION_NAME)) {
                 UpdateState.Available(release.tag.removePrefix("v"), release.notes, release.apkUrl, release.sizeBytes)
             } else UpdateState.UpToDate
-            prefs.setString(LAST_CHECK_KEY, now.toString())
+            lastCheck = now
         } catch (e: Exception) {
-            coroutineContext.ensureActive()
             // Silent in the background: go back to what we showed before.
             _state.value = if (force) UpdateState.Failed("Could not check for updates: ${e.message ?: "network error"}") else s
-        }
+        } }
     }
 
-    suspend fun downloadAndInstall(context: Context) {
+    fun downloadAndInstall(context: Context) {
         val app = context.applicationContext
         val available = _state.value as? UpdateState.Available ?: return
         if (!busy.tryLock()) return
-        try {
-            if (!canInstall(app)) return // stays Available; the settings screen shows the "Allow installs" hint
+        scope.launch { try {
+            if (!canInstall(app)) return@launch // stays Available; the settings screen shows the "Allow installs" hint
             _state.value = UpdateState.Downloading(0f)
             val apk = withContext(Dispatchers.IO) { download(app, available) }
             _state.value = UpdateState.Installing
             install(app, apk)
         } catch (e: Exception) {
-            coroutineContext.ensureActive()
             _state.value = UpdateState.Failed(e.message ?: "Update failed")
         } finally {
             busy.unlock()
-        }
+        } }
     }
 
     fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
@@ -206,7 +205,7 @@ object Updater {
                 )
                 session.commit(pi.intentSender)
             }
-            result.await()
+            withTimeoutOrNull(INSTALL_WAIT_MS) { result.await() } ?: error("The install was not confirmed. Check for updates to try again.")
         } catch (e: Exception) {
             runCatching { installer.abandonSession(sessionId) }
             throw e

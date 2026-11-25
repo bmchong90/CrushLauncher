@@ -1,6 +1,7 @@
 package com.crushlauncher.media
 
 import com.crushlauncher.ui.theme.CrushType
+import com.crushlauncher.ui.settings.SwitchRow
 import com.crushlauncher.ui.theme.CrushButton
 import com.crushlauncher.ui.theme.CrushSwitch
 import com.crushlauncher.ui.theme.CrushListItem
@@ -64,8 +65,8 @@ fun MusicSettings() {
             CrushButton(onClick = { confirmUnlink = true }) { Text("Unlink", fontSize = CrushType.Label) }
         }
 
-        Toggle("music.showWidget", "Show music in the live strip", "A small now-playing pill with play and pause.", Modifier.focusRequester(firstSwitch))
-        Toggle("music.tintBackdrop", "Tint the home background", "A soft colour glow from the album art while music plays.")
+        SwitchRow("music.showWidget", "Show music in the live strip", "A small now-playing pill with play and pause.", Modifier.focusRequester(firstSwitch))
+        SwitchRow("music.tintBackdrop", "Tint the home background", "A soft colour glow from the album art while music plays.")
         CrushListItem(
             selected = false,
             onClick = {
@@ -90,20 +91,4 @@ fun MusicSettings() {
             onDismiss = { confirmUnlink = false },
         )
     }
-}
-
-@Composable
-private fun Toggle(key: String, title: String, detail: String, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val prefs = remember { Prefs(context) }
-    val scope = rememberCoroutineScope()
-    val on = prefs.string(key, "true").collectAsState("true").value == "true"
-    CrushListItem(
-        selected = false,
-        onClick = { scope.launch { prefs.setString(key, (!on).toString()) } },
-        headlineContent = { Text(title, fontSize = CrushType.Body) },
-        supportingContent = { Text(detail, fontSize = CrushType.Label) },
-        trailingContent = { CrushSwitch(checked = on, onCheckedChange = null) },
-        modifier = modifier,
-    )
 }

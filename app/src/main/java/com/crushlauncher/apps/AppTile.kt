@@ -3,6 +3,7 @@ package com.crushlauncher.apps
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,9 @@ import kotlinx.coroutines.withContext
 /** [color] is the art's average colour, darkened for white text; null only when it has no pixels. */
 internal class AppArt(val image: ImageBitmap, val isBanner: Boolean, val color: Color? = null)
 
+/** Decoded art, so tiles do not re-decode (and flash) on every return to Home. Cleared when any package changes. */
+internal val artCache = LruCache<String, AppArt>(60)
+
 private const val TILE_ART_PX = 352 // a tile is 176dp wide at 2x
 
 /**
@@ -47,6 +51,8 @@ private const val TILE_ART_PX = 352 // a tile is 176dp wide at 2x
  * [intent] null = resolve by package.
  */
 internal fun loadAppArt(context: Context, packageName: String, intent: Intent? = null, width: Int = TILE_ART_PX): AppArt? {
+    val key = "$packageName@$width"
+    artCache.get(key)?.let { return it }
     val pm = context.packageManager
     return runCatching {
         val launch = intent ?: pm.getLeanbackLaunchIntentForPackage(packageName) ?: pm.getLaunchIntentForPackage(packageName)
@@ -58,7 +64,7 @@ internal fun loadAppArt(context: Context, packageName: String, intent: Intent? =
         }
         val px = IntArray(64)
         Bitmap.createScaledBitmap(bmp, 8, 8, true).getPixels(px, 0, 8, 0, 0, 8, 8)
-        AppArt(bmp.asImageBitmap(), isBanner, Color(tileColor(px)))
+        AppArt(bmp.asImageBitmap(), isBanner, Color(tileColor(px))).also { artCache.put(key, it) }
     }.getOrNull()
 }
 
@@ -72,7 +78,7 @@ fun AppTile(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val art by produceState<AppArt?>(null, app.packageName) {
+    val art by produceState<AppArt?>(artCache.get("${app.packageName}@$TILE_ART_PX"), app.packageName) {
         value = withContext(Dispatchers.IO) { loadAppArt(context, app.packageName, app.launchIntent) }
     }
     CrushCard(
