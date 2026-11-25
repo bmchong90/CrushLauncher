@@ -37,7 +37,6 @@ import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.theme.CrushMotion
 import com.crushlauncher.ui.theme.CrushSpace
-import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.LocalSizes
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -45,6 +44,7 @@ import kotlin.math.roundToInt
 /** What sits under the focused card: a title, one dim meta line, a short description. Any part may be missing. */
 data class Details(val title: String, val meta: String?, val body: String?)
 
+private val SMALL = 11.sp // meta and description
 private const val LINE = 1.25f // every details text uses this line height, so the block's height can be worked out
 private fun TextUnit.line() = (value * LINE).sp
 
@@ -62,8 +62,8 @@ fun RowDetails(active: Boolean, details: () -> Details?) {
     LaunchedEffect(d) { // a row that closes keeps its last text while it collapses
         if (d != null) { if (shown != null) delay(80); shown = d }
     }
-    val title = LocalSizes.current.title
-    val height = with(LocalDensity.current) { (title.value * LINE + CrushType.Label.value * LINE * 3).sp.toDp() } + CrushSpace.Xs * 2
+    val title = LocalSizes.current.title * 0.7f // quieter than a headline: the card itself is the subject
+    val height = with(LocalDensity.current) { (title.value * LINE + SMALL.value * LINE * 3).sp.toDp() } + CrushSpace.Xs * 2
     Column(
         Modifier.fillMaxWidth()
             .clipToBounds() // before the layout, so it clips to the animated size
@@ -77,9 +77,9 @@ fun RowDetails(active: Boolean, details: () -> Details?) {
     ) {
         Crossfade(shown, Modifier.fillMaxWidth(0.6f), animationSpec = tween(130, easing = CrushMotion.Ease), label = "details-text") { s ->
             if (s != null) Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs / 2)) {
-                Text(s.title, fontSize = title, lineHeight = title.line(), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                s.meta?.let { Text(it, fontSize = CrushType.Label, lineHeight = CrushType.Label.line(), color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                s.body?.let { Text(it, fontSize = CrushType.Label, lineHeight = CrushType.Label.line(), color = CrushColors.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                Text(s.title, fontSize = title, lineHeight = title.line(), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                s.meta?.let { Text(it, fontSize = SMALL, lineHeight = SMALL.line(), color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                s.body?.let { Text(it, fontSize = SMALL, lineHeight = SMALL.line(), color = CrushColors.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
