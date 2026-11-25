@@ -94,7 +94,8 @@ private fun entry(e: Element, sourceId: String, sourceName: String): FeedItem? {
             e.kids(n).forEach { b -> imgRe.findAll(b.textContent).forEach { add(it.groupValues[1]) } }
         }
     }
-    val summary = cleanText(rawBody).takeUnless { it.startsWith("Article URL:") } ?: "" // hnrss: a link dump, not a summary
+    // hnrss gives a link dump and Google News repeats the headline; neither is a summary.
+    val summary = cleanText(rawBody).takeUnless { it.startsWith("Article URL:") || it.startsWith(title.take(20)) } ?: ""
     return FeedItem(
         id = link, title = title, summary = summary, url = link, imageUrl = images.firstOrNull { isHttp(it) },
         sourceId = sourceId, sourceName = sourceName,

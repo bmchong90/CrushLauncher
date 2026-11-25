@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
@@ -107,8 +108,8 @@ fun FeedSection(onFocused: () -> Unit, onPreview: (HeroState) -> Unit) {
                 if (sources.isEmpty()) "No sources yet. Add one in Settings > Feed."
                 else "No headlines right now. Check the network connection.",
             )
+            // No focusRestorer here: the items change with the chip, and its pinned item then crashes Compose on re-entry.
             else -> LazyRow(
-                modifier = Modifier.focusRestorer(),
                 contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -164,7 +165,7 @@ private fun HeadlineCard(item: FeedItem, modifier: Modifier, onClick: () -> Unit
 private fun Reader(item: FeedItem, onDismiss: () -> Unit) {
     val close = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { close.requestFocus() } }
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Row(
             Modifier.width(860.dp).background(CrushColors.Surface, RoundedCornerShape(12.dp)).padding(24.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp),

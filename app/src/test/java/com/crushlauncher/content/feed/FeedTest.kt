@@ -59,6 +59,11 @@ class FeedTest {
         assertEquals("", r[4].summary) // hnrss link dump
     }
 
+    @Test fun summaryThatRepeatsTheHeadlineIsDropped() {
+        val xml = "<rss><channel><item><title>Big storm hits the coast - BBC</title><link>https://a.b/c</link><description>&lt;ol&gt;&lt;li&gt;Big storm hits the coast&lt;/li&gt;&lt;/ol&gt;</description></item></channel></rss>"
+        assertEquals("", parseFeed(xml, "s", "S")[0].summary)
+    }
+
     @Test fun longSummaryIsTrimmed() {
         val xml = "<rss><channel><item><title>t</title><link>https://a.b/c</link><description>${"word ".repeat(200)}</description></item></channel></rss>"
         val s = parseFeed(xml, "s", "S")[0].summary
