@@ -16,6 +16,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import com.crushlauncher.data.Prefs
+import com.crushlauncher.ui.setup.SetupScreen
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crushlauncher.content.tvprovider.TvListingsPermission
@@ -49,6 +52,12 @@ class MainActivity : ComponentActivity() {
                 val showRecents by vm.showRecents.collectAsStateWithLifecycle()
                 val showLiveStrip by vm.showLiveStrip.collectAsStateWithLifecycle()
                 val wallpaper by vm.wallpaper.collectAsStateWithLifecycle()
+                // null until the pref is read: draw nothing rather than flash Home before setup.
+                val setupDone by remember { Prefs(this@MainActivity).string("setup.done", "") }.collectAsStateWithLifecycle(null)
+                if (setupDone != "true") {
+                    if (setupDone != null) SetupScreen(onDone = { screen = Screen.Home })
+                    return@CrushTheme
+                }
                 TvListingsPermission(onGranted = { vm.tv.refresh() })
                 LaunchedEffect(Unit) { PlayerNav.openRequests.collect { screen = Screen.Player } }
                 // Back on Home is swallowed; elsewhere it returns Home.

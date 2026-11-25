@@ -49,30 +49,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
+/** City search (Open-Meteo geocoding): a field, Search, and one button per match. [extra] sits beside Search. */
 @Composable
-fun LiveStripSettings() {
-    val context = LocalContext.current
-    val prefs = remember { Prefs(context) }
+fun CityPicker(onPicked: (City) -> Unit, modifier: Modifier = Modifier, extra: @Composable () -> Unit = {}) {
     val scope = rememberCoroutineScope()
-    val city = prefs.string("weather.city", "").collectAsState("").value
-    val unit = prefs.string("weather.unit", defaultUnit()).collectAsState(defaultUnit()).value
-    val h24 = prefs.string("clock.24h", "false").collectAsState("false").value == "true"
-    val tickers = parseTickers(prefs.string("tickers.symbols", "").collectAsState("").value)
-
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<City>>(emptyList()) }
     var status by remember { mutableStateOf("") }
-    val unitFocus = remember { FocusRequester() }
-    val addFocus = remember { FocusRequester() }
-    var newSymbol by remember { mutableStateOf("") }
-    var newLabel by remember { mutableStateOf("") }
-
-    fun set(key: String, value: String) = scope.launch { prefs.setString(key, value) }
-    fun saveTickers(list: List<Ticker>) = set("tickers.symbols", Json.encodeToString(list))
-
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Weather", fontSize = CrushType.Heading)
-        Text(if (city.isBlank()) "No city set (weather hidden)" else "City: $city", fontSize = CrushType.Body)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CrushField(query, { query = it }, "City name", Modifier.width(320.dp))
             CrushButton(onClick = {
@@ -89,22 +73,51 @@ fun LiveStripSettings() {
                     }
                 }
             }) { Text("Search", fontSize = CrushType.Label) }
-            if (city.isNotBlank()) CrushButton(onClick = {
-                set("weather.city", ""); set("weather.lat", ""); set("weather.lon", "")
-                runCatching { unitFocus.requestFocus() } // this button is about to vanish
-            }) { Text("Clear city", fontSize = CrushType.Label) }
+            extra()
         }
         if (status.isNotEmpty()) Text(status, fontSize = CrushType.Label)
         results.forEach { c ->
             CrushButton(onClick = {
-                scope.launch {
-                    prefs.setString("weather.city", c.name)
-                    prefs.setString("weather.lat", c.lat.toString())
-                    prefs.setString("weather.lon", c.lon.toString())
-                }
+                onPicked(c)
                 results = emptyList(); query = ""
-                runCatching { unitFocus.requestFocus() } // the result buttons are about to vanish; keep focus nearby
             }) { Text(listOfNotNull(c.name, c.region, c.country).joinToString(", "), fontSize = CrushType.Label) }
+        }
+    }
+}
+
+@Composable
+fun LiveStripSettings() {
+    val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
+    val scope = rememberCoroutineScope()
+    val city = prefs.string("weather.city", "").collectAsState("").value
+    val unit = prefs.string("weather.unit", defaultUnit()).collectAsState(defaultUnit()).value
+    val h24 = prefs.string("clock.24h", "false").collectAsState("false").value == "true"
+    val tickers = parseTickers(prefs.string("tickers.symbols", "").collectAsState("").value)
+
+    val unitFocus = remember { FocusRequester() }
+    val addFocus = remember { FocusRequester() }
+    var newSymbol by remember { mutableStateOf("") }
+    var newLabel by remember { mutableStateOf("") }
+
+    fun set(key: String, value: String) = scope.launch { prefs.setString(key, value) }
+    fun saveTickers(list: List<Ticker>) = set("tickers.symbols", Json.encodeToString(list))
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Weather", fontSize = CrushType.Heading)
+        Text(if (city.isBlank()) "No city set (weather hidden)" else "City: $city", fontSize = CrushType.Body)
+        CityPicker(onPicked = { c ->
+            scope.launch {
+                prefs.setString("weather.city", c.name)
+                prefs.setString("weather.lat", c.lat.toString())
+                prefs.setString("weather.lon", c.lon.toString())
+            }
+            runCatching { unitFocus.requestFocus() } // the result buttons are about to vanish; keep focus nearby
+        }) {
+            if (city.isNotBlank()) CrushButton(onClick = {
+                set("weather.city", ""); set("weather.lat", ""); set("weather.lon", "")
+                runCatching { unitFocus.requestFocus() } // this button is about to vanish
+            }) { Text("Clear city", fontSize = CrushType.Label) }
         }
         CrushButton(onClick = { set("weather.unit", if (unit == "F") "C" else "F") }, modifier = Modifier.focusRequester(unitFocus)) {
             Text("Temperature unit: °$unit (press to change)", fontSize = CrushType.Label)
