@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.Bezel
 import com.crushlauncher.ui.theme.CrushFont
 import androidx.compose.ui.unit.sp
 import com.crushlauncher.ui.theme.CrushDims
@@ -80,11 +81,12 @@ fun PlayerScreen(onBack: () -> Unit) {
         // The picker row has 8dp of content padding for focus scale, so everything else is inset the same 8dp.
         Column(Modifier.fillMaxSize().padding(start = CrushDims.ScreenPadding - CrushSpace.S, top = CrushDims.ScreenPadding, bottom = CrushDims.ScreenPadding), verticalArrangement = Arrangement.spacedBy(CrushSpace.L)) {
             Row(Modifier.weight(1f).fillMaxWidth().padding(start = CrushSpace.S, end = CrushDims.ScreenPadding), horizontalArrangement = Arrangement.spacedBy(CrushSpace.Xl), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(240.dp).clip(RoundedCornerShape(12.dp)).background(CrushColors.Surface)) {
+                Bezel(Modifier.size(264.dp), radius = 24.dp, core = CrushColors.Surface) {
                     np?.artUrl?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
-                    Text(np?.title ?: "Nothing playing", style = style(CrushType.Title), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("NOW PLAYING", style = CrushType.Eyebrow.copy(shadow = shadow), color = CrushColors.TextDim)
+                    Text(np?.title ?: "Nothing playing", style = CrushType.Hero.copy(fontSize = 36.sp, shadow = shadow), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     np?.let {
                         Text(it.artists, style = style(CrushType.Heading), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (it.album.isNotEmpty()) Text(it.album, style = style(CrushType.Body, dim = true), maxLines = 1, overflow = TextOverflow.Ellipsis)

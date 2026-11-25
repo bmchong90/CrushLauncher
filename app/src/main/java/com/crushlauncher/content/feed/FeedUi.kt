@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.crushlauncher.ui.theme.Bezel
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -154,7 +158,7 @@ private val tileFill = Brush.linearGradient(listOf(CrushColors.SurfaceHigh, Crus
 private fun HeadlineCard(item: FeedItem, modifier: Modifier, onClick: () -> Unit, onFocused: () -> Unit) {
     CrushCard(
         onClick = onClick,
-        modifier = modifier.width(240.dp).height(128.dp).onFocusChanged { if (it.hasFocus) onFocused() },
+        modifier = modifier.width(240.dp).height(120.dp).onFocusChanged { if (it.hasFocus) onFocused() },
     ) {
         Box(Modifier.fillMaxSize()) {
             if (item.imageUrl != null) {
@@ -183,22 +187,21 @@ private fun Reader(item: FeedItem, onDismiss: () -> Unit) {
     val close = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { close.requestFocus() } }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Row(
-            Modifier.width(860.dp).background(CrushColors.Surface, RoundedCornerShape(16.dp)).padding(CrushSpace.L),
-            horizontalArrangement = Arrangement.spacedBy(CrushSpace.L),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item.imageUrl?.let {
-                    AsyncImage(it, null, Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Crop)
+        Bezel(Modifier.width(860.dp), radius = 28.dp) {
+            Row(Modifier.padding(CrushSpace.L), horizontalArrangement = Arrangement.spacedBy(CrushSpace.L)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CrushSpace.S + 2.dp)) {
+                    item.imageUrl?.let {
+                        AsyncImage(it, null, Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
+                    }
+                    Text(age(item).uppercase(), style = CrushType.Eyebrow, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.title, style = CrushType.Hero.copy(fontSize = CrushType.Title, letterSpacing = (-0.4).sp), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    if (item.summary.isNotEmpty()) Text(item.summary, fontSize = CrushType.Body, color = CrushColors.TextDim, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                    CrushButton(onClick = onDismiss, primary = true, modifier = Modifier.focusRequester(close)) { Text("Close", fontSize = CrushType.Label, fontWeight = FontWeight.Medium) }
                 }
-                Text(item.title, fontSize = CrushType.Heading, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                Text(age(item), fontSize = CrushType.Label, color = CrushColors.TextDim)
-                if (item.summary.isNotEmpty()) Text(item.summary, fontSize = CrushType.Body, maxLines = 8, overflow = TextOverflow.Ellipsis)
-                CrushButton(onClick = onDismiss, modifier = Modifier.focusRequester(close)) { Text("Close", fontSize = CrushType.Label) }
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                QrCode(item.url, Modifier.size(280.dp))
-                Text("Scan to read on your phone", fontSize = CrushType.Label, color = CrushColors.TextDim)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(CrushSpace.S + 2.dp)) {
+                    QrCode(item.url, Modifier.size(280.dp).clip(RoundedCornerShape(12.dp)))
+                    Text("Scan to read on your phone", fontSize = CrushType.Label, color = CrushColors.TextDim)
+                }
             }
         }
     }

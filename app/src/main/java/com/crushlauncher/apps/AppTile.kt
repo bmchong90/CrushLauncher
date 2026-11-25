@@ -13,7 +13,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import com.crushlauncher.ui.theme.CrushMotion
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -81,27 +88,33 @@ fun AppTile(
     val art by produceState<AppArt?>(artCache.get("${app.packageName}@$TILE_ART_PX"), app.packageName) {
         value = withContext(Dispatchers.IO) { loadAppArt(context, app.packageName, app.launchIntent) }
     }
+    var focused by remember { mutableStateOf(false) }
+    // Unfocused tiles sit slightly back so a white banner never glares on the dark page.
+    val dim by animateFloatAsState(if (focused) 0f else 1f, CrushMotion.fade(200), label = "dim")
     CrushCard(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier
             .width(CrushDims.TileWidth)
             .aspectRatio(16f / 9f)
-            .onFocusChanged { if (it.hasFocus) onFocused() },
+            .onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
     ) {
-        val a = art
-        if (a != null && a.isBanner) {
-            Image(a.image, app.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        } else {
-            Column(
-                // The app's colour, muted towards the card surface so a row of icons stays quiet.
-                Modifier.fillMaxSize().background(lerp(CrushColors.Surface, a?.color ?: CrushColors.Surface, 0.6f)).padding(CrushSpace.S),
-                verticalArrangement = Arrangement.spacedBy(CrushSpace.S, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (a != null) Image(a.image, null, Modifier.size(48.dp))
-                Text(app.label, fontSize = CrushType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Box(Modifier.fillMaxSize()) {
+            val a = art
+            if (a != null && a.isBanner) {
+                Image(a.image, app.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Column(
+                    // The app's colour, muted towards the card surface so a row of icons stays quiet.
+                    Modifier.fillMaxSize().background(lerp(CrushColors.Surface, a?.color ?: CrushColors.Surface, 0.6f)).padding(CrushSpace.S),
+                    verticalArrangement = Arrangement.spacedBy(CrushSpace.S, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (a != null) Image(a.image, null, Modifier.size(48.dp))
+                    Text(app.label, fontSize = CrushType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                }
             }
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim }.background(Color.Black.copy(alpha = 0.2f)))
         }
     }
 }

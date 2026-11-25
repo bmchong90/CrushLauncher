@@ -70,7 +70,7 @@ fun AllAppsScreen(apps: List<AppEntry>, onLaunch: (AppEntry) -> Unit, onBack: ()
         runCatching { rescue.requestFocus() }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = CrushDims.ScreenPadding, vertical = 24.dp)) {
-        Text("All apps", fontSize = CrushType.Title, modifier = Modifier.padding(bottom = CrushSpace.S))
+        Text("All apps", fontSize = CrushType.Title, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.padding(bottom = CrushSpace.S))
         LazyVerticalGrid(
             columns = GridCells.Adaptive(CrushDims.TileWidth + 16.dp),
             contentPadding = PaddingValues(vertical = 16.dp, horizontal = 8.dp),

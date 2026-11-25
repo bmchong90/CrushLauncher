@@ -81,6 +81,18 @@ import com.crushlauncher.ui.theme.CrushIcons
 import com.crushlauncher.ui.theme.CrushMotion
 import com.crushlauncher.ui.theme.CrushSpace
 import com.crushlauncher.ui.theme.CrushType
+import com.crushlauncher.ui.theme.glass
+import com.crushlauncher.ui.theme.grain
+import com.crushlauncher.ui.widgets.StripDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.crushlauncher.ui.widgets.LiveStrip
 import com.crushlauncher.update.UpdateBadge
 import kotlinx.coroutines.android.awaitFrame
@@ -130,7 +142,8 @@ fun HomeScreen(
         val byPkg = apps.associateBy { it.packageName }
         fun resolve(pkgs: List<String>) = pkgs.mapNotNull { byPkg[it] }
         buildList {
-            add(AppSection("favorites", "Favorites", resolve(favorites).ifEmpty { apps }))
+            val pinned = resolve(favorites) // nothing pinned yet: every app shows, under a plain "Apps" title
+            add(AppSection("favorites", if (pinned.isEmpty()) "Apps" else "Favorites", pinned.ifEmpty { apps }))
             if (showRecents) resolve(recents).takeIf { it.isNotEmpty() }?.let { add(AppSection("recent", "Recent", it)) }
             appRows.forEach { r -> resolve(r.packages).takeIf { it.isNotEmpty() }?.let { add(AppSection(r.id, r.name, it)) } }
         }
@@ -199,25 +212,34 @@ fun HomeScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         WallpaperBackground(wallpaper, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(wallpaperScrim)) // keeps dim text readable over a bright photo, darker where the rows are
+        // Keeps dim text readable over a bright photo (darker where the rows are); the light and the grain stop the dark page banding.
+        Box(Modifier.fillMaxSize().softLight().background(wallpaperScrim).grain(0.045f))
         MusicBackdrop()
         val heroFraction = animateFloatAsState(if (inContent) HERO_SMALL else HERO_LARGE, CrushMotion.snap(), label = "hero")
         val screenHeight = constraints.maxHeight
         Column(Modifier.fillMaxSize()) {
             AnimatedVisibility(
                 visible = !inContent,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
+                enter = fadeIn(CrushMotion.fade()) + expandVertically(CrushMotion.fade()),
+                exit = fadeOut(CrushMotion.fade(140)) + shrinkVertically(CrushMotion.fade(140)),
             ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.S),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (showLiveStrip) LiveStrip(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
-                        UpdateBadge(onOpenUpdates)
-                        CrushIconButton(CrushIcons.Apps, "All apps", onOpenAllApps)
-                        CrushIconButton(CrushIcons.Settings, "Settings", onOpenSettings)
+                // One quiet glass island, detached from the edges: time | music | weather | tickers | actions.
+                Box(Modifier.fillMaxWidth().padding(start = CrushDims.ScreenPadding, end = CrushDims.ScreenPadding, top = CrushSpace.M, bottom = CrushSpace.S)) {
+                    Row(
+                        Modifier.fillMaxWidth().glass(RoundedCornerShape(50)).padding(horizontal = CrushSpace.L, vertical = CrushSpace.S),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showLiveStrip) {
+                            LiveStrip(Modifier.weight(1f))
+                            Spacer(Modifier.width(14.dp))
+                            StripDivider()
+                            Spacer(Modifier.width(14.dp))
+                        } else Spacer(Modifier.weight(1f))
+                        Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
+                            UpdateBadge(onOpenUpdates)
+                            CrushIconButton(CrushIcons.Apps, "All apps", onOpenAllApps)
+                            CrushIconButton(CrushIcons.Settings, "Settings", onOpenSettings)
+                        }
                     }
                 }
             }
@@ -298,18 +320,28 @@ fun HomeScreen(
         val first = remember { FocusRequester() }
         LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
         MenuDialog(item.title, { menuItem = null }) {
-            MenuButton("Hide", Modifier.focusRequester(first)) { onHideItem(item.id); menuItem = null }
+            MenuButton("Hide", Modifier.focusRequester(first), primary = true) { onHideItem(item.id); menuItem = null }
         }
     }
 }
 
 @Composable
 private fun RowTitle(text: String) {
-    Text(text, fontSize = CrushType.Label, color = CrushColors.TextDim, modifier = Modifier.padding(start = CrushDims.ScreenPadding))
+    Text(text.uppercase(), style = CrushType.Eyebrow, color = CrushColors.TextDim, maxLines = 1, modifier = Modifier.padding(start = CrushDims.ScreenPadding))
 }
 
-/** The image stays clean; the title sits below it (marquee only while focused). Art-less items get a quiet typographic tile. */
-@OptIn(ExperimentalFoundationApi::class)
+/** A soft pool of accent light in the top right, drawn once per size: the page is never flat black. */
+private fun Modifier.softLight() = drawWithCache {
+    val b = Brush.radialGradient(listOf(CrushColors.Accent.copy(alpha = 0.10f), Color.Transparent), Offset(size.width * 0.8f, size.height * 0.1f), size.width * 0.55f)
+    onDrawBehind { drawRect(b) }
+}
+
+private val tileFill = Brush.linearGradient(listOf(CrushColors.SurfaceHigh, CrushColors.Surface))
+
+/**
+ * The image stays clean and its title sits below it. An art-less item is one typographic tile instead: the app name
+ * as a small eyebrow, the title under it, and nothing repeated beneath. The title marquees only while focused.
+ */
 @Composable
 private fun ContentCard(item: ContentItem, modifier: Modifier, onLongClick: () -> Unit, onFocused: () -> Unit) {
     val context = LocalContext.current
@@ -327,9 +359,13 @@ private fun ContentCard(item: ContentItem, modifier: Modifier, onLongClick: () -
                 if (item.imageUrl != null) {
                     AsyncImage(item.imageUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 } else {
+                    Box(Modifier.fillMaxSize().background(tileFill))
+                    item.subtitle?.let {
+                        Text(it.uppercase(), style = CrushType.Eyebrow, fontSize = 10.sp, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopStart).padding(CrushSpace.S + 2.dp))
+                    }
                     Text(
-                        item.title, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.align(Alignment.CenterStart).padding(CrushSpace.S),
+                        item.title, fontSize = CrushType.Label, fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(CrushSpace.S + 2.dp),
                     )
                 }
                 item.progress?.let {
@@ -339,12 +375,26 @@ private fun ContentCard(item: ContentItem, modifier: Modifier, onLongClick: () -
                 }
             }
         }
-        val label = if (item.imageUrl != null) item.title else item.subtitle.orEmpty()
-        val pad = Modifier.padding(horizontal = 2.dp)
-        if (focused) Text(label, fontSize = CrushType.Caption, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, modifier = Modifier.basicMarquee(initialDelayMillis = 600).then(pad))
-        else Text(label, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = pad)
+        if (item.imageUrl != null) Caption(item.title, focused)
     }
 }
+
+/** One line; while focused, and only if it does not fit, it waits 1.2 s at its start, then scrolls under a soft fade on the right. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Caption(text: String, focused: Boolean) {
+    var over by remember(text) { mutableStateOf(false) }
+    val scroll = if (focused && over) Modifier.fadeEnd().basicMarquee(initialDelayMillis = 1200, repeatDelayMillis = 1200) else Modifier
+    Text(
+        text, fontSize = CrushType.Caption, color = if (focused) CrushColors.Text else CrushColors.TextDim, maxLines = 1, softWrap = false,
+        overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis, onTextLayout = { over = it.didOverflowWidth },
+        modifier = Modifier.padding(horizontal = 2.dp).then(scroll),
+    )
+}
+
+private val endMask = Brush.horizontalGradient(0.88f to Color.Black, 1f to Color.Transparent)
+private fun Modifier.fadeEnd() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent { drawContent(); drawRect(endMask, blendMode = BlendMode.DstIn) }
 
 private fun startIntent(context: Context, item: ContentItem) {
     val intent = item.intent ?: return

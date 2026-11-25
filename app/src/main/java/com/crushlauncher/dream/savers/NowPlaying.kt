@@ -38,6 +38,7 @@ import com.crushlauncher.media.Link
 import com.crushlauncher.media.Spotify
 import com.crushlauncher.media.Visualizer
 import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.Bezel
 import com.crushlauncher.media.rememberAudioLevels
 import kotlinx.coroutines.delay
 
@@ -68,9 +69,12 @@ fun NowPlayingSaver() {
         Layout(
             content = {
                 Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.L), verticalAlignment = Alignment.CenterVertically) {
-                    AsyncImage(s.artUrl, null, Modifier.size(200.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
+                    Bezel(Modifier.size(224.dp), radius = 22.dp, core = Color.Black) {
+                        AsyncImage(s.artUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
                     Column(Modifier.widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
-                        Text(s.title, fontSize = CrushType.Title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("NOW PLAYING", style = CrushType.Eyebrow, color = CrushColors.TextDim)
+                        Text(s.title, style = CrushType.Hero.copy(fontSize = 28.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(s.artists, fontSize = CrushType.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

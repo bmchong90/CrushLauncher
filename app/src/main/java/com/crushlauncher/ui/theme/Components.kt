@@ -1,48 +1,63 @@
 package com.crushlauncher.ui.theme
 
+import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.tv.material3.ListItem
-import androidx.tv.material3.ListItemDefaults
-import androidx.tv.material3.LocalContentColor
-import androidx.tv.material3.LocalTextStyle
-import androidx.tv.material3.Text
-import com.crushlauncher.ui.dpadLeavesField
-import kotlinx.coroutines.android.awaitFrame
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ButtonDefaults
@@ -53,15 +68,91 @@ import androidx.tv.material3.Glow
 import androidx.tv.material3.Icon
 import androidx.tv.material3.IconButton
 import androidx.tv.material3.IconButtonDefaults
+import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SwitchDefaults
+import androidx.tv.material3.Text
+import com.crushlauncher.ui.dpadLeavesField
+import kotlinx.coroutines.android.awaitFrame
+import kotlinx.coroutines.delay
+import kotlin.random.Random
 
-/** One focus treatment for every tile, card and button: a quick spring scale, a hairline light border and a soft glow. */
+/** One focus treatment for every tile, card and button: a critically damped scale, a light border and a soft glow. */
 object CrushFocus {
     const val Scale = 1.06f
+    private const val Pressed = 0.98f
     val TileShape = RoundedCornerShape(10.dp)
     fun border(shape: Shape = TileShape) = Border(BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)), shape = shape)
-    val Glow = Glow(Color.White.copy(alpha = 0.22f), 12.dp)
+    fun hairline(shape: Shape) = Border(BorderStroke(1.dp, CrushColors.Hairline), shape = shape)
+    val Glow = Glow(Color.White.copy(alpha = 0.18f), 14.dp)
+    val ButtonFill = Color.White.copy(alpha = 0.08f)
+    val ButtonFillFocused = Color.White.copy(alpha = 0.18f)
+
+    /** The tv-material scale animation is not tunable, so its scale is switched off (1f) and this spring does the work. */
+    @Composable
+    fun Modifier.scaled(source: MutableInteractionSource, focusedScale: Float = Scale): Modifier {
+        val focused by source.collectIsFocusedAsState()
+        val pressed by source.collectIsPressedAsState()
+        val s by animateFloatAsState(
+            if (focused) focusedScale * (if (pressed) Pressed else 1f) else if (pressed) Pressed else 1f,
+            CrushMotion.snap(), label = "scale",
+        )
+        return graphicsLayer { scaleX = s; scaleY = s }
+    }
+}
+
+/** Glass: a translucent fill, a white hairline and a faint highlight along the top edge. No blur (needs API 31). */
+fun Modifier.glass(shape: Shape, fill: Color = CrushColors.Glass): Modifier = this
+    .background(fill, shape)
+    .border(1.dp, CrushColors.Hairline, shape)
+    .drawWithCache {
+        val line = Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent))
+        onDrawWithContent {
+            drawContent()
+            drawLine(line, androidx.compose.ui.geometry.Offset(size.width * 0.06f, 0.5f), androidx.compose.ui.geometry.Offset(size.width * 0.94f, 0.5f), 1.5f)
+        }
+    }
+
+/**
+ * Double bezel for large, few containers: an outer glass shell around an inner core with a concentric radius.
+ * Never use it per tile.
+ */
+@Composable
+fun Bezel(
+    modifier: Modifier = Modifier,
+    radius: Dp = 20.dp,
+    inset: Dp = 6.dp,
+    core: Color = CrushColors.Dialog,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val inner = RoundedCornerShape(radius - inset)
+    // propagateMinConstraints: a sized shell (hero art) makes its core exactly as big; a wrapping one (dialogs) stays wrapped.
+    Box(modifier.glass(RoundedCornerShape(radius)).padding(inset), propagateMinConstraints = true) {
+        Box(Modifier.clip(inner).glass(inner, core), content = content)
+    }
+}
+
+/** A tiny static noise tile: drawn over a soft gradient it dithers away the banding. */
+private val noise: ShaderBrush by lazy {
+    val r = Random(7)
+    val px = IntArray(64 * 64) { val l = (r.nextFloat() * r.nextFloat() * 255).toInt(); (0xFF shl 24) or (l shl 16) or (l shl 8) or l }
+    ShaderBrush(ImageShader(Bitmap.createBitmap(px, 64, 64, Bitmap.Config.ARGB_8888).asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
+}
+
+fun Modifier.grain(alpha: Float = 0.05f): Modifier = drawWithContent {
+    drawContent()
+    drawRect(noise, alpha = alpha)
+}
+
+/** Short staggered reveal for menu and dialog items: 30 ms apart, 200 ms at most. It never blocks focus or input. */
+@Composable
+fun Modifier.reveal(index: Int): Modifier {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(minOf(index * 30L, 100L))
+        a.animateTo(1f, tween(100, easing = CrushMotion.Ease))
+    }
+    return graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 8.dp.toPx() }
 }
 
 @Composable
@@ -71,54 +162,68 @@ fun CrushCard(
     onLongClick: (() -> Unit)? = null,
     container: Color = CrushColors.Surface,
     content: @Composable ColumnScope.() -> Unit,
-) = Card(
-    onClick = onClick,
-    onLongClick = onLongClick,
-    modifier = modifier,
-    shape = CardDefaults.shape(CrushFocus.TileShape),
-    colors = CardDefaults.colors(
-        containerColor = container,
-        contentColor = CrushColors.Text,
-        focusedContainerColor = container,
-        focusedContentColor = CrushColors.Text,
-        pressedContainerColor = container,
-        pressedContentColor = CrushColors.Text,
-    ),
-    scale = CardDefaults.scale(focusedScale = CrushFocus.Scale),
-    border = CardDefaults.border(focusedBorder = CrushFocus.border()),
-    glow = CardDefaults.glow(focusedGlow = CrushFocus.Glow),
-    content = content,
-)
+) {
+    val source = remember { MutableInteractionSource() }
+    with(CrushFocus) {
+        Card(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = modifier.scaled(source),
+            shape = CardDefaults.shape(TileShape),
+            colors = CardDefaults.colors(
+                containerColor = container,
+                contentColor = CrushColors.Text,
+                focusedContainerColor = container,
+                focusedContentColor = CrushColors.Text,
+                pressedContainerColor = container,
+                pressedContentColor = CrushColors.Text,
+            ),
+            scale = CardDefaults.scale(focusedScale = 1f),
+            border = CardDefaults.border(focusedBorder = border()),
+            glow = CardDefaults.glow(focusedGlow = Glow),
+            interactionSource = source,
+            content = content,
+        )
+    }
+}
 
-/** Pill button; focus lifts the fill instead of flipping to white. */
+/** Pill button; focus lifts the glass fill instead of flipping to white. [primary] is the one filled action of a menu. */
 @Composable
 fun CrushButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    primary: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(horizontal = CrushSpace.M, vertical = CrushSpace.S),
     content: @Composable RowScope.() -> Unit,
-) = androidx.tv.material3.Button(
-    onClick = onClick,
-    modifier = modifier,
-    enabled = enabled,
-    shape = ButtonDefaults.shape(RoundedCornerShape(50)),
-    colors = ButtonDefaults.colors(
-        containerColor = CrushColors.Surface,
-        contentColor = CrushColors.Text,
-        focusedContainerColor = CrushColors.SurfaceHigh,
-        focusedContentColor = CrushColors.Text,
-        pressedContainerColor = CrushColors.SurfaceHigh,
-        pressedContentColor = CrushColors.Text,
-        disabledContainerColor = CrushColors.Surface.copy(alpha = 0.5f),
-        disabledContentColor = CrushColors.TextDim,
-    ),
-    scale = ButtonDefaults.scale(focusedScale = CrushFocus.Scale),
-    border = ButtonDefaults.border(focusedBorder = CrushFocus.border(CircleShape)),
-    glow = ButtonDefaults.glow(focusedGlow = CrushFocus.Glow),
-    contentPadding = contentPadding,
-    content = content,
-)
+) {
+    val source = remember { MutableInteractionSource() }
+    val on = if (primary) CrushColors.OnAccent else CrushColors.Text
+    with(CrushFocus) {
+        androidx.tv.material3.Button(
+            onClick = onClick,
+            modifier = modifier.scaled(source),
+            enabled = enabled,
+            shape = ButtonDefaults.shape(RoundedCornerShape(50)),
+            colors = ButtonDefaults.colors(
+                containerColor = if (primary) CrushColors.Accent else ButtonFill,
+                contentColor = on,
+                focusedContainerColor = if (primary) Color(0xFFB6D0EA) else ButtonFillFocused,
+                focusedContentColor = on,
+                pressedContainerColor = if (primary) Color(0xFFB6D0EA) else ButtonFillFocused,
+                pressedContentColor = on,
+                disabledContainerColor = ButtonFill.copy(alpha = 0.04f),
+                disabledContentColor = CrushColors.TextDim,
+            ),
+            scale = ButtonDefaults.scale(focusedScale = 1f),
+            border = ButtonDefaults.border(border = hairline(CircleShape), focusedBorder = border(CircleShape)),
+            glow = ButtonDefaults.glow(focusedGlow = Glow),
+            contentPadding = contentPadding,
+            interactionSource = source,
+            content = content,
+        )
+    }
+}
 
 @Composable
 fun CrushIconButton(
@@ -126,23 +231,29 @@ fun CrushIconButton(
     description: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: androidx.compose.ui.unit.Dp = 40.dp,
-) = IconButton(
-    onClick = onClick,
-    modifier = modifier.size(size),
-    shape = IconButtonDefaults.shape(CircleShape),
-    colors = IconButtonDefaults.colors(
-        containerColor = CrushColors.Surface,
-        contentColor = CrushColors.Text,
-        focusedContainerColor = CrushColors.SurfaceHigh,
-        focusedContentColor = CrushColors.Text,
-        pressedContainerColor = CrushColors.SurfaceHigh,
-        pressedContentColor = CrushColors.Text,
-    ),
-    scale = IconButtonDefaults.scale(focusedScale = CrushFocus.Scale),
-    border = IconButtonDefaults.border(focusedBorder = CrushFocus.border(CircleShape)),
-    glow = IconButtonDefaults.glow(focusedGlow = CrushFocus.Glow),
-) { Icon(icon, description, Modifier.size(size / 2)) }
+    size: Dp = 40.dp,
+) {
+    val source = remember { MutableInteractionSource() }
+    with(CrushFocus) {
+        IconButton(
+            onClick = onClick,
+            modifier = modifier.size(size).scaled(source),
+            shape = IconButtonDefaults.shape(CircleShape),
+            colors = IconButtonDefaults.colors(
+                containerColor = Color.Transparent,
+                contentColor = CrushColors.Text,
+                focusedContainerColor = ButtonFillFocused,
+                focusedContentColor = CrushColors.Text,
+                pressedContainerColor = ButtonFillFocused,
+                pressedContentColor = CrushColors.Text,
+            ),
+            scale = IconButtonDefaults.scale(focusedScale = 1f),
+            border = IconButtonDefaults.border(focusedBorder = border(CircleShape)),
+            glow = IconButtonDefaults.glow(focusedGlow = Glow),
+            interactionSource = source,
+        ) { Icon(icon, description, Modifier.size(size * 0.55f)) }
+    }
+}
 
 /** Clickable container with the shared focus treatment (list rows, pills, pickers). */
 @Composable
@@ -152,25 +263,32 @@ fun CrushSurface(
     shape: Shape = CrushFocus.TileShape,
     onLongClick: (() -> Unit)? = null,
     container: Color = CrushColors.Surface,
+    focusScale: Float = CrushFocus.Scale,
     content: @Composable BoxScope.() -> Unit,
-) = Surface(
-    onClick = onClick,
-    onLongClick = onLongClick,
-    modifier = modifier,
-    shape = ClickableSurfaceDefaults.shape(shape),
-    colors = ClickableSurfaceDefaults.colors(
-        containerColor = container,
-        contentColor = CrushColors.Text,
-        focusedContainerColor = CrushColors.SurfaceHigh,
-        focusedContentColor = CrushColors.Text,
-        pressedContainerColor = CrushColors.SurfaceHigh,
-        pressedContentColor = CrushColors.Text,
-    ),
-    scale = ClickableSurfaceDefaults.scale(focusedScale = CrushFocus.Scale),
-    border = ClickableSurfaceDefaults.border(focusedBorder = CrushFocus.border(shape)),
-    glow = ClickableSurfaceDefaults.glow(focusedGlow = CrushFocus.Glow),
-    content = content,
-)
+) {
+    val source = remember { MutableInteractionSource() }
+    with(CrushFocus) {
+        Surface(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = modifier.scaled(source, focusScale),
+            shape = ClickableSurfaceDefaults.shape(shape),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = container,
+                contentColor = CrushColors.Text,
+                focusedContainerColor = CrushColors.SurfaceHigh,
+                focusedContentColor = CrushColors.Text,
+                pressedContainerColor = CrushColors.SurfaceHigh,
+                pressedContentColor = CrushColors.Text,
+            ),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+            border = ClickableSurfaceDefaults.border(focusedBorder = border(shape)),
+            glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow),
+            interactionSource = source,
+            content = content,
+        )
+    }
+}
 
 /** Accent track with a dark thumb when on; a quiet grey pair when off. The tv Switch draws no focus mark, so it gets the shared ring. */
 @Composable
@@ -192,7 +310,7 @@ fun CrushSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifie
     )
 }
 
-/** Settings list row: calm type, accent tint when selected, the shared focus treatment. */
+/** Settings list row: compact, accent tint when selected, the shared focus treatment. */
 @Composable
 fun CrushListItem(
     selected: Boolean,
@@ -202,31 +320,27 @@ fun CrushListItem(
     supportingContent: (@Composable () -> Unit)? = null,
     leadingContent: (@Composable BoxScope.() -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
-) = ListItem(
-    selected = selected,
+) = CrushSurface(
     onClick = onClick,
-    headlineContent = headlineContent,
-    modifier = modifier,
-    supportingContent = supportingContent?.let { c -> { CompositionLocalProvider(LocalContentColor provides CrushColors.TextDim) { c() } } },
-    leadingContent = leadingContent,
-    trailingContent = trailingContent,
-    shape = ListItemDefaults.shape(CrushFocus.TileShape),
-    colors = ListItemDefaults.colors(
-        containerColor = Color.Transparent,
-        contentColor = CrushColors.Text,
-        focusedContainerColor = CrushColors.SurfaceHigh,
-        focusedContentColor = CrushColors.Text,
-        pressedContainerColor = CrushColors.SurfaceHigh,
-        pressedContentColor = CrushColors.Text,
-        selectedContainerColor = CrushColors.Accent.copy(alpha = 0.16f),
-        selectedContentColor = CrushColors.Text,
-        focusedSelectedContainerColor = CrushColors.SurfaceHigh,
-        focusedSelectedContentColor = CrushColors.Text,
-    ),
-    scale = ListItemDefaults.scale(focusedScale = 1.02f),
-    border = ListItemDefaults.border(focusedBorder = CrushFocus.border()),
-    glow = ListItemDefaults.glow(focusedGlow = CrushFocus.Glow),
-)
+    modifier = modifier.fillMaxWidth(),
+    container = if (selected) CrushColors.Accent.copy(alpha = 0.16f) else Color.Transparent,
+    focusScale = 1.02f,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = CrushSpace.M, vertical = CrushSpace.S),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(CrushSpace.M),
+    ) {
+        leadingContent?.let { Box(content = it) }
+        Column(Modifier.weight(1f)) {
+            headlineContent()
+            supportingContent?.let {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.tv.material3.LocalContentColor provides CrushColors.TextDim) { it() }
+            }
+        }
+        trailingContent?.invoke()
+    }
+}
 
 /**
  * A text field that is only a focusable box until it is clicked (CENTER); then it becomes the editor and the keyboard
@@ -276,18 +390,28 @@ fun CrushField(
     }
 }
 
-private fun icon(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
-    .addPath(addPathNodes(path), fill = SolidColor(Color.White)).build()
+/** 1.5 stroke, round caps: drawn as lines, not filled glyphs. */
+private fun icon(name: String, vararg paths: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+    paths.forEach {
+        addPath(addPathNodes(it), stroke = SolidColor(Color.White), strokeLineWidth = 1.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+    }
+}.build()
 
-/** Simple vector glyphs, no icon dependency. */
+/** A 7-unit rounded square with its corner at (x, y). */
+private fun square(x: Int, y: Int) =
+    "M${x + 1.5f},$y h4 a1.5,1.5 0 0 1 1.5,1.5 v4 a1.5,1.5 0 0 1 -1.5,1.5 h-4 a1.5,1.5 0 0 1 -1.5,-1.5 v-4 a1.5,1.5 0 0 1 1.5,-1.5z"
+
+/** Thin vector line icons, no icon dependency. */
 object CrushIcons {
-    val Apps = icon("apps", "M4,4h6v6H4z M14,4h6v6h-6z M4,14h6v6H4z M14,14h6v6h-6z")
+    val Apps = icon("apps", square(4, 4), square(13, 4), square(4, 13), square(13, 13))
     val Settings = icon(
         "settings",
-        "M3,17v2h6v-2H3zM3,5v2h10V5H3zM13,21v-2h8v-2h-8v-2h-2v6h2zM7,9v2H3v2h4v2h2V9H7zM21,13v-2H11v2h10zM15,9h2V7h4V5h-4V3h-2v6z",
+        "M4,7h9 M17,7h3 M15,5a2,2 0 1 0 0,4a2,2 0 1 0 0,-4z",
+        "M4,12h3 M11,12h9 M9,10a2,2 0 1 0 0,4a2,2 0 1 0 0,-4z",
+        "M4,17h11 M19,17h1 M17,15a2,2 0 1 0 0,4a2,2 0 1 0 0,-4z",
     )
-    val Play = icon("play", "M8,5v14l11,-7z")
-    val Pause = icon("pause", "M6,19h4V5H6v14zM14,5v14h4V5h-4z")
-    val Previous = icon("previous", "M6,6h2v12H6zM9.5,12l8.5,6V6z")
-    val Next = icon("next", "M6,18l8.5,-6L6,6v12zM16,6v12h2V6h-2z")
+    val Play = icon("play", "M8,5.5v13l10.5,-6.5z")
+    val Pause = icon("pause", "M9,5.5v13 M15,5.5v13")
+    val Previous = icon("previous", "M7,6v12 M18,6.5v11l-8,-5.5z")
+    val Next = icon("next", "M17,6v12 M6,6.5v11l8,-5.5z")
 }

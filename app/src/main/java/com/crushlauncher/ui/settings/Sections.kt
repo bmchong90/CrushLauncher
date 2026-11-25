@@ -52,6 +52,7 @@ import com.crushlauncher.ui.widgets.LiveStripSettings
 import com.crushlauncher.update.UpdateSettings
 import com.crushlauncher.ui.dpadLeavesField
 import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushSpace
 import kotlinx.coroutines.launch
 
 fun defaultSections(allApps: List<AppEntry>) = listOf(
@@ -85,7 +86,7 @@ internal fun SwitchRow(key: String, title: String, detail: String, modifier: Mod
 
 @Composable
 fun GeneralSettings() {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
         SwitchRow("home.showLiveStrip", "Live strip", "Show the clock and status strip at the top of Home.")
         SwitchRow("home.showRecents", "Recent apps", "Show a row of recently used apps on Home.")
     }
@@ -108,7 +109,7 @@ fun AppearanceSettings() {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Home wallpaper (shown when there is no artwork)", fontSize = CrushType.Body)
         val active = (parseWallpaper(current) as? Wallpaper.Preset)?.preset
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
             WallpaperPresets.forEach { p ->
                 CrushListItem(
                     selected = p == active,

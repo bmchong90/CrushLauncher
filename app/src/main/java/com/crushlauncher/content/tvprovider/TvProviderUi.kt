@@ -89,7 +89,7 @@ fun ContentRowSettings() {
         scope.launch { saveOrder(prefs, moveItem(shown.map { it.id }, id, delta) + (all - shown.toSet()).map { it.id }) }
     }
     val perApp = all.groupBy { it.pkg }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
         Text("Content rows on Home", fontSize = CrushType.Heading)
         if (!granted) {
             Text("Allow access to show Continue watching and app recommendations.", fontSize = CrushType.Label)

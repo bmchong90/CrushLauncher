@@ -36,6 +36,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
+import com.crushlauncher.ui.theme.Bezel
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.crushlauncher.apps.AppEntry
@@ -67,7 +69,7 @@ fun SettingsScreen(
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = CrushSpace.L + CrushSpace.S)) {
-        Text("Settings", fontSize = CrushType.Title)
+        Text("Settings", fontSize = CrushType.Title, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(CrushSpace.M))
         Row(Modifier.fillMaxSize()) {
             // Compact rows so every section fits at 1080p; if more are added the list scrolls with focus.
@@ -87,16 +89,19 @@ fun SettingsScreen(
                 }
             }
             Spacer(Modifier.width(32.dp))
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .onFocusChanged { inContent = it.hasFocus }
-                    .focusRequester(content)
-                    .focusProperties { exit = { if (it == FocusDirection.Left) titles[index] else FocusRequester.Default } }
-                    .focusGroup()
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                key(index) { sections.getOrNull(index)?.content?.invoke() }
+            Bezel(Modifier.fillMaxSize(), radius = 24.dp) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .onFocusChanged { inContent = it.hasFocus }
+                        .focusRequester(content)
+                        .focusProperties { exit = { if (it == FocusDirection.Left) titles[index] else FocusRequester.Default } }
+                        .focusGroup()
+                        .verticalScroll(rememberScrollState())
+                        .padding(CrushSpace.M),
+                ) {
+                    key(index) { sections.getOrNull(index)?.content?.invoke() }
+                }
             }
         }
     }

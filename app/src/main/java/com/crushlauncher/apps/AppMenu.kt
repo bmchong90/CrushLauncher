@@ -7,7 +7,21 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.crushlauncher.ui.theme.Bezel
+import com.crushlauncher.ui.theme.reveal
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -50,20 +64,30 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 @Composable
-internal fun MenuButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    CrushButton(onClick, modifier.fillMaxWidth()) { Text(text, fontSize = CrushType.Body) }
+internal fun MenuButton(text: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
+    val order = LocalReveal.current
+    val index = remember { order[0]++ } // composition order within the dialog
+    CrushButton(onClick, modifier.fillMaxWidth().reveal(index), primary = primary) {
+        Text(text, fontSize = CrushType.Body, fontWeight = FontWeight.Medium)
+    }
 }
 
-/** Dialog shell; [content] is laid out in a column. Back dismisses. */
+private val LocalReveal = compositionLocalOf { IntArray(1) }
+
+/** Dialog shell: a double bezel, a header (optional [icon] and the title), then [content] in a column. Back dismisses. */
 @Composable
-internal fun MenuDialog(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun MenuDialog(title: String, onDismiss: () -> Unit, icon: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.width(420.dp).background(CrushColors.Dialog, RoundedCornerShape(16.dp)).verticalScroll(rememberScrollState()).padding(CrushSpace.L),
-            verticalArrangement = Arrangement.spacedBy(CrushSpace.S),
-        ) {
-            Text(title, fontSize = CrushType.Body, maxLines = 1)
-            content()
+        Bezel(Modifier.width(420.dp), radius = 24.dp) {
+            CompositionLocalProvider(LocalReveal provides remember { IntArray(1) }) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(CrushSpace.L), verticalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
+                    Row(Modifier.padding(bottom = CrushSpace.S), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CrushSpace.M)) {
+                        icon?.invoke()
+                        Text(title, fontSize = CrushType.Heading, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    content()
+                }
+            }
         }
     }
 }
@@ -74,7 +98,7 @@ internal fun ConfirmDialog(question: String, onYes: () -> Unit, onDismiss: () ->
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     MenuDialog(question, onDismiss) {
         // Focus lands on "No" so a stray center press does not destroy data.
-        MenuButton("No", Modifier.focusRequester(first), onDismiss)
+        MenuButton("No", Modifier.focusRequester(first), primary = true, onClick = onDismiss)
         MenuButton("Yes") { onYes(); onDismiss() }
     }
 }
@@ -152,8 +176,11 @@ fun AppMenu(app: AppEntry, onDismiss: () -> Unit) {
         return
     }
 
-    MenuDialog(app.label, onDismiss) {
-        MenuButton(if (idx >= 0) "Remove from favorites" else "Add to favorites", Modifier.focusRequester(first)) {
+    val art by produceState<AppArt?>(null, pkg) { value = withContext(Dispatchers.IO) { loadAppArt(context, pkg, app.launchIntent) } }
+    MenuDialog(app.label, onDismiss, icon = {
+        art?.let { Image(it.image, null, Modifier.height(36.dp).aspectRatio(it.image.width.toFloat() / it.image.height).clip(RoundedCornerShape(8.dp))) }
+    }) {
+        MenuButton(if (idx >= 0) "Remove from favorites" else "Add to favorites", Modifier.focusRequester(first), primary = true) {
             editFavorites { toggleFavorite(it, pkg) }
         }
         if (idx >= 0) {
