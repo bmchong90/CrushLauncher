@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -154,7 +155,7 @@ fun ArticleImage(articles: Articles?, open: State<Float>, modifier: Modifier) {
 
 /**
  * One article, bottom left, quiet: source and age, headline, a few lines of it, dots for the carousel. The whole area
- * is one focus stop when [focusable]: LEFT/RIGHT step (wrapping), OK opens the reader. Focus only brightens it.
+ * is one focus stop when [focusable]: LEFT/RIGHT step (wrapping), OK opens the reader. Focus brightens it and lifts the text.
  */
 @Composable
 fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem?) -> Unit, focusable: Boolean, onLost: () -> Unit) {
@@ -164,6 +165,8 @@ fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem
     val has = remember { BooleanArray(1) }
     val isFocused = articles.focused.value
     val textAlpha by animateFloatAsState(if (isFocused) 1f else 0.8f, tween(400), label = "article-text")
+    val pill by animateFloatAsState(if (isFocused) 1f else 0f, CrushMotion.snap(), label = "article-pill")
+    val lift by animateFloatAsState(if (isFocused) 1f else 0f, CrushMotion.snap(), label = "article-lift")
     DisposableEffect(Unit) { onDispose { focused(false); if (has[0]) onLost() } }
     var keys: Modifier = Modifier
     if (focusable) keys = keys.focusRequester(self)
@@ -177,7 +180,8 @@ fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem
         .onFocusChanged { has[0] = it.isFocused; focused(it.isFocused) }
         .focusable()
     Box(Modifier.fillMaxSize().then(keys)) {
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.4f).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M), verticalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.4f).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M)
+            .graphicsLayer { translationY = -12.dp.toPx() * lift }, verticalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
             // Lines are reserved, not sized to the text, and the hint is always laid out: otherwise focus or a shorter/longer
             // headline or excerpt would change the block's height and move the text and dots.
             Crossfade(item, Modifier.fillMaxWidth().graphicsLayer { alpha = textAlpha }, animationSpec = tween(FADE_MS, easing = CrushMotion.Ease), label = "article-text") { a ->
@@ -189,7 +193,11 @@ fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem
             }
             Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.Xs + 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 repeat(articles.pool.size) { Box(Modifier.size(5.dp).background(Color.White.copy(alpha = if (it == articles.at) (if (isFocused) 0.8f else 0.4f) else 0.15f), CircleShape)) }
-                Text("OK to read", fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.7f), modifier = Modifier.padding(start = CrushSpace.S).graphicsLayer { alpha = if (isFocused) 1f else 0f })
+                Text("Read", fontSize = CrushType.Caption, fontWeight = FontWeight.Medium, color = CrushColors.Text,
+                    modifier = Modifier.padding(start = CrushSpace.S)
+                        .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                        .graphicsLayer { alpha = pill; scaleX = 0.9f + 0.1f * pill; scaleY = scaleX })
             }
         }
     }
