@@ -142,6 +142,7 @@ private val Keyline = 132.dp
 private val DockShift = 16.dp
 private val BottomFade = 56.dp
 private const val OpenAreaFraction = 0.48f
+private const val ChannelFraction = 0.62f // the open area while the music channel is on: the apps row sits near the bottom edge
 
 private class AppSection(val id: String, val title: String, val apps: List<AppEntry>)
 
@@ -199,6 +200,8 @@ fun HomeScreen(
     val areaFocused = remember { mutableStateOf(false) }
     val reading = remember { mutableStateOf<FeedItem?>(null) }
     val articles = rememberArticles(areaFocused, reading) { open.value > 0.5f }
+    val channelOn = rememberMusicChannel().value
+    val grow = animateFloatAsState(if (channelOn) 1f else 0f, CrushMotion.snap(), label = "channel-grow")
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var menuItem by remember { mutableStateOf<ContentItem?>(null) }
     var menuRow by remember { mutableStateOf<RowInfo?>(null) }
@@ -324,7 +327,7 @@ fun HomeScreen(
         MusicBackdrop()
         // Everything but the wallpaper slides right and steps back while the row menu bar is out; one layer, read at draw time.
         Box(Modifier.fillMaxSize().graphicsLayer { translationX = barPx * barShift.value; alpha = 1f - 0.45f * barShift.value }) {
-        ArticleImage(articles, open, Modifier.align(Alignment.TopEnd))
+        ArticleImage(if (channelOn) null else articles, open, Modifier.align(Alignment.TopEnd))
         Column(Modifier.fillMaxSize()) {
             // The open area: one quiet article, below the space the compact live bar (drawn over this, last) reserves.
             // Its height is read in layout, so collapsing never recomposes Home.
@@ -332,14 +335,14 @@ fun HomeScreen(
             val barReserve = BarReserve * barScale(LocalSizes.current.textScale) // the bar grows with the text size
             val reserve = with(LocalDensity.current) { barReserve.roundToPx() }
             Box(Modifier.fillMaxWidth().clipToBounds().layout { m, c ->
-                val full = (screenHeight * OpenAreaFraction).roundToInt() + reserve
+                val full = (screenHeight * (OpenAreaFraction + (ChannelFraction - OpenAreaFraction) * grow.value)).roundToInt() + reserve
                 val p = m.measure(Constraints.fixed(c.maxWidth, full))
                 layout(p.width, (full * open.value).roundToInt()) { p.place(0, 0) }
             }.graphicsLayer { alpha = open.value }) {
                 Box(Modifier.padding(top = barReserve)) {
-                    OpenArea(articles, { areaFocused.value = it }, { reading.value = it }, focusable = !inContent) {
-                        scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } }
-                    }
+                    val lost: () -> Unit = { scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } } }
+                    if (channelOn) MusicChannel(focusable = !inContent, onLost = lost)
+                    else OpenArea(articles, { areaFocused.value = it }, { reading.value = it }, focusable = !inContent, onLost = lost)
                 }
             }
             CompositionLocalProvider(LocalBringIntoViewSpec provides NoFocusScroll) { LazyColumn(
