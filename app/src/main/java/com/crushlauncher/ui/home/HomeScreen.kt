@@ -152,6 +152,7 @@ fun HomeScreen(
     onOpenAllApps: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenUpdates: () -> Unit,
+    onOpenSection: (String) -> Unit = {},
     onHideItem: (String) -> Unit,
     resetSignal: Int = 0,
 ) {
@@ -180,6 +181,9 @@ fun HomeScreen(
     val articles = rememberArticles(areaFocused, reading) { open.value > 0.5f }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var menuItem by remember { mutableStateOf<ContentItem?>(null) }
+    var menuRow by remember { mutableStateOf<RowInfo?>(null) }
+    val starts = remember { mutableMapOf<String, RowStart>() }
+    fun startOf(id: String) = starts.getOrPut(id) { RowStart() }
     // "row|item" of the tile that last had focus. Not state, so moving focus does not recompose Home.
     val lastTile = remember { arrayOfNulls<String>(1) }
     var rescueRow by remember { mutableStateOf<String?>(null) }
@@ -213,20 +217,34 @@ fun HomeScreen(
     }
     // Where every tile is, to find the focused one's slot once it is gone (hidden, unfavourited, uninstalled).
     // Detected while composing: by the time effects run, Compose has already parked focus somewhere else.
-    val layout = remember(sections, rows) {
+    val layout = remember(sections, rows, feedOn) {
         buildMap<String, Pair<String, Int>> {
             sections.forEach { s -> s.apps.forEachIndexed { i, a -> put("${s.id}|${a.packageName}", s.id to i) } }
+            if (feedOn) put("feed|first", "feed" to 0)
             rows.forEach { r -> r.items.forEachIndexed { i, it -> put("${r.id}|${it.id}", r.id to i) } }
         }
     }
     val prevLayout = remember { arrayOf(layout) }
+    val prevKeys = remember { arrayOf(rowKeys) }
     val lostSlot = lastTile[0]?.takeIf { it !in layout }?.let { prevLayout[0][it] }
     SideEffect {
+        val oldKeys = prevKeys[0]
         prevLayout[0] = layout
+        prevKeys[0] = rowKeys
         if (lostSlot != null) scope.launch {
             lastTile[0] = null
-            snapshotFlow { menuApp != null || menuItem != null }.first { !it }
+            // A whole row is gone: the row that slid into its place, else the one above. Focused row first, so the list scrolls there.
+            val at = oldKeys.indexOf(lostSlot.first)
+            val next = if (lostSlot.first in rowKeys) null
+                else oldKeys.drop(at + 1).firstOrNull { it in rowKeys } ?: oldKeys.take(at).lastOrNull { it in rowKeys }
+            if (next != null) focusedRow = next
+            snapshotFlow { menuApp != null || menuItem != null || menuRow != null }.first { !it }
             delay(300) // the window regains focus after the menu closes, and Compose then picks its own fallback
+            if (next != null) {
+                awaitFrame(); awaitFrame()
+                if (runCatching { startOf(next).requester.requestFocus() }.isFailure) runCatching { firstFavorite.requestFocus() }
+                return@launch
+            }
             rescueRow = lostSlot.first
             rescueIdx = lostSlot.second
             awaitFrame() // let the lazy rows adopt the new data before the requester is attached
@@ -239,11 +257,18 @@ fun HomeScreen(
 
     val rowSpec = LocalBringIntoViewSpec.current // inside a row, focus still scrolls sideways as usual
     @Composable
-    fun HomeRow(key: String, content: @Composable () -> Unit) {
-        CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec) {
+    fun HomeRow(info: RowInfo, content: @Composable (RowStart) -> Unit) {
+        val key = info.id
+        val start = startOf(key)
+        val size = prefs.string("row.size.$key", "").collectAsState("").value
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec, LocalSizes provides rowSizes(size)) {
             // While a lower row is active the others step back, so it stands out.
             val dim = animateFloatAsState(if (!inContent || focusedRow == key) 1f else 0.45f, CrushMotion.fade(), label = "row")
-            Column(Modifier.onFocusChanged { if (it.hasFocus) focusedRow = key }.graphicsLayer { alpha = dim.value }) { content() }
+            Box(Modifier.rowMenuKey(start) { if (key == "feed") lastTile[0] = "feed|first"; menuRow = info }.onFocusChanged { if (it.hasFocus) focusedRow = key }.graphicsLayer { alpha = dim.value }) {
+                Column { content(start) }
+                // In the margin, level with the middle of the cards.
+                RowHint(start, Modifier.align(Alignment.TopStart).padding(start = CrushDims.ScreenPadding / 2 - 2.dp, top = 20.dp + LocalSizes.current.card * (9f / 32f * ACTIVE_ROW)))
+            }
         }
     }
 
@@ -300,7 +325,9 @@ fun HomeScreen(
             ) {
                 items(sections, key = { it.id }) { section ->
                     val top = section === sections.first()
-                    HomeRow(section.id) {
+                    val kind = when (section.id) { "favorites" -> RowKind.Favorites; "recent" -> RowKind.Recent; else -> RowKind.Custom }
+                    HomeRow(RowInfo(section.id, kind, section.title)) { start ->
+                        val icons = when (prefs.string("row.style.${section.id}", "").collectAsState("").value) { "icons" -> true; "cards" -> false; else -> globalIcons }
                         RowTitle(section.title, focusedRow == section.id)
                         LazyRow(
                             modifier = Modifier.activeRow(focusedRow == section.id).focusRestorer(),
@@ -311,31 +338,38 @@ fun HomeScreen(
                                 val id = "${section.id}|${app.packageName}"
                                 var mod: Modifier = Modifier
                                 if (top && i == 0) mod = mod.focusRequester(firstFavorite)
+                                if (i == 0) mod = mod.rowStart(start)
                                 if (section.id == rescueRow && i == rescueIdx.coerceAtMost(section.apps.lastIndex)) {
                                     mod = mod.focusRequester(rescue)
                                 }
-                                if (globalIcons) AppIconTile(app, { onLaunch(app) }, { menuApp = app }, { lastTile[0] = id }, mod)
+                                if (icons) AppIconTile(app, { onLaunch(app) }, { menuApp = app }, { lastTile[0] = id }, mod)
                                 else AppTile(app, { onLaunch(app) }, { menuApp = app }, { lastTile[0] = id }, mod)
                             }
                         }
                     }
                 }
                 if (feedOn) item(key = "feed") {
-                    HomeRow("feed") { FeedSection(active = focusedRow == "feed") }
+                    HomeRow(RowInfo("feed", RowKind.Feed, "Feed")) { start ->
+                        val details = prefs.string("row.details.feed", "true").collectAsState("true").value == "true"
+                        FeedSection(active = focusedRow == "feed", details = details, firstChip = Modifier.rowStart(start))
+                    }
                 }
                 items(rows, key = { it.id }) { row ->
-                    HomeRow(row.id) {
+                    val kind = if (row.id == "tv-watch-next") RowKind.WatchNext else RowKind.Channel
+                    // Continue watching mixes apps, so it has no single icon.
+                    val appPkg = row.items.firstOrNull()?.appPackage?.takeIf { kind == RowKind.Channel }
+                    HomeRow(RowInfo(row.id, kind, row.title, appPkg)) { start ->
                         val on = focusedRow == row.id
+                        val details = prefs.string("row.details.${row.id}", "true").collectAsState("true").value == "true"
                         var focused by remember { mutableStateOf<ContentItem?>(null) } // read only inside RowDetails
-                        // Continue watching mixes apps, so it has no single icon.
-                        RowTitle(row.title, on, row.items.firstOrNull()?.appPackage?.takeIf { row.id != "tv-watch-next" })
+                        RowTitle(row.title, on, appPkg)
                         KeylineRow(LocalSizes.current.card, Modifier.focusRestorer(), active = on) {
                             itemsIndexed(row.items, key = { _, it -> it.id }) { i, item ->
                                 val id = "${row.id}|${item.id}"
                                 val isRescue = row.id == rescueRow && i == rescueIdx.coerceAtMost(row.items.lastIndex)
                                 ContentCard(
                                     item,
-                                    if (isRescue) Modifier.focusRequester(rescue) else Modifier,
+                                    (if (i == 0) Modifier.rowStart(start) else Modifier).let { if (isRescue) it.focusRequester(rescue) else it },
                                     onLongClick = { if (item.id.startsWith("tv:")) menuItem = item },
                                 ) {
                                     lastTile[0] = id
@@ -343,7 +377,7 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        RowDetails(on) { focused?.let { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description) } }
+                        RowDetails(on && details) { focused?.let { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description) } }
                     }
                 }
             } }
@@ -351,6 +385,13 @@ fun HomeScreen(
     }
 
     menuApp?.let { AppMenu(it) { menuApp = null } }
+    menuRow?.let { info ->
+        RowMenu(info, appRows, rows.map { it.id }.filter { it.startsWith("tv-channel-") }, onOpenAllApps, onOpenSection) { removed ->
+            menuRow = null
+            // The window regains focus after the panel closes; a removed row is handled by the rescue above.
+            if (!removed) scope.launch { delay(300); runCatching { startOf(info.id).requester.requestFocus() } }
+        }
+    }
     menuItem?.let { item ->
         val first = remember { FocusRequester() }
         LaunchedEffect(Unit) { runCatching { first.requestFocus() } }

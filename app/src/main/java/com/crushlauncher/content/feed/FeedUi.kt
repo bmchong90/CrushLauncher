@@ -83,7 +83,7 @@ internal fun age(i: FeedItem) = listOf(i.sourceName, relativeAge(i.publishedAt, 
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun FeedSection(active: Boolean) {
+fun FeedSection(active: Boolean, details: Boolean = true, firstChip: Modifier = Modifier) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
@@ -115,7 +115,7 @@ fun FeedSection(active: Boolean) {
                     onClick = { FeedData.selected.value = s.id },
                     shape = RoundedCornerShape(50),
                     container = if (on) CrushColors.Accent.copy(alpha = 0.22f) else Color.Transparent,
-                    modifier = Modifier.onFocusChanged { if (it.hasFocus) { FeedData.selected.value = s.id; focused = null } }, // the cards under a chip change
+                    modifier = (if (s.id == FEED_ALL) firstChip else Modifier).onFocusChanged { if (it.hasFocus) { FeedData.selected.value = s.id; focused = null } }, // the cards under a chip change
                 ) {
                     Text(
                         s.name, fontSize = CrushType.Label, maxLines = 1, color = if (on) CrushColors.Text else CrushColors.TextDim,
@@ -143,7 +143,7 @@ fun FeedSection(active: Boolean) {
                         }
                     }
                 }
-                RowDetails(active) { focused ?: items.firstOrNull()?.let(::detailsOf) } // on a chip: the first headline, so the rows below stay put
+                RowDetails(active && details) { focused ?: items.firstOrNull()?.let(::detailsOf) } // on a chip: the first headline, so the rows below stay put
             }
         }
     }

@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
                             onOpenAllApps = { screen = Screen.AllApps },
                             onOpenSettings = { settingsSection = null; screen = Screen.Settings },
                             onOpenUpdates = { settingsSection = "updates"; screen = Screen.Settings },
+                            onOpenSection = { settingsSection = it; screen = Screen.Settings },
                             onHideItem = vm::hideItem,
                             resetSignal = homeTick,
                         )
