@@ -1,5 +1,7 @@
 package com.crushlauncher.dream.savers
 
+import com.crushlauncher.ui.theme.CrushType
+
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -64,7 +66,7 @@ fun DriftingClock() {
         content = {
             Column(Modifier.alpha(a), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(time, fontSize = 120.sp, color = Color.White)
-                Text(day, fontSize = 28.sp, color = Color.White)
+                Text(day, fontSize = CrushType.Title, color = Color.White)
             }
         },
         modifier = Modifier.fillMaxSize().background(Color.Black),

@@ -1,5 +1,8 @@
 package com.crushlauncher.dream.savers
 
+import com.crushlauncher.ui.theme.CrushSpace
+import com.crushlauncher.ui.theme.CrushType
+
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -34,6 +37,7 @@ import coil.compose.AsyncImage
 import com.crushlauncher.media.Link
 import com.crushlauncher.media.Spotify
 import com.crushlauncher.media.Visualizer
+import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.media.rememberAudioLevels
 import kotlinx.coroutines.delay
 
@@ -60,14 +64,14 @@ fun NowPlayingSaver() {
     val y by animateFloatAsState(drift.y, spec, label = "y")
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Visualizer(Modifier.fillMaxSize().alpha(0.7f), levels, colors)
+        Visualizer(Modifier.fillMaxSize().alpha(0.8f), levels, colors)
         Layout(
             content = {
-                Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.L), verticalAlignment = Alignment.CenterVertically) {
                     AsyncImage(s.artUrl, null, Modifier.size(200.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
-                    Column(Modifier.widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(s.title, fontSize = 30.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(s.artists, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
+                        Text(s.title, fontSize = CrushType.Title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(s.artists, fontSize = CrushType.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             },
