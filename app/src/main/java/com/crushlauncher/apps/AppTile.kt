@@ -4,9 +4,9 @@ import android.graphics.Canvas
 import android.graphics.drawable.AdaptiveIconDrawable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Glow
 import androidx.tv.material3.Surface
 
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -41,12 +45,14 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -174,7 +180,10 @@ private fun loadPhoneIcon(context: Context, packageName: String, intent: Intent?
     }.getOrNull()
 }
 
-/** The phone-style twin of [AppTile]: same click, long press, focus and ambient colour; the app's icon and its name beneath. */
+/**
+ * The phone-style twin of [AppTile]: same click, long press, focus and ambient colour; the app's icon and its name beneath.
+ * The focused icon grows and its name appears; while [rowActive] (the row holds focus) the other icons dim and their names hide.
+ */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun AppIconTile(
@@ -183,6 +192,7 @@ fun AppIconTile(
     onLongClick: () -> Unit = {},
     onFocused: () -> Unit = {},
     modifier: Modifier = Modifier,
+    rowActive: Boolean = false, // trailing so HomeScreen's positional call still binds modifier
 ) {
     val context = LocalContext.current
     val icon by produceState<ImageBitmap?>(phoneIconCache.get(app.packageName), app.packageName) {
@@ -192,14 +202,21 @@ fun AppIconTile(
         value = withContext(Dispatchers.IO) { loadAppArt(context, app.packageName, app.launchIntent) }
     }
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.18f else 1f, CrushMotion.snap(), label = "icon-scale")
+    val scale by animateFloatAsState(if (focused) 1.4f else 1f, CrushMotion.snap(), label = "icon-scale")
+    val lift by animateFloatAsState(if (focused) 1f else 0f, CrushMotion.snap(), label = "label-lift")
+    val iconAlpha by animateFloatAsState(if (rowActive && !focused) 0.6f else 1f, CrushMotion.fade(160), label = "icon-alpha")
+    val labelAlpha by animateFloatAsState(if (focused || !rowActive) 1f else 0f, CrushMotion.fade(160), label = "label-alpha")
+    val glowDp by animateDpAsState(if (focused) 12.dp else 0.dp, CrushMotion.fade(160), label = "icon-glow")
     val ratio = LocalSizes.current.card / 144.dp // rows resized in the row menu scale their icons too
+    val iconDp = PhoneIconDp * ratio
+    val iconShape = RoundedCornerShape(12.dp * ratio)
+    val labelDp = 20.dp // fixed, so focus never changes the row's height
     val glow = art?.glow ?: CrushColors.Accent
     LaunchedEffect(focused, glow) { if (focused) Ambient.color = glow }
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier.width(PhoneTileDp * ratio).graphicsLayer { scaleX = scale; scaleY = scale }
+        modifier = modifier.width(PhoneTileDp * ratio).zIndex(if (focused) 1f else 0f)
             .onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
         shape = ClickableSurfaceDefaults.shape(CrushFocus.TileShape),
         colors = ClickableSurfaceDefaults.colors(
@@ -207,15 +224,29 @@ fun AppIconTile(
             contentColor = CrushColors.Text, focusedContentColor = CrushColors.Text, pressedContentColor = CrushColors.Text,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(glow.copy(alpha = 0.1f), 12.dp)),
     ) {
-        Column(Modifier.fillMaxWidth().padding(vertical = CrushSpace.S), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(CrushSpace.S - 2.dp)) {
-            Box(Modifier.size(PhoneIconDp * ratio).clip(RoundedCornerShape(12.dp * ratio))) { // the space is kept while the icon loads
+        // The icon grows 0.2 x its size past each edge of its slot: the top padding keeps that room, and the label moves down past the bottom.
+        Column(
+            Modifier.fillMaxWidth().padding(top = CrushSpace.S + iconDp * 0.2f, bottom = CrushSpace.S),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(CrushSpace.S - 2.dp),
+        ) {
+            Box( // the space is kept while the icon loads
+                Modifier.size(iconDp)
+                    .graphicsLayer { scaleX = scale; scaleY = scale; alpha = iconAlpha }
+                    .shadow(glowDp, iconShape, ambientColor = glow.copy(alpha = 0.1f), spotColor = glow.copy(alpha = 0.1f)) // the soft glow follows the icon's shape
+                    .clip(iconShape),
+            ) {
                 icon?.let { Image(it, null, Modifier.fillMaxSize()) }
             }
             Text(
-                app.label, fontSize = CrushType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                color = if (focused) CrushColors.Text else CrushColors.TextDim, modifier = Modifier.fillMaxWidth().padding(horizontal = CrushSpace.Xs), // the item is always PhoneTileDp wide: the label never changes it
+                app.label, fontSize = if (focused) CrushType.Label else CrushType.Caption, fontWeight = if (focused) FontWeight.SemiBold else null,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                color = if (focused) CrushColors.Text else CrushColors.TextDim,
+                // Unbounded so a focused name can spill past the item (centred, the row does not reflow); widthIn bounds it to 1.8x.
+                modifier = Modifier.height(labelDp).wrapContentWidth(unbounded = true)
+                    .widthIn(max = if (focused) PhoneTileDp * 1.8f else PhoneTileDp - CrushSpace.Xs * 2)
+                    .graphicsLayer { alpha = labelAlpha; translationY = (iconDp * 0.2f * lift).toPx() },
             )
         }
     }
