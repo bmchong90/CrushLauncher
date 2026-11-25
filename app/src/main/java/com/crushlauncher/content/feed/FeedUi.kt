@@ -1,6 +1,5 @@
 package com.crushlauncher.content.feed
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -39,20 +38,20 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.tv.material3.Border
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.home.HeroState
+import com.crushlauncher.ui.theme.CrushButton
+import com.crushlauncher.ui.theme.CrushCard
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
+import com.crushlauncher.ui.theme.CrushSpace
+import com.crushlauncher.ui.theme.CrushSurface
+import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.widgets.refreshWhileStarted
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -87,19 +86,25 @@ fun FeedSection(onPreview: (HeroState) -> Unit) {
     refreshWhileStarted(sources, 60_000L) { FeedData.refresh(sources) }
 
     Column {
-        Text("Feed", fontSize = 18.sp, modifier = Modifier.padding(start = CrushDims.ScreenPadding))
+        // The chips double as the section header; focusing one selects it.
         LazyRow(
             modifier = Modifier.focusRestorer(),
-            contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.S),
+            horizontalArrangement = Arrangement.spacedBy(CrushSpace.S),
         ) {
             items(listOf(FeedSource(FEED_ALL, "All", "", "")) + sources, key = { it.id }) { s ->
                 val on = s.id == selected
-                Button(
+                CrushSurface(
                     onClick = { FeedData.selected.value = s.id },
-                    colors = ButtonDefaults.colors(containerColor = if (on) CrushColors.Accent else CrushColors.Surface),
+                    shape = RoundedCornerShape(50),
+                    container = if (on) CrushColors.Accent.copy(alpha = 0.22f) else Color.Transparent,
                     modifier = Modifier.onFocusChanged { if (it.hasFocus) FeedData.selected.value = s.id },
-                ) { Text(s.name, fontSize = 14.sp, maxLines = 1) }
+                ) {
+                    Text(
+                        s.name, fontSize = CrushType.Label, maxLines = 1, color = if (on) CrushColors.Text else CrushColors.TextDim,
+                        modifier = Modifier.padding(horizontal = CrushSpace.M - 2.dp, vertical = CrushSpace.Xs + 1.dp),
+                    )
+                }
             }
         }
         when {
@@ -110,8 +115,8 @@ fun FeedSection(onPreview: (HeroState) -> Unit) {
             )
             // No focusRestorer here: the items change with the chip, and its pinned item then crashes Compose on re-entry.
             else -> LazyRow(
-                contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.S),
+                horizontalArrangement = Arrangement.spacedBy(CrushSpace.M),
             ) {
                 items(items, key = { it.id }) { item ->
                     HeadlineCard(
@@ -137,24 +142,35 @@ fun FeedSection(onPreview: (HeroState) -> Unit) {
 
 @Composable
 private fun Quiet(text: String) =
-    Text(text, fontSize = 14.sp, color = Color.Gray, modifier = Modifier.padding(horizontal = CrushDims.ScreenPadding, vertical = 24.dp))
+    Text(text, fontSize = CrushType.Label, color = CrushColors.TextDim, modifier = Modifier.padding(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.L))
 
+private val cardScrim = Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.88f))
+private val tileFill = Brush.linearGradient(listOf(CrushColors.SurfaceHigh, CrushColors.Surface))
+
+/** Image-led: the headline sits on a bottom scrim. Without an image it is a typographic tile with an accent rule. */
 @Composable
 private fun HeadlineCard(item: FeedItem, modifier: Modifier, onClick: () -> Unit, onFocused: () -> Unit) {
-    Card(
+    CrushCard(
         onClick = onClick,
-        modifier = modifier.width(260.dp).height(200.dp).onFocusChanged { if (it.hasFocus) onFocused() },
-        scale = CardDefaults.scale(focusedScale = 1.06f),
-        border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White))),
+        modifier = modifier.width(240.dp).height(128.dp).onFocusChanged { if (it.hasFocus) onFocused() },
     ) {
-        // No image: a plain tile in a stable colour per source.
-        Column(Modifier.fillMaxSize().background(Color.hsv(item.sourceId.hashCode().mod(360).toFloat(), 0.35f, 0.3f))) {
-            item.imageUrl?.let {
-                AsyncImage(it, null, Modifier.fillMaxWidth().height(96.dp), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxSize()) {
+            if (item.imageUrl != null) {
+                AsyncImage(item.imageUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Box(Modifier.fillMaxSize().background(cardScrim))
+            } else {
+                Box(Modifier.fillMaxSize().background(tileFill))
+                Box(Modifier.padding(start = CrushSpace.M, top = CrushSpace.M).width(20.dp).height(2.dp).background(CrushColors.Accent))
             }
-            Column(Modifier.padding(10.dp).fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                Text(item.title, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text(age(item), fontSize = 14.sp, color = Color(0xFFBBBBBB), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(
+                Modifier.align(Alignment.BottomStart).padding(CrushSpace.M - 4.dp),
+                verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs),
+            ) {
+                Text(
+                    item.title, fontSize = if (item.imageUrl != null) CrushType.Label else CrushType.Body,
+                    maxLines = if (item.imageUrl != null) 2 else 3, overflow = TextOverflow.Ellipsis,
+                )
+                Text(age(item), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -166,21 +182,21 @@ private fun Reader(item: FeedItem, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { close.requestFocus() } }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Row(
-            Modifier.width(860.dp).background(CrushColors.Surface, RoundedCornerShape(12.dp)).padding(24.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            Modifier.width(860.dp).background(CrushColors.Surface, RoundedCornerShape(16.dp)).padding(CrushSpace.L),
+            horizontalArrangement = Arrangement.spacedBy(CrushSpace.L),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item.imageUrl?.let {
                     AsyncImage(it, null, Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Crop)
                 }
-                Text(item.title, fontSize = 22.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                Text(age(item), fontSize = 14.sp, color = Color(0xFFBBBBBB))
-                if (item.summary.isNotEmpty()) Text(item.summary, fontSize = 16.sp, maxLines = 8, overflow = TextOverflow.Ellipsis)
-                Button(onClick = onDismiss, modifier = Modifier.focusRequester(close)) { Text("Close", fontSize = 14.sp) }
+                Text(item.title, fontSize = CrushType.Heading, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                Text(age(item), fontSize = CrushType.Label, color = CrushColors.TextDim)
+                if (item.summary.isNotEmpty()) Text(item.summary, fontSize = CrushType.Body, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                CrushButton(onClick = onDismiss, modifier = Modifier.focusRequester(close)) { Text("Close", fontSize = CrushType.Label) }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 QrCode(item.url, Modifier.size(280.dp))
-                Text("Scan to read on your phone", fontSize = 14.sp)
+                Text("Scan to read on your phone", fontSize = CrushType.Label, color = CrushColors.TextDim)
             }
         }
     }

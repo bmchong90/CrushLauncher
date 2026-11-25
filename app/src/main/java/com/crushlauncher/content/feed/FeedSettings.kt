@@ -1,5 +1,9 @@
 package com.crushlauncher.content.feed
 
+import com.crushlauncher.ui.theme.CrushType
+import com.crushlauncher.ui.theme.CrushButton
+import com.crushlauncher.ui.theme.CrushSwitch
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,8 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Button
-import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.widgets.Field
@@ -57,47 +59,47 @@ fun FeedSettings() {
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Switch(checked = on, onCheckedChange = { v -> scope.launch { prefs.setString("feed.enabled", v.toString()) } })
-            Text("Show the news feed on Home", fontSize = 16.sp)
+            CrushSwitch(checked = on, onCheckedChange = { v -> scope.launch { prefs.setString("feed.enabled", v.toString()) } })
+            Text("Show the news feed on Home", fontSize = CrushType.Body)
         }
 
         Spacer(Modifier.height(8.dp))
-        Text("Sources", fontSize = 22.sp)
+        Text("Sources", fontSize = CrushType.Heading)
         // Up/Down stay on screen (no-ops at the ends) and rows are keyed, so focus follows a moved source.
         sources.forEachIndexed { i, s ->
             key(s.id) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${s.name} (${s.type})", fontSize = 16.sp, modifier = Modifier.width(300.dp), maxLines = 1)
-                    Button(onClick = { move(i, -1) }) { Text("Up", fontSize = 14.sp) }
-                    Button(onClick = { move(i, 1) }) { Text("Down", fontSize = 14.sp) }
-                    Button(onClick = {
+                    Text("${s.name} (${s.type})", fontSize = CrushType.Body, modifier = Modifier.width(300.dp), maxLines = 1)
+                    CrushButton(onClick = { move(i, -1) }) { Text("Up", fontSize = CrushType.Label) }
+                    CrushButton(onClick = { move(i, 1) }) { Text("Down", fontSize = CrushType.Label) }
+                    CrushButton(onClick = {
                         focus.moveFocus(FocusDirection.Up) // this row is about to vanish; the Add form may be off screen
                         save(sources - s)
-                    }) { Text("Remove", fontSize = 14.sp) }
+                    }) { Text("Remove", fontSize = CrushType.Label) }
                 }
             }
         }
-        if (sources.isEmpty()) Text("No sources", fontSize = 14.sp)
+        if (sources.isEmpty()) Text("No sources", fontSize = CrushType.Label)
 
         Spacer(Modifier.height(8.dp))
-        Text("Add source", fontSize = 22.sp)
-        Button(onClick = { type = FEED_TYPES[(FEED_TYPES.indexOf(type) + 1) % FEED_TYPES.size]; status = "" }) {
-            Text("Type: $type (press to change)", fontSize = 14.sp)
+        Text("Add source", fontSize = CrushType.Heading)
+        CrushButton(onClick = { type = FEED_TYPES[(FEED_TYPES.indexOf(type) + 1) % FEED_TYPES.size]; status = "" }) {
+            Text("Type: $type (press to change)", fontSize = CrushType.Label)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Field(name, { name = it }, "Name", Modifier.width(200.dp))
             Field(value, { value = it }, HINTS.getValue(type), Modifier.width(420.dp))
         }
-        Button(onClick = {
+        CrushButton(onClick = {
             val v = value.trim()
             if (v.isEmpty() || (type == "rss" && !v.startsWith("http"))) {
                 status = "Enter a value" + if (type == "rss") " starting with http" else ""
-                return@Button
+                return@CrushButton
             }
             save(sources + FeedSource(UUID.randomUUID().toString(), name.trim().ifEmpty { v }, type, v))
             name = ""; value = ""; status = "Added"
-        }) { Text("Add", fontSize = 14.sp) }
-        if (status.isNotEmpty()) Text(status, fontSize = 14.sp)
-        Button(onClick = { save(DEFAULT_FEED_SOURCES) }) { Text("Reset to defaults", fontSize = 14.sp) }
+        }) { Text("Add", fontSize = CrushType.Label) }
+        if (status.isNotEmpty()) Text(status, fontSize = CrushType.Label)
+        CrushButton(onClick = { save(DEFAULT_FEED_SOURCES) }) { Text("Reset to defaults", fontSize = CrushType.Label) }
     }
 }

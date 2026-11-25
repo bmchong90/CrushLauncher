@@ -163,4 +163,18 @@ class FeedTest {
         assertEquals(DEFAULT_FEED_SOURCES, parseSources(""))
         assertEquals(list.take(1), parseSources("""[{"id":"1","name":"Mine","type":"reddit","value":"worldnews"},{"id":"2","name":"x","type":"twitter","value":"y"}]"""))
     }
+
+    @Test
+    fun googleNewsOutletMovesFromHeadlineToSource() {
+        assertEquals("Big story here" to "The Outlet", splitOutlet("Big story here - The Outlet"))
+        assertEquals("A - B story" to "Outlet", splitOutlet("A - B story - Outlet"))
+        assertEquals("No outlet" to null, splitOutlet("No outlet"))
+        val xml = """<rss><channel><item><title>Big story - The Outlet</title><link>https://news.google.com/rss/articles/x</link></item>
+            <item><title>Kept - as is</title><link>https://example.com/y</link></item></channel></rss>"""
+        val items = parseFeed(xml, "g", "Google News")
+        assertEquals("Big story", items[0].title)
+        assertEquals("The Outlet", items[0].sourceName)
+        assertEquals("Kept - as is", items[1].title)
+        assertEquals("Google News", items[1].sourceName)
+    }
 }

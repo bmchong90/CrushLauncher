@@ -73,13 +73,21 @@ fun parseFeed(xml: String, sourceId: String, sourceName: String): List<FeedItem>
     emptyList()
 }
 
+/** Google News headlines end in " - Outlet": the headline without it, and the outlet (null when there is none). */
+internal fun splitOutlet(title: String): Pair<String, String?> {
+    val i = title.lastIndexOf(" - ")
+    if (i <= 0 || i + 3 >= title.length) return title to null
+    return title.substring(0, i).trim() to title.substring(i + 3).trim()
+}
+
 private fun entry(e: Element, sourceId: String, sourceName: String): FeedItem? {
     val link = e.kids("link").firstNotNullOfOrNull { l ->
         // Atom: <link href=.. rel="alternate"/>; RSS: <link>text</link>
         if (l.hasAttribute("href")) l.getAttribute("href").takeIf { l.getAttribute("rel").let { r -> r.isEmpty() || r == "alternate" } }
         else l.textContent.trim().takeIf { it.isNotEmpty() }
     } ?: return null
-    val title = cleanText(e.text("title") ?: "", 200)
+    val rawTitle = cleanText(e.text("title") ?: "", 200)
+    val (title, outlet) = if (link.startsWith("https://news.google.com/")) splitOutlet(rawTitle) else rawTitle to null
     if (title.isEmpty() || !isHttp(link)) return null
     val rawBody = e.text("description", "summary", "content") ?: ""
     val images = buildList {
@@ -98,7 +106,7 @@ private fun entry(e: Element, sourceId: String, sourceName: String): FeedItem? {
     val summary = cleanText(rawBody).takeUnless { it.startsWith("Article URL:") || it.startsWith(title.take(20)) } ?: ""
     return FeedItem(
         id = link, title = title, summary = summary, url = link, imageUrl = images.firstOrNull { isHttp(it) },
-        sourceId = sourceId, sourceName = sourceName,
+        sourceId = sourceId, sourceName = outlet ?: sourceName,
         publishedAt = parseDate(e.text("pubDate", "published", "updated", "dc:date")),
     )
 }
