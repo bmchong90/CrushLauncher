@@ -42,6 +42,7 @@ import androidx.tv.material3.Text
 import com.crushlauncher.apps.moveItem
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.dpadLeavesField
+import com.crushlauncher.ui.settings.SizeChoice
 import com.crushlauncher.ui.theme.CrushColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -121,6 +122,11 @@ fun LiveStripSettings() {
     fun saveTickers(list: List<Ticker>) = set("tickers.symbols", Json.encodeToString(list))
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Top bar", fontSize = CrushType.Heading)
+        SizeChoice("On Home", "bar.home", listOf("Expanded" to "expanded", "Compact" to "compact"), { parseBarHome(it).ordinal })
+        SizeChoice("While scrolling", "bar.scroll", listOf("Dock, then hide" to "dock", "Stay docked" to "stay", "Hide" to "hide"), { parseBarScroll(it).ordinal })
+
+        Spacer(Modifier.height(12.dp))
         Text("Weather", fontSize = CrushType.Heading)
         Text(if (city.isBlank()) "No city set (weather hidden)" else "City: $city", fontSize = CrushType.Body)
         CityPicker(onPicked = { c ->

@@ -152,7 +152,7 @@ private val SizeNames = listOf("Small", "Medium", "Large").map { it to it.lowerc
 
 /** Choices (label to stored value) as rows; applied live (the theme reads the pref). */
 @Composable
-private fun SizeChoice(title: String, key: String, choices: List<Pair<String, String>> = SizeNames, indexOf: (String?) -> Int = ::sizeIndex) {
+internal fun SizeChoice(title: String, key: String, choices: List<Pair<String, String>> = SizeNames, indexOf: (String?) -> Int = ::sizeIndex) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
