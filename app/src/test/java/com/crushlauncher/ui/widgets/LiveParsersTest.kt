@@ -179,13 +179,6 @@ class LiveParsersTest {
         assertNull(parseQuote(chart(""""regularMarketPrice":110.0,"regularMarketDayLow":98.5"""))!!.dayHigh)
     }
 
-    @Test fun priceDiffMatchesThePercentBase() {
-        assertEquals("+10.00", priceDiff(Quote(110.0, 10.0)))
-        assertEquals("-10.00", priceDiff(Quote(90.0, -10.0)))
-        assertEquals("+1,000.00", priceDiff(Quote(11_000.0, 10.0)))
-        assertEquals(null, priceDiff(Quote(5.0, null)))
-    }
-
     @Test fun rangeTextLeavesOutMissingEnds() {
         assertEquals("H 60,120  L 58,410", rangeText(Quote(1.0, null, dayHigh = 60_120.0, dayLow = 58_410.0)))
         assertEquals("L 9.50", rangeText(Quote(1.0, null, dayLow = 9.5)))

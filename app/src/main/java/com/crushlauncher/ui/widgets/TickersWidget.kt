@@ -1,10 +1,12 @@
 package com.crushlauncher.ui.widgets
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,6 +21,10 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -117,10 +123,6 @@ internal fun formatPrice(p: Double): String =
 
 internal fun formatPct(p: Double): String = String.format(Locale.US, "%+.2f%%", p)
 
-/** The change in price terms, derived from the same base as the percent (so crypto's rolling 24h base carries over); null without a percent. */
-internal fun priceDiff(q: Quote): String? =
-    q.changePct?.takeIf { it > -100 }?.let { String.format(Locale.US, "%+,.2f", q.price * it / (100 + it)) }
-
 /** "H 60,120  L 58,410"; a missing end is left out, both missing gives an empty string. */
 internal fun rangeText(q: Quote): String =
     listOfNotNull(q.dayHigh?.let { "H ${formatPrice(it)}" }, q.dayLow?.let { "L ${formatPrice(it)}" }).joinToString("  ")
@@ -187,8 +189,9 @@ private fun Sparkline(line: List<Float>, color: Color, modifier: Modifier) {
 }
 
 /**
- * Line 1: label and 24h line, line 2: price and percent. Under them, revealed when the bar is expanded: the change in
- * price (coloured like the percent) and the day's range. The width counts all four lines, so it is the same in both states.
+ * Line 1: label and percent. Compact, line 2 is the price (the focal point). Expanded, line 2 is the 24h line, line 3 the
+ * price (the same text, scaled and moved with the bar's expand progress in a layer, so nothing is laid out per frame) and
+ * line 4 the day's range. All four lines are always laid out, so the width is the same in both states.
  */
 @Composable
 private fun TickerItem(label: String, q: Quote) {
@@ -198,18 +201,27 @@ private fun TickerItem(label: String, q: Quote) {
         else -> CrushColors.Down
     }
     val strip = LocalStrip.current
+    val l3 = StripGrid.Line3
     Column(Modifier.widthIn(min = 96.dp).width(IntrinsicSize.Max)) { // max intrinsic width keeps the label row from widening the item beyond the widest line
-        Row {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(label, Modifier.onLine(StripGrid.Line1), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, softWrap = false)
-            if (q.line.size >= 2) Sparkline(q.line, color, Modifier.weight(1f).padding(start = 6.dp, top = 7.dp).widthIn(min = 28.dp).height(12.dp)) // its bottom sits on the label's baseline
+            Text(q.changePct?.let(::formatPct) ?: "", Modifier.onLine(StripGrid.Line1), style = CrushType.Tabular, fontSize = CrushType.Caption, maxLines = 1, softWrap = false, color = color)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(formatPrice(q.price), Modifier.onLine(StripGrid.Line2), style = CrushType.Tabular, fontSize = CrushType.Label, maxLines = 1, softWrap = false)
-            Text(q.changePct?.let(::formatPct) ?: "", Modifier.onLine(StripGrid.Line2), style = CrushType.Tabular, fontSize = CrushType.Caption, maxLines = 1, softWrap = false, color = color)
+        Box(Modifier.fillMaxWidth().height(StripGrid.Line2.height).stripExtra(strip)) {
+            if (q.line.size >= 2) Sparkline(q.line, color, Modifier.fillMaxSize().padding(top = 1.dp))
         }
-        Column(Modifier.stripExtra(strip)) {
-            Text(priceDiff(q) ?: "", Modifier.onLine(StripGrid.Line3), style = CrushType.Tabular, fontSize = CrushType.Label, maxLines = 1, softWrap = false, color = color)
-            Text(rangeText(q), Modifier.onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.7f), maxLines = 1, softWrap = false)
-        }
+        // Laid out on line 3 at its expanded size; compact it is 0.8x, on the baseline of line 2.
+        Text(
+            formatPrice(q.price),
+            Modifier.onLine(l3).graphicsLayer {
+                val g = strip.grow.value
+                transformOrigin = TransformOrigin(0f, l3.baseline / l3.height)
+                val s = lerp(0.8f, 1f, g)
+                scaleX = s; scaleY = s
+                translationY = -(1 - g) * (StripGrid.Line2.height + l3.baseline - 14.dp).toPx() // line 3's baseline up to 14 dp below line 2's top
+            },
+            style = CrushType.Tabular, fontSize = CrushType.Heading, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
+        )
+        Text(rangeText(q), Modifier.stripExtra(strip).onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.7f), maxLines = 1, softWrap = false)
     }
 }
