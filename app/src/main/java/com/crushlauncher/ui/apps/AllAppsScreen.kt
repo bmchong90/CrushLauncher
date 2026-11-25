@@ -51,10 +51,12 @@ fun AllAppsScreen(apps: List<AppEntry>, onLaunch: (AppEntry) -> Unit, onBack: ()
         prevApps[0] = apps
         if (lostAt != null) scope.launch {
             lastKey = null
-            rescueIdx = lostAt
-            rescuing = true
             snapshotFlow { menu != null }.first { !it }
             delay(300) // the window regains focus after the menu closes, and Compose then picks its own fallback
+            rescueIdx = lostAt
+            rescuing = true
+            awaitFrame() // let the grid adopt the new data before the requester is attached
+            awaitFrame()
             runCatching { rescue.requestFocus() } // the neighbour that slid into the slot
             rescuing = false
         }

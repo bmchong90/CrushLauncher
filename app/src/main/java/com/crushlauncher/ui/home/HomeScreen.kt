@@ -149,10 +149,12 @@ fun HomeScreen(
         prevLayout[0] = layout
         if (lostSlot != null) scope.launch {
             lastTile = null
-            rescueRow = lostSlot.first
-            rescueIdx = lostSlot.second
             snapshotFlow { menuApp != null || menuItem != null }.first { !it }
             delay(300) // the window regains focus after the menu closes, and Compose then picks its own fallback
+            rescueRow = lostSlot.first
+            rescueIdx = lostSlot.second
+            awaitFrame() // let the lazy rows adopt the new data before the requester is attached
+            awaitFrame()
             // The neighbour that slid into the slot, or the first favorite if the whole row is gone.
             if (runCatching { rescue.requestFocus() }.isFailure) runCatching { firstFavorite.requestFocus() }
             rescueRow = null
