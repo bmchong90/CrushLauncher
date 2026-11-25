@@ -108,7 +108,7 @@ fun KeylineRow(cardWidth: Dp, modifier: Modifier = Modifier, active: Boolean = f
         BoxWithConstraints(Modifier.activeRow(active)) {
             LazyRow(
                 modifier = modifier,
-                contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = (maxWidth - CrushDims.ScreenPadding - cardWidth).coerceAtLeast(CrushDims.ScreenPadding), top = 14.dp, bottom = 14.dp), // room for the taller focused card
+                contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = (maxWidth - CrushDims.ScreenPadding - cardWidth).coerceAtLeast(CrushDims.ScreenPadding), top = 22.dp, bottom = 14.dp), // room for the taller focused card, and 10 dp of air under the row title
                 horizontalArrangement = Arrangement.spacedBy(CrushSpace.M),
                 content = content,
             )

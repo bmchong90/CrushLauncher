@@ -45,6 +45,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -180,6 +183,14 @@ fun HomeScreen(
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var menuItem by remember { mutableStateOf<ContentItem?>(null) }
     var menuRow by remember { mutableStateOf<RowInfo?>(null) }
+    var barOpen by remember { mutableStateOf(false) } // the row menu bar is out (menuRow stays set a moment longer, while it slides away)
+    val barShift = animateFloatAsState(if (barOpen) 1f else 0f, CrushMotion.snap(), label = "bar-shift")
+    val barPx = with(LocalDensity.current) { BarWidth.toPx() }
+    // Middle of the menu row's cards in root px. Plain fields: the bar reads the state in layout only, so scrolling never recomposes.
+    val barAnchor = remember { mutableFloatStateOf(0f) }
+    val rowY = remember { mutableMapOf<String, Float>() }
+    val barRow = remember { arrayOfNulls<String>(1) }
+    LaunchedEffect(resetSignal) { if (resetSignal > 0) { barOpen = false; menuRow = null } } // HOME closes the bar
     val starts = remember { mutableMapOf<String, RowStart>() }
     fun startOf(id: String) = starts.getOrPut(id) { RowStart() }
     // "row|item" of the tile that last had focus. Not state, so moving focus does not recompose Home.
@@ -262,10 +273,23 @@ fun HomeScreen(
         CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec, LocalSizes provides rowSizes(size)) {
             // While a lower row is active the others step back, so it stands out.
             val dim = animateFloatAsState(if (!inContent || focusedRow == key) 1f else 0.45f, CrushMotion.fade(), label = "row")
-            Box(Modifier.rowMenuKey(start) { if (key == "feed") lastTile[0] = "feed|first"; menuRow = info }.onFocusChanged { if (it.hasFocus) focusedRow = key }.graphicsLayer { alpha = dim.value }) {
+            val mid = with(LocalDensity.current) { cardsMid(LocalSizes.current.card).toPx() }
+            Box(
+                Modifier.rowMenuKey(start) {
+                    if (key == "feed") lastTile[0] = "feed|first"
+                    barRow[0] = key
+                    barAnchor.floatValue = (rowY[key] ?: 0f) + mid
+                    menuRow = info
+                    barOpen = true
+                }.onFocusChanged { if (it.hasFocus) focusedRow = key }.onGloballyPositioned {
+                    val y = it.positionInRoot().y
+                    rowY[key] = y
+                    if (barRow[0] == key) barAnchor.floatValue = y + mid
+                }.graphicsLayer { alpha = dim.value },
+            ) {
                 Column { content(start) }
                 // In the margin, level with the middle of the cards.
-                RowHint(start, Modifier.align(Alignment.TopStart).padding(start = CrushDims.ScreenPadding / 2 - 2.dp, top = 20.dp + LocalSizes.current.card * (9f / 32f * ACTIVE_ROW)))
+                RowHint(start, Modifier.align(Alignment.TopStart).padding(start = CrushDims.ScreenPadding / 2 - 2.dp, top = cardsMid(LocalSizes.current.card)))
             }
         }
     }
@@ -276,6 +300,8 @@ fun HomeScreen(
         Box(Modifier.fillMaxSize().softLight().background(wallpaperScrim).grain(0.045f))
         RowsBackdrop(open)
         MusicBackdrop()
+        // Everything but the wallpaper slides right and steps back while the row menu bar is out; one layer, read at draw time.
+        Box(Modifier.fillMaxSize().graphicsLayer { translationX = barPx * barShift.value; alpha = 1f - 0.45f * barShift.value }) {
         ArticleImage(articles, open, Modifier.align(Alignment.TopEnd))
         Column(Modifier.fillMaxSize()) {
             // One quiet glass island, detached from the edges: weather | music | tickers | actions. Grows while focused.
@@ -294,7 +320,7 @@ fun HomeScreen(
             CompositionLocalProvider(LocalBringIntoViewSpec provides NoFocusScroll) { LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f).fadeEdges { 1f - open.value },
-                verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap),
+                verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap - 8.dp), // the rows' own top padding grew by 8 dp (air under the title)
                 // The bottom padding lets even the last row reach the keyline.
                 contentPadding = PaddingValues(top = CrushSpace.L, bottom = this@BoxWithConstraints.maxHeight),
             ) {
@@ -306,7 +332,7 @@ fun HomeScreen(
                         RowTitle(section.title, focusedRow == section.id)
                         LazyRow(
                             modifier = Modifier.activeRow(focusedRow == section.id).focusRestorer(),
-                            contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.S),
+                            contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = CrushDims.ScreenPadding, top = CrushSpace.S + 8.dp, bottom = CrushSpace.S), // top: air under the title for the enlarged tile
                             horizontalArrangement = Arrangement.spacedBy(CrushSpace.M),
                         ) {
                             itemsIndexed(section.apps, key = { _, a -> a.packageName }) { i, app ->
@@ -326,7 +352,7 @@ fun HomeScreen(
                 if (feedOn) item(key = "feed") {
                     HomeRow(RowInfo("feed", RowKind.Feed, "Feed")) { start ->
                         val details = prefs.string("row.details.feed", "true").collectAsState("true").value == "true"
-                        FeedSection(active = focusedRow == "feed", details = details, firstChip = Modifier.rowStart(start))
+                        FeedSection(active = focusedRow == "feed", details = details, firstChip = Modifier.rowStart(start), firstCard = Modifier.rowStart(start, start.card))
                     }
                 }
                 items(rows, key = { it.id }) { row ->
@@ -357,16 +383,24 @@ fun HomeScreen(
                 }
             } }
         }
+        }
+        menuRow?.let { info ->
+            RowMenu(
+                info, barOpen, { barAnchor.floatValue }, constraints.maxHeight, appRows, rows.map { it.id }.filter { it.startsWith("tv-channel-") }, onOpenAllApps, onOpenSection,
+                Modifier.align(Alignment.TopStart),
+            ) { removed ->
+                barOpen = false
+                scope.launch {
+                    // A removed row is handled by the rescue above; otherwise focus goes back to the entry point the menu was opened from.
+                    if (!removed) { awaitFrame(); val s = startOf(info.id); if (runCatching { s.last.requestFocus() }.isFailure) runCatching { s.requester.requestFocus() } }
+                    delay(250) // the bar slides away first
+                    if (!barOpen) menuRow = null
+                }
+            }
+        }
     }
 
     menuApp?.let { AppMenu(it) { menuApp = null } }
-    menuRow?.let { info ->
-        RowMenu(info, appRows, rows.map { it.id }.filter { it.startsWith("tv-channel-") }, onOpenAllApps, onOpenSection) { removed ->
-            menuRow = null
-            // The window regains focus after the panel closes; a removed row is handled by the rescue above.
-            if (!removed) scope.launch { delay(300); runCatching { startOf(info.id).requester.requestFocus() } }
-        }
-    }
     menuItem?.let { item ->
         val first = remember { FocusRequester() }
         LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
