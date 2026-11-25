@@ -1,3 +1,12 @@
-# Hand-written baseline profile: the launcher's own code is compiled ahead of time (profileinstaller applies it on first run).
+# Hand-written baseline profile: the launcher's own code and the UI libraries it leans on are compiled ahead of time
+# (profileinstaller applies it on first run), so scrolling rows never runs cold, interpreted Compose code.
 Lcom/crushlauncher/**;
 HSPLcom/crushlauncher/**;->**(**)**
+Landroidx/compose/**;
+HSPLandroidx/compose/**;->**(**)**
+Landroidx/tv/**;
+HSPLandroidx/tv/**;->**(**)**
+Lcoil/**;
+HSPLcoil/**;->**(**)**
+Lkotlinx/coroutines/**;
+HSPLkotlinx/coroutines/**;->**(**)**
