@@ -29,7 +29,7 @@ class AppRepository(context: Context) {
     val apps: StateFlow<List<AppEntry>> = _apps
 
     private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { artCache.evictAll(); refresh() }
+        override fun onReceive(c: Context, i: Intent) { artCache.evictAll(); iconCache.evictAll(); refresh() }
     }
 
     init {

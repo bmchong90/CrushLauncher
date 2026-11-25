@@ -45,7 +45,6 @@ import com.crushlauncher.apps.AppEntry
 import com.crushlauncher.apps.ManageAppsSettings
 import com.crushlauncher.content.feed.FeedSettings
 import com.crushlauncher.content.tvprovider.ContentRowSettings
-import com.crushlauncher.content.tvprovider.PreviewSettings
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.dream.ScreensaverSettings
 import com.crushlauncher.media.MusicSettings
@@ -54,13 +53,13 @@ import com.crushlauncher.update.UpdateSettings
 import com.crushlauncher.ui.dpadLeavesField
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushSpace
+import com.crushlauncher.ui.theme.overallIndex
 import com.crushlauncher.ui.theme.sizeIndex
 import kotlinx.coroutines.launch
 
 fun defaultSections(allApps: List<AppEntry>) = listOf(
     SettingsSection("general", "General") { GeneralSettings() },
     SettingsSection("appearance", "Appearance") { AppearanceSettings() },
-    SettingsSection("preview", "Preview area") { PreviewSettings() },
     SettingsSection("rows", "Content rows") { ContentRowSettings() },
     SettingsSection("livestrip", "Live strip") { LiveStripSettings() },
     SettingsSection("spotify", "Spotify") { MusicSettings() },
@@ -109,11 +108,13 @@ fun AppearanceSettings() {
         if (ok == null) error = "Enter a valid https:// image URL." else { error = null; save(ok) }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.M - 4.dp)) {
         Text("Size", fontSize = CrushType.Heading)
+        SizeChoice("Overall size", "size.overall", listOf("70%" to "70", "80%" to "80", "90%" to "90", "100%" to "100"), ::overallIndex)
         SizeChoice("Title size", "size.title")
         SizeChoice("Text size", "size.text")
         SizeChoice("Card size", "size.cards")
+        SizeChoice("Open area (above the rows)", "home.openArea", listOf("Headlines" to "headlines", "Empty" to "empty"), { if (it == "empty") 1 else 0 })
         Text("Home wallpaper (shown when there is no artwork)", fontSize = CrushType.Body)
         val active = (parseWallpaper(current) as? Wallpaper.Preset)?.preset
         Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
@@ -136,19 +137,21 @@ fun AppearanceSettings() {
     }
 }
 
-/** Small / Medium / Large as three rows; applied live (the theme reads the pref). */
+private val SizeNames = listOf("Small", "Medium", "Large").map { it to it.lowercase() }
+
+/** Choices (label to stored value) as rows; applied live (the theme reads the pref). */
 @Composable
-private fun SizeChoice(title: String, key: String) {
+private fun SizeChoice(title: String, key: String, choices: List<Pair<String, String>> = SizeNames, indexOf: (String?) -> Int = ::sizeIndex) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
-    val current = sizeIndex(prefs.string(key, "").collectAsState("").value)
+    val current = indexOf(prefs.string(key, "").collectAsState("").value)
     Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
         Text(title, fontSize = CrushType.Body, color = CrushColors.TextDim)
-        listOf("Small", "Medium", "Large").forEachIndexed { i, label ->
+        choices.forEachIndexed { i, (label, value) ->
             CrushListItem(
                 selected = i == current,
-                onClick = { scope.launch { prefs.setString(key, label.lowercase()) } },
+                onClick = { scope.launch { prefs.setString(key, value) } },
                 headlineContent = { Text(label, fontSize = CrushType.Body) },
                 trailingContent = { if (i == current) Text("Selected", fontSize = CrushType.Label) },
             )

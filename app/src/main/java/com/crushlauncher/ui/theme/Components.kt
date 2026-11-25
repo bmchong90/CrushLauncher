@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,12 +54,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Border
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Card
@@ -126,10 +130,17 @@ fun Bezel(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val inner = RoundedCornerShape(radius - inset)
-    // propagateMinConstraints: a sized shell (hero art) makes its core exactly as big; a wrapping one (dialogs) stays wrapped.
+    // propagateMinConstraints: a sized shell makes its core exactly as big; a wrapping one (dialogs) stays wrapped.
     Box(modifier.glass(RoundedCornerShape(radius)).padding(inset), propagateMinConstraints = true) {
         Box(Modifier.clip(inner).glass(inner, core), content = content)
     }
+}
+
+/** A Dialog is its own window and composes with the system density; this carries the app's (overall size and text scale) into it. */
+@Composable
+fun ScaledDialog(onDismissRequest: () -> Unit, properties: DialogProperties = DialogProperties(), content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    Dialog(onDismissRequest, properties) { CompositionLocalProvider(LocalDensity provides density, content = content) }
 }
 
 /** A tiny static noise tile: drawn over a soft gradient it dithers away the banding. */
@@ -194,7 +205,7 @@ fun CrushButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     primary: Boolean = false,
-    contentPadding: PaddingValues = PaddingValues(horizontal = CrushSpace.M, vertical = CrushSpace.S),
+    contentPadding: PaddingValues = PaddingValues(horizontal = CrushSpace.M, vertical = 6.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -327,7 +338,7 @@ fun CrushListItem(
     focusScale = 1.02f,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = CrushSpace.M, vertical = CrushSpace.S),
+        Modifier.fillMaxWidth().padding(horizontal = CrushSpace.M, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(CrushSpace.M),
     ) {
@@ -406,9 +417,8 @@ object CrushIcons {
     val Apps = icon("apps", square(4, 4), square(13, 4), square(4, 13), square(13, 13))
     val Settings = icon(
         "settings",
-        "M4,7h9 M17,7h3 M15,5a2,2 0 1 0 0,4a2,2 0 1 0 0,-4z",
-        "M4,12h3 M11,12h9 M9,10a2,2 0 1 0 0,4a2,2 0 1 0 0,-4z",
-        "M4,17h11 M19,17h1 M17,15a2,2 0 1 0 0,4a2,2 0 1 0 0,-4z",
+        "M4.8,12a7.2,7.2 0 1 0 14.4,0a7.2,7.2 0 1 0 -14.4,0z M9.4,12a2.6,2.6 0 1 0 5.2,0a2.6,2.6 0 1 0 -5.2,0z",
+        "M19.2,12h2.4 M17.09,17.09l1.7,1.7 M12,19.2v2.4 M6.91,17.09l-1.7,1.7 M4.8,12h-2.4 M6.91,6.91l-1.7,-1.7 M12,4.8v-2.4 M17.09,6.91l1.7,-1.7",
     )
     val Play = icon("play", "M8,5.5v13l10.5,-6.5z")
     val Pause = icon("pause", "M9,5.5v13 M15,5.5v13")

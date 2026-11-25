@@ -81,4 +81,24 @@ class TvRowsTest {
         assertEquals(emptyList<Any>(), buildRows(emptyList(), listOf(wn(1, 0).copy(browsable = false)), emptyMap(), ChannelPrefs()) { null })
         assertEquals(200, capHidden((1..250).map { "$it" }).size)
     }
+
+    @Test fun timeLabelCoversStartedUnstartedAndDone() {
+        val min = 60_000L
+        assertEquals("1 h 48 min", timeLabel(0, 108 * min))
+        assertEquals("2 h", timeLabel(0, 120 * min))
+        assertEquals("32 min left", timeLabel(10 * min, 42 * min))
+        assertEquals("1 h 5 min left", timeLabel(5 * min, 70 * min))
+        assertEquals("1 min left", timeLabel(42 * min - 20_000, 42 * min)) // near the end never says 0
+        assertNull(timeLabel(0, 0))
+        assertNull(timeLabel(10 * min, 0))
+        assertNull(timeLabel(42 * min, 42 * min))
+    }
+
+    @Test fun metaLineDropsTheAppNameTheRowAlreadySays() {
+        assertEquals("YouTube · 32 min left", metaLine("YouTube", "32 min left", "Continue watching"))
+        assertEquals("32 min left", metaLine("YouTube", "32 min left", "YouTube"))
+        assertEquals("32 min left", metaLine("YouTube", "32 min left", "YouTube · Trending"))
+        assertEquals("S1 E2 · Pilot", metaLine("S1 E2 · Pilot", null, "Netflix"))
+        assertNull(metaLine("Netflix", null, "Netflix"))
+    }
 }

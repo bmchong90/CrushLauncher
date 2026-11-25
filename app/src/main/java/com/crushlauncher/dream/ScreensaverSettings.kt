@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -28,6 +29,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import com.crushlauncher.ui.theme.LocalBaseDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -77,7 +80,7 @@ fun ScreensaverSettings() {
                     .focusRequester(focus)
                     .onKeyEvent { if (it.type == KeyEventType.KeyDown) { previewing = false; true } else false }
                     .focusable(),
-            ) { active.content() }
+            ) { CompositionLocalProvider(LocalBaseDensity provides LocalDensity.current) { active.content() } } // the real screensaver is not scaled: nor is its preview
         }
     }
 }

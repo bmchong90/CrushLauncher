@@ -61,6 +61,19 @@ fun subtitleOf(p: TvProgram, appLabel: String): String {
     return listOf(se, p.episodeTitle.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { appLabel }
 }
 
+private fun minutesText(min: Long) = if (min < 60) "$min min" else "${min / 60} h" + if (min % 60 > 0) " ${min % 60} min" else ""
+
+/** "32 min left" once started, "1 h 48 min" for the length of something not started; null when the length is unknown or used up. */
+fun timeLabel(position: Long, duration: Long): String? {
+    if (duration <= 0 || position >= duration) return null
+    if (position <= 0) return minutesText(maxOf(1L, (duration + 30_000) / 60_000))
+    return minutesText(maxOf(1L, (duration - position + 59_999) / 60_000)) + " left"
+}
+
+/** The details line under a card: what it is, then the time. The app name is dropped when the row title already says it. */
+fun metaLine(subtitle: String?, time: String?, rowTitle: String): String? =
+    listOfNotNull(subtitle?.takeIf { it != rowTitle && !rowTitle.startsWith("$it · ") }, time).joinToString(" · ").ifEmpty { null }
+
 fun rowTitle(label: String, channelName: String, enabledChannelsInApp: Int): String =
     if (enabledChannelsInApp > 1 && channelName.isNotBlank()) "$label · $channelName" else label
 
@@ -85,8 +98,8 @@ fun buildRows(
         subtitle = subtitleOf(p, label(p.pkg)),
         description = p.description,
         imageUrl = p.poster ?: p.thumb,
-        backdropUrl = p.poster,
         progress = progressOf(p.position, p.duration),
+        time = timeLabel(p.position, p.duration),
         intent = intentOf(p),
         appPackage = p.pkg,
     )

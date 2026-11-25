@@ -42,14 +42,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.window.Dialog
+import com.crushlauncher.ui.theme.ScaledDialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.crushlauncher.data.Prefs
-import com.crushlauncher.ui.home.HeroState
+import com.crushlauncher.ui.home.Details
+import com.crushlauncher.ui.home.KeylineRow
+import com.crushlauncher.ui.home.RowDetails
 import com.crushlauncher.ui.theme.CrushButton
 import com.crushlauncher.ui.theme.CrushCard
 import com.crushlauncher.ui.theme.CrushColors
@@ -65,16 +70,18 @@ import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private fun age(i: FeedItem) = listOf(i.sourceName, relativeAge(i.publishedAt, System.currentTimeMillis()))
+private fun detailsOf(i: FeedItem) = Details(i.title, age(i), i.summary.ifEmpty { null })
+
+internal fun age(i: FeedItem) = listOf(i.sourceName, relativeAge(i.publishedAt, System.currentTimeMillis()))
     .filter { it.isNotEmpty() }.joinToString(" · ")
 
 /**
  * The "Feed" section of Home: source chips (focusing one selects it) over one row of headline cards.
- * [onPreview] feeds the hero.
+ * While the row is [active] the focused headline's source, age and summary show under the cards.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun FeedSection(onPreview: (HeroState) -> Unit) {
+fun FeedSection(active: Boolean) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
@@ -88,6 +95,7 @@ fun FeedSection(onPreview: (HeroState) -> Unit) {
     var open by remember { mutableStateOf<FeedItem?>(null) }
     val back = remember { FocusRequester() }
     var lastClicked by remember { mutableStateOf<String?>(null) }
+    var focused by remember { mutableStateOf<Details?>(null) } // read only inside RowDetails
 
     // Fetches only the sources whose 15 minutes are up; restarts when the source list changes.
     refreshWhileStarted(sources, 60_000L) { FeedData.refresh(sources) }
@@ -105,7 +113,7 @@ fun FeedSection(onPreview: (HeroState) -> Unit) {
                     onClick = { FeedData.selected.value = s.id },
                     shape = RoundedCornerShape(50),
                     container = if (on) CrushColors.Accent.copy(alpha = 0.22f) else Color.Transparent,
-                    modifier = Modifier.onFocusChanged { if (it.hasFocus) FeedData.selected.value = s.id },
+                    modifier = Modifier.onFocusChanged { if (it.hasFocus) { FeedData.selected.value = s.id; focused = null } }, // the cards under a chip change
                 ) {
                     Text(
                         s.name, fontSize = CrushType.Label, maxLines = 1, color = if (on) CrushColors.Text else CrushColors.TextDim,
@@ -121,19 +129,19 @@ fun FeedSection(onPreview: (HeroState) -> Unit) {
                 else "No headlines right now. Check the network connection.",
             )
             // No focusRestorer here: the items change with the chip, and its pinned item then crashes Compose on re-entry.
-            else -> LazyRow(
-                contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.S),
-                horizontalArrangement = Arrangement.spacedBy(CrushSpace.M),
-            ) {
-                items(items, key = { it.id }) { item ->
-                    HeadlineCard(
-                        item,
-                        if (item.id == lastClicked) Modifier.focusRequester(back) else Modifier,
-                        onClick = { lastClicked = item.id; open = item },
-                    ) {
-                        onPreview(HeroState(item.title, age(item), item.summary.ifEmpty { null }, item.imageUrl))
+            else -> {
+                KeylineRow(cardWidth = feedCardWidth(LocalSizes.current.card)) {
+                    items(items, key = { it.id }) { item ->
+                        HeadlineCard(
+                            item,
+                            if (item.id == lastClicked) Modifier.focusRequester(back) else Modifier,
+                            onClick = { lastClicked = item.id; open = item },
+                        ) {
+                            focused = detailsOf(item)
+                        }
                     }
                 }
+                RowDetails(active) { focused ?: items.firstOrNull()?.let(::detailsOf) } // on a chip: the first headline, so the rows below stay put
             }
         }
     }
@@ -151,36 +159,35 @@ fun FeedSection(onPreview: (HeroState) -> Unit) {
 private fun Quiet(text: String) =
     Text(text, fontSize = CrushType.Label, color = CrushColors.TextDim, modifier = Modifier.padding(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.L))
 
-private val cardScrim = Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.88f))
 private val tileFill = Brush.linearGradient(listOf(CrushColors.SurfaceHigh, CrushColors.Surface))
 
-/** Image-led: the headline sits on a bottom scrim. Without an image it is a typographic tile with an accent rule. */
+private fun feedCardWidth(card: Dp) = 240.dp * (card.value / 176f) // 240 x 120 at the largest card size
+
+/** An image is shown clean (its headline is in the details under the row). Without one it is a typographic tile with an accent rule. */
 @Composable
 private fun HeadlineCard(item: FeedItem, modifier: Modifier, onClick: () -> Unit, onFocused: () -> Unit) {
     val card = LocalSizes.current.card
-    val ratio = card.value / 176f // 240 x 120 at the largest card size
     CrushCard(
         onClick = onClick,
-        modifier = modifier.width(240.dp * ratio).height(120.dp * ratio).onFocusChanged { if (it.hasFocus) onFocused() },
+        modifier = modifier.width(feedCardWidth(card)).height(feedCardWidth(card) / 2).semantics { contentDescription = item.title }.onFocusChanged { if (it.hasFocus) onFocused() },
     ) {
         Box(Modifier.fillMaxSize()) {
             if (item.imageUrl != null) {
                 AsyncImage(item.imageUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(cardScrim))
             } else {
                 Box(Modifier.fillMaxSize().background(tileFill))
                 if (card >= 160.dp) Box(Modifier.padding(start = CrushSpace.M, top = CrushSpace.M).width(20.dp).height(2.dp).background(CrushColors.Accent)) // no room for it on smaller cards
-            }
-            Column(
-                Modifier.align(Alignment.BottomStart).padding(CrushSpace.M - 4.dp),
-                verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs),
-            ) {
-                // The title takes what the source line leaves: two lines on small cards, three otherwise, never overlapping.
-                Text(
-                    item.title, fontSize = if (card < 130.dp) CrushType.Caption else CrushType.Label, fontWeight = FontWeight.Medium,
-                    maxLines = if (card < 130.dp) 2 else 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                )
-                Text(age(item), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(
+                    Modifier.align(Alignment.BottomStart).padding(CrushSpace.M - 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs),
+                ) {
+                    // The title takes what the source line leaves: two lines on small cards, three otherwise, never overlapping.
+                    Text(
+                        item.title, fontSize = if (card < 130.dp) CrushType.Caption else CrushType.Label, fontWeight = FontWeight.Medium,
+                        maxLines = if (card < 130.dp) 2 else 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Text(age(item), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
@@ -190,7 +197,7 @@ private fun HeadlineCard(item: FeedItem, modifier: Modifier, onClick: () -> Unit
 private fun Reader(item: FeedItem, onDismiss: () -> Unit) {
     val close = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { close.requestFocus() } }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    ScaledDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Bezel(Modifier.width(860.dp), radius = 28.dp) {
             Row(Modifier.padding(CrushSpace.L), horizontalArrangement = Arrangement.spacedBy(CrushSpace.L)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CrushSpace.S + 2.dp)) {

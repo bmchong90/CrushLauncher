@@ -52,7 +52,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import com.crushlauncher.ui.theme.ScaledDialog
 import androidx.tv.material3.Text
 import com.crushlauncher.data.AppRow
 import com.crushlauncher.data.Prefs
@@ -77,8 +77,8 @@ private val LocalReveal = compositionLocalOf { IntArray(1) }
 /** Dialog shell: a double bezel, a header (optional [icon] and the title), then [content] in a column. Back dismisses. */
 @Composable
 internal fun MenuDialog(title: String, onDismiss: () -> Unit, icon: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
-    Dialog(onDismissRequest = onDismiss) {
-        Bezel(Modifier.width(420.dp), radius = 24.dp) {
+    ScaledDialog(onDismissRequest = onDismiss) {
+        Bezel(Modifier.width(380.dp), radius = 24.dp) {
             CompositionLocalProvider(LocalReveal provides remember { IntArray(1) }) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(CrushSpace.L), verticalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
                     Row(Modifier.padding(bottom = CrushSpace.S), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CrushSpace.M)) {

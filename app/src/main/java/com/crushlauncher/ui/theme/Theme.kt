@@ -91,36 +91,27 @@ object CrushDims {
     val RowGap = CrushSpace.S
 }
 
-/** Settings > Appearance > Size: the preview title, all other text (a scale) and the card width. */
-data class CrushSizes(val title: TextUnit = 28.sp, val textScale: Float = 1f, val card: Dp = 144.dp)
+/** Settings > Appearance > Size: the title text, all other text (a scale), the card width and everything at once ([overall]). */
+data class CrushSizes(val title: TextUnit = 28.sp, val textScale: Float = 1f, val card: Dp = 144.dp, val overall: Float = 0.8f)
 
 val LocalSizes = compositionLocalOf { CrushSizes() }
 
-/** The density before the text scale, for screens that keep their own sizes (player, screensavers). */
+/** The density before the text scale (the overall size included), for screens that keep their own text size (player, screensavers). */
 val LocalBaseDensity = staticCompositionLocalOf<Density?> { null }
 
 internal val TITLE_SP = listOf(24, 28, 36)
 internal val TEXT_SCALE = listOf(0.9f, 1f, 1.15f)
 internal val CARD_DP = listOf(120, 144, 176)
-internal const val CARD_REFERENCE_DP = 176f // the card width the hero fractions were tuned for
+internal val OVERALL = listOf(0.7f, 0.8f, 0.9f, 1f)
 
 /** "small" / "medium" / "large"; anything else (including nothing stored) is medium. */
 fun sizeIndex(raw: String?) = when (raw) { "small" -> 0; "large" -> 2; else -> 1 }
 
-fun crushSizes(title: String?, text: String?, cards: String?) =
-    CrushSizes(TITLE_SP[sizeIndex(title)].sp, TEXT_SCALE[sizeIndex(text)], CARD_DP[sizeIndex(cards)].dp)
+/** "70" / "80" / "90" / "100" (percent); anything else (including nothing stored) is 80. */
+fun overallIndex(raw: String?) = when (raw) { "70" -> 0; "90" -> 2; "100" -> 3; else -> 1 }
 
-/**
- * Hero height as a fraction of the screen for (large hero, small hero). Tuned at 176 dp cards and normal text so that
- * the small hero leaves room for exactly two rows: every row-height dp that cards save goes to the hero, every dp
- * that larger text adds to a row's title and caption comes off it.
- */
-fun heroFractions(cardDp: Float, textScale: Float, screenDp: Float): Pair<Float, Float> {
-    val perRow = (CARD_REFERENCE_DP - cardDp) * 9f / 16f - ROW_TEXT_DP * (textScale - 1f)
-    return (0.55f + perRow / screenDp) to (0.36f + 2 * perRow / screenDp)
-}
-
-private const val ROW_TEXT_DP = 34f // title + caption of a row at scale 1
+fun crushSizes(title: String?, text: String?, cards: String?, overall: String? = null) =
+    CrushSizes(TITLE_SP[sizeIndex(title)].sp, TEXT_SCALE[sizeIndex(text)], CARD_DP[sizeIndex(cards)].dp, OVERALL[overallIndex(overall)])
 
 /** Shared motion: critically damped springs for focus and size, one soft ease-out curve for fades and screen changes. */
 object CrushMotion {
@@ -153,7 +144,9 @@ fun CrushTheme(sized: Boolean = true, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val read = if (sized) remember { sizesFlow(Prefs(context)) }.collectAsState(null).value else CrushSizes()
     if (read == null) { Box(Modifier.fillMaxSize().background(CrushColors.Background)); return }
-    val base = LocalDensity.current
+    val sys = LocalDensity.current
+    // Scaling the density shrinks dp and sp alike, so every size in the app follows; the text scale rides on top.
+    val base = if (sized) Density(sys.density * read.overall, sys.fontScale) else sys
     CompositionLocalProvider(
         LocalBaseDensity provides base,
         LocalDensity provides Density(base.density, base.fontScale * read.textScale),
@@ -161,7 +154,7 @@ fun CrushTheme(sized: Boolean = true, content: @Composable () -> Unit) {
     ) { ThemedContent(content) }
 }
 
-private fun sizesFlow(prefs: Prefs) = combine(prefs.string("size.title", ""), prefs.string("size.text", ""), prefs.string("size.cards", "")) { t, x, c -> crushSizes(t, x, c) }
+private fun sizesFlow(prefs: Prefs) = combine(prefs.string("size.title", ""), prefs.string("size.text", ""), prefs.string("size.cards", ""), prefs.string("size.overall", "")) { t, x, c, o -> crushSizes(t, x, c, o) }
 
 @Composable
 private fun ThemedContent(content: @Composable () -> Unit) {

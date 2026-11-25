@@ -14,7 +14,7 @@ import com.crushlauncher.ui.theme.CrushColors
 
 /** A thin vertical rule between groups; the strip and the action buttons share it. */
 @Composable
-fun StripDivider() = Box(Modifier.width(1.dp).height(28.dp).background(CrushColors.Hairline))
+fun StripDivider() = Box(Modifier.width(1.dp).height(32.dp).background(CrushColors.Hairline))
 
 /**
  * Every registered [LiveWidgets] item in a row, groups split by a hairline. A widget that has nothing to show
@@ -31,7 +31,7 @@ fun LiveStrip(modifier: Modifier = Modifier) {
         modifier = modifier,
     ) { items, c ->
         val n = widgets.size
-        val gap = 8.dp.roundToPx()
+        val gap = 20.dp.roundToPx()
         val ruleW = 1.dp.roundToPx()
         var x = 0
         var left = c.maxWidth

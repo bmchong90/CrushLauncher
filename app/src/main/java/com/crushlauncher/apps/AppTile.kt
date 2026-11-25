@@ -74,6 +74,21 @@ internal fun loadAppArt(context: Context, packageName: String, intent: Intent? =
     }.getOrNull()
 }
 
+/** The app's icon for a row header, decoded once off the main thread. Cleared with [artCache]. */
+internal val iconCache = LruCache<String, ImageBitmap>(30)
+
+@Composable
+internal fun rememberAppIcon(packageName: String?): ImageBitmap? {
+    val context = LocalContext.current
+    return produceState(packageName?.let(iconCache::get), packageName) {
+        value = packageName?.let { p ->
+            iconCache.get(p) ?: withContext(Dispatchers.IO) {
+                runCatching { context.packageManager.getApplicationIcon(p).toBitmap(72, 72).asImageBitmap() }.getOrNull()?.also { iconCache.put(p, it) }
+            }
+        }
+    }.value
+}
+
 /** [modifier] is an addition to the brief's signature (trailing, defaulted) so callers can attach a FocusRequester. */
 @Composable
 fun AppTile(

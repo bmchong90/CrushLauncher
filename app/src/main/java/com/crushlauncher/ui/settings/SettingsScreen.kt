@@ -1,6 +1,7 @@
 package com.crushlauncher.ui.settings
 
 import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.theme.CrushSpace
 import com.crushlauncher.ui.theme.CrushSurface
 import com.crushlauncher.ui.theme.CrushType
@@ -68,7 +69,7 @@ fun SettingsScreen(
         runCatching { titles[initial].requestFocus() }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = CrushSpace.L + CrushSpace.S)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.L)) {
         Text("Settings", fontSize = CrushType.Title, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(CrushSpace.M))
         Row(Modifier.fillMaxSize()) {
@@ -84,7 +85,7 @@ fun SettingsScreen(
                             .focusProperties { right = content }
                             .onFocusChanged { if (it.isFocused) selected = i },
                     ) {
-                        Text(s.title, fontSize = CrushType.Body, modifier = Modifier.padding(horizontal = CrushSpace.M, vertical = 9.dp))
+                        Text(s.title, fontSize = CrushType.Body, modifier = Modifier.padding(horizontal = CrushSpace.M, vertical = 7.dp))
                     }
                 }
             }

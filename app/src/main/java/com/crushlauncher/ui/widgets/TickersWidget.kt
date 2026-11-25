@@ -119,7 +119,7 @@ fun TickersWidget() {
     // Show as many tickers as fit in the width left over by the widgets before it.
     Layout(content = { loaded.forEach { (t, q) -> TickerItem(t.label, q) } }) { items, c ->
         val placeables = items.map { it.measure(Constraints()) }
-        val gapPx = 16.dp.roundToPx()
+        val gapPx = 24.dp.roundToPx()
         var x = 0
         val placed = ArrayList<Pair<Placeable, Int>>()
         for (p in placeables) {
