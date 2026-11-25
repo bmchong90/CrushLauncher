@@ -9,7 +9,7 @@ fun rowFactor(ratios: List<Float>): Float {
     val wide = ratios.count { it >= 1.4f }
     val portrait = ratios.count { it < 0.9f }
     val square = ratios.size - wide - portrait
-    return when { wide >= square && wide >= portrait -> 1f; square >= portrait -> 1.45f; else -> 1.6f }
+    return when { wide >= square && wide >= portrait -> 1f; square >= portrait -> 1.25f; else -> 1.6f }
 }
 
 /** One height for every card of a row; a 16:9 row is [card] wide. */
