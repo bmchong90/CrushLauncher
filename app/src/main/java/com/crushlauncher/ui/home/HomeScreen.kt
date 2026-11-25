@@ -105,9 +105,7 @@ import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.LocalSizes
 import com.crushlauncher.ui.theme.glass
 import com.crushlauncher.ui.theme.grain
-import com.crushlauncher.ui.widgets.LiveStrip
-import com.crushlauncher.ui.widgets.StripDivider
-import com.crushlauncher.update.UpdateBadge
+import com.crushlauncher.ui.widgets.LiveBar
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -280,31 +278,8 @@ fun HomeScreen(
         MusicBackdrop()
         ArticleImage(articles, open, Modifier.align(Alignment.TopEnd))
         Column(Modifier.fillMaxSize()) {
-            AnimatedVisibility(
-                visible = !inContent,
-                enter = fadeIn(CrushMotion.fade()) + expandVertically(CrushMotion.fade()),
-                exit = fadeOut(CrushMotion.fade(140)) + shrinkVertically(CrushMotion.fade(140)),
-            ) {
-                // One quiet glass island, detached from the edges: time | music | weather | tickers | actions.
-                Box(Modifier.fillMaxWidth().padding(start = CrushDims.ScreenPadding, end = CrushDims.ScreenPadding, top = CrushSpace.M)) {
-                    Row(
-                        Modifier.fillMaxWidth().glass(RoundedCornerShape(50), Color.Black.copy(alpha = 0.4f)).padding(horizontal = CrushSpace.L, vertical = CrushSpace.M - 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (showLiveStrip) {
-                            LiveStrip(Modifier.weight(1f))
-                            Spacer(Modifier.width(20.dp))
-                            StripDivider()
-                            Spacer(Modifier.width(20.dp))
-                        } else Spacer(Modifier.weight(1f))
-                        Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
-                            UpdateBadge(onOpenUpdates)
-                            CrushIconButton(CrushIcons.Apps, "All apps", onOpenAllApps)
-                            CrushIconButton(CrushIcons.Settings, "Settings", onOpenSettings)
-                        }
-                    }
-                }
-            }
+            // One quiet glass island, detached from the edges: weather | music | tickers | actions. Grows while focused.
+            LiveBar(!inContent, showLiveStrip, onOpenAllApps, onOpenSettings, onOpenUpdates, onOpenSection)
             // The open area under the strip: one quiet article. Its height is read in layout, so collapsing never recomposes Home.
             val screenHeight = this@BoxWithConstraints.constraints.maxHeight
             Box(Modifier.fillMaxWidth().clipToBounds().layout { m, c ->

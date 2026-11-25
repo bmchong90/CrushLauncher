@@ -408,7 +408,7 @@ fun CrushField(
 }
 
 /** 1.5 stroke, round caps: drawn as lines, not filled glyphs. */
-private fun icon(name: String, vararg paths: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+internal fun icon(name: String, vararg paths: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
     paths.forEach {
         addPath(addPathNodes(it), stroke = SolidColor(Color.White), strokeLineWidth = 1.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
     }
@@ -430,4 +430,6 @@ object CrushIcons {
     val Pause = icon("pause", "M9,5.5v13 M15,5.5v13")
     val Previous = icon("previous", "M7,6v12 M18,6.5v11l-8,-5.5z")
     val Next = icon("next", "M17,6v12 M6,6.5v11l8,-5.5z")
+    val Note = icon("note", "M9,18V6l10,-2v12 M9,18a2.5,2.5 0 1 1 -5,0a2.5,2.5 0 1 1 5,0z M19,16a2.5,2.5 0 1 1 -5,0a2.5,2.5 0 1 1 5,0z")
+    val Pin = icon("pin", "M12,21s-6,-5.5 -6,-11a6,6 0 0 1 12,0c0,5.5 -6,11 -6,11z", "M10,10a2,2 0 1 0 4,0a2,2 0 1 0 -4,0z")
 }

@@ -70,7 +70,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Empty on purpose: it only makes "Any app on this TV" possible (media sessions); it never sees notifications. -->
+        <!-- Empty on purpose: it only makes "Any app on this TV" possible (media sessions); it ignores notifications. -->
         <service
             android:name=".media.MediaAccessService"
             android:exported="true"

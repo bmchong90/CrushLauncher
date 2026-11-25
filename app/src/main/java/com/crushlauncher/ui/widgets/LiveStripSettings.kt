@@ -57,7 +57,7 @@ fun CityPicker(onPicked: (City) -> Unit, modifier: Modifier = Modifier, extra: @
     var results by remember { mutableStateOf<List<City>>(emptyList()) }
     var status by remember { mutableStateOf("") }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) { // the focused field grows; keep it off the button
             CrushField(query, { query = it }, "City name", Modifier.width(320.dp))
             CrushButton(onClick = {
                 val q = query.trim()

@@ -4,8 +4,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
+import com.crushlauncher.ui.theme.CrushIcons
 import com.crushlauncher.ui.theme.CrushColors
+import java.time.LocalDate
+import java.time.format.TextStyle
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import com.crushlauncher.ui.theme.CrushType
 import androidx.tv.material3.Text
 import com.crushlauncher.data.Prefs
@@ -20,21 +32,54 @@ import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.roundToInt
 
-data class Forecast(val temp: Double, val code: Int)
+/** One day of the daily forecast; [date] is ISO (yyyy-MM-dd) in the city's own time zone. */
+data class Day(val date: String, val code: Int, val high: Double, val low: Double)
+
+/** [days] starts with today; every field but [temp] and [code] may be missing. */
+data class Forecast(
+    val temp: Double,
+    val code: Int,
+    val feelsLike: Double? = null,
+    val isDay: Boolean = true,
+    val rainPct: Int? = null,
+    val days: List<Day> = emptyList(),
+)
 data class City(val name: String, val region: String?, val country: String?, val lat: Double, val lon: Double)
 
 internal fun defaultUnit(country: String = Locale.getDefault().country) = if (country == "US") "F" else "C"
 
 internal fun forecastUrl(lat: Double, lon: Double, unit: String) =
-    "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code" +
-        "&temperature_unit=${if (unit == "F") "fahrenheit" else "celsius"}"
+    "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+        "&current=temperature_2m,weather_code,apparent_temperature,is_day" +
+        "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+        "&forecast_days=4&timezone=auto&temperature_unit=${if (unit == "F") "fahrenheit" else "celsius"}"
 
 internal fun geocodeUrl(query: String) =
     "https://geocoding-api.open-meteo.com/v1/search?name=${URLEncoder.encode(query, "UTF-8")}&count=5"
 
+/** No current temperature or code means null; a missing or ragged `daily` just leaves fewer (or no) days. */
 internal fun parseForecast(json: String): Forecast? = runCatching {
-    val cur = Json.parseToJsonElement(json).jsonObject["current"]!!.jsonObject
-    Forecast(cur["temperature_2m"]!!.jsonPrimitive.doubleOrNull!!, cur["weather_code"]!!.jsonPrimitive.intOrNull!!)
+    val root = Json.parseToJsonElement(json).jsonObject
+    val cur = root["current"]!!.jsonObject
+    val daily = root["daily"] as? JsonObject
+    fun num(k: String, i: Int) = (daily?.get(k) as? JsonArray)?.getOrNull(i)?.jsonPrimitive?.doubleOrNull
+    val dates = daily?.get("time") as? JsonArray ?: JsonArray(emptyList())
+    val days = dates.indices.mapNotNull { i ->
+        Day(
+            dates[i].jsonPrimitive.contentOrNull ?: return@mapNotNull null,
+            num("weather_code", i)?.toInt() ?: return@mapNotNull null,
+            num("temperature_2m_max", i) ?: return@mapNotNull null,
+            num("temperature_2m_min", i) ?: return@mapNotNull null,
+        )
+    }
+    Forecast(
+        cur["temperature_2m"]!!.jsonPrimitive.doubleOrNull!!,
+        cur["weather_code"]!!.jsonPrimitive.intOrNull!!,
+        feelsLike = cur["apparent_temperature"]?.jsonPrimitive?.doubleOrNull,
+        isDay = cur["is_day"]?.jsonPrimitive?.intOrNull != 0,
+        rainPct = num("precipitation_probability_max", 0)?.roundToInt(),
+        days = days,
+    )
 }.getOrNull()
 
 /** Missing `results` (no match) gives an empty list; entries without name or coordinates are dropped. */
@@ -75,10 +120,57 @@ fun WeatherWidget() {
     refreshWhileStarted(listOf(shown, lat, lon, unit), 60_000L) {
         if (shown) LiveData.refreshWeather(lat!!, lon!!, unit)
     }
+    val strip = LocalStrip.current
+    val open = { strip.openSection("livestrip") }
+    if (!shown) {
+        StripStop("weather", open) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(CrushIcons.Pin, null, Modifier.size(20.dp), tint = CrushColors.TextDim)
+                Text("Set city", fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1)
+            }
+        }
+        return
+    }
     val state = LiveData.weather.collectAsState().value
-    if (!shown || state == null || state.key != "$lat,$lon,$unit") return
-    Column {
-        Text("${state.reading.temp.roundToInt()}°$unit", style = CrushType.Tabular, fontSize = CrushType.Body, maxLines = 1)
-        Text(wmoCondition(state.reading.code), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
+    if (state == null || state.key != "$lat,$lon,$unit") return
+    val f = state.reading
+    val today = f.days.firstOrNull()
+    val hiLo = today?.let { "${it.high.roundToInt()}° / ${it.low.roundToInt()}°" }
+    StripStop("weather", open) {
+        if (!strip.expanded) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(weatherIcon(f.code, f.isDay), null, Modifier.size(26.dp))
+                Column {
+                    Text("${f.temp.roundToInt()}°$unit", style = CrushType.Tabular, fontSize = CrushType.Body, maxLines = 1)
+                    hiLo?.let { Text(it, style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1) }
+                }
+            }
+        } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(weatherIcon(f.code, f.isDay), null, Modifier.size(34.dp))
+                Column {
+                    Text("${f.temp.roundToInt()}°$unit", style = CrushType.Tabular, fontSize = CrushType.Heading, maxLines = 1)
+                    Text(weatherText(f.code, f.isDay), fontSize = CrushType.Label, maxLines = 1)
+                    Column(Modifier.stripExtra(strip)) {
+                        hiLo?.let { Text(it, style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1) }
+                        listOfNotNull(f.feelsLike?.let { "Feels ${it.roundToInt()}°" }, f.rainPct?.let { "Rain $it%" }).forEach {
+                            Text(it, style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            Row(Modifier.stripExtra(strip), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                f.days.drop(1).take(2).forEach { d ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(weekday(d.date), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
+                        Icon(weatherIcon(d.code, true), null, Modifier.size(22.dp))
+                        Text("${d.high.roundToInt()}° ${d.low.roundToInt()}°", style = CrushType.Tabular, fontSize = CrushType.Caption, maxLines = 1)
+                    }
+                }
+            }
+        }
     }
 }
+
+private fun weekday(iso: String) =
+    runCatching { LocalDate.parse(iso).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }.getOrDefault("")

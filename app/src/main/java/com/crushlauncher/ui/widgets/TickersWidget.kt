@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
@@ -44,8 +46,17 @@ import kotlin.math.abs
 @Serializable
 data class Ticker(val symbol: String, val label: String)
 
-/** [changePct] is null when the previous close is unknown; [line] is the last ~24h of closes, empty when unusable. */
-data class Quote(val price: Double, val changePct: Double?, val line: List<Float> = emptyList())
+/**
+ * [changePct] is null when the previous close is unknown; [line] is the last ~24h of closes, empty when unusable;
+ * [dayLow]/[dayHigh] are the day's range when the quote has it.
+ */
+data class Quote(
+    val price: Double,
+    val changePct: Double?,
+    val line: List<Float> = emptyList(),
+    val dayLow: Double? = null,
+    val dayHigh: Double? = null,
+)
 
 internal val DEFAULT_TICKERS = listOf(
     Ticker("BTC-USD", "BTC"),
@@ -90,7 +101,7 @@ internal fun parseQuote(json: String): Quote? = runCatching {
     val crypto = meta["instrumentType"]?.jsonPrimitive?.contentOrNull == "CRYPTOCURRENCY"
     val first = window.firstOrNull()
     val base = if (crypto && first != null && first != 0.0) first else num("previousClose")
-    Quote(price, base?.takeIf { it != 0.0 }?.let { (price - it) / it * 100 }, window.map { it.toFloat() })
+    Quote(price, base?.takeIf { it != 0.0 }?.let { (price - it) / it * 100 }, window.map { it.toFloat() }, num("regularMarketDayLow"), num("regularMarketDayHigh"))
 }.getOrNull()
 
 /** Values scaled to 0..1 (1 = highest); a flat series sits in the middle. */
@@ -104,7 +115,6 @@ internal fun formatPrice(p: Double): String =
     if (abs(p) >= 1000) String.format(Locale.US, "%,.0f", p) else String.format(Locale.US, "%.2f", p)
 
 internal fun formatPct(p: Double): String = String.format(Locale.US, "%+.2f%%", p)
-
 @Composable
 fun TickersWidget() {
     val context = LocalContext.current
@@ -116,8 +126,10 @@ fun TickersWidget() {
     val quotes = LiveData.quotes.collectAsState().value
     val loaded = tickers.mapNotNull { t -> quotes[t.symbol]?.let { t to it.quote } }
     if (loaded.isEmpty()) return
-    // Show as many tickers as fit in the width left over by the widgets before it.
-    Layout(content = { loaded.forEach { (t, q) -> TickerItem(t.label, q) } }) { items, c ->
+    val strip = LocalStrip.current
+    val expanded = strip.expanded
+    // One stop for the whole group: OK opens its settings. Shows as many tickers as fit in the width left over by the widgets before it.
+    StripStop("tickers", { strip.openSection("livestrip") }) { Layout(content = { loaded.forEach { (t, q) -> TickerItem(t.label, q, expanded) } }) { items, c ->
         val placeables = items.map { it.measure(Constraints()) }
         val gapPx = 24.dp.roundToPx()
         var x = 0
@@ -131,7 +143,7 @@ fun TickersWidget() {
         layout(x, placeables.maxOf { it.height }) {
             placed.forEach { (p, px) -> p.placeRelative(px, 0) }
         }
-    }
+    } }
 }
 
 /** Decorative 24h line; the path is rebuilt only when the data or size changes. */
@@ -165,27 +177,30 @@ private fun Sparkline(line: List<Float>, color: Color, modifier: Modifier) {
     Spacer(modifier.then(draw))
 }
 
-/** Label and line above; price with its change below. */
+/** Label and line above; price with its change below. Expanded: the label over a taller line, then price over change. */
 @Composable
-private fun TickerItem(label: String, q: Quote) {
+private fun TickerItem(label: String, q: Quote, expanded: Boolean) {
     // Max intrinsic width keeps the label row from widening the item beyond the price row (plus the 28.dp minimum line).
     Column(Modifier.width(IntrinsicSize.Max)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        val color = when {
+            q.changePct == null -> CrushColors.TextDim
+            q.changePct >= 0 -> CrushColors.Up
+            else -> CrushColors.Down
+        }
+        if (expanded) {
+            Text(label, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, softWrap = false)
+            if (q.line.size >= 2) Sparkline(q.line, color, Modifier.padding(vertical = 4.dp).fillMaxWidth().widthIn(min = 56.dp).height(26.dp))
+        } else Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, softWrap = false)
             if (q.line.size >= 2) {
                 Spacer(Modifier.width(6.dp))
-                val color = when {
-                    q.changePct == null -> CrushColors.TextDim
-                    q.changePct >= 0 -> CrushColors.Up
-                    else -> CrushColors.Down
-                }
                 Sparkline(q.line, color, Modifier.weight(1f).widthIn(min = 28.dp).height(12.dp))
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(formatPrice(q.price), style = CrushType.Tabular, fontSize = CrushType.Label, maxLines = 1, softWrap = false)
+        // Expanded, price and change stack: the day's range is left out so four tickers fit beside weather and music.
+        val price = @Composable { Text(formatPrice(q.price), style = CrushType.Tabular, fontSize = CrushType.Label, maxLines = 1, softWrap = false) }
+        val change = @Composable {
             q.changePct?.let {
-                Spacer(Modifier.width(4.dp))
                 Text(
                     formatPct(it),
                     style = CrushType.Tabular,
@@ -196,5 +211,7 @@ private fun TickerItem(label: String, q: Quote) {
                 )
             }
         }
+        if (expanded) Column { price(); change() }
+        else Row(verticalAlignment = Alignment.CenterVertically) { price(); Spacer(Modifier.width(4.dp)); change() }
     }
 }

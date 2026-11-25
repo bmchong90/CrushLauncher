@@ -62,7 +62,7 @@ fun defaultSections(allApps: List<AppEntry>) = listOf(
     SettingsSection("appearance", "Appearance") { AppearanceSettings() },
     SettingsSection("rows", "Content rows") { ContentRowSettings() },
     SettingsSection("livestrip", "Live strip") { LiveStripSettings() },
-    SettingsSection("spotify", "Spotify") { MusicSettings() },
+    SettingsSection("spotify", "Music") { MusicSettings() },
     SettingsSection("feed", "Feed") { FeedSettings() },
     SettingsSection("apps", "Apps") { ManageAppsSettings(allApps) },
     SettingsSection("screensaver", "Screensaver") { ScreensaverSettings() },

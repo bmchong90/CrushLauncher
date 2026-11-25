@@ -25,7 +25,7 @@ import kotlin.math.abs
 
 /**
  * Exists only because the platform lets an app list other apps' media sessions once it is an enabled
- * notification listener. It overrides nothing, so it never receives, reads or stores a notification.
+ * notification listener. It overrides nothing, so it ignores notifications.
  */
 class MediaAccessService : NotificationListenerService()
 

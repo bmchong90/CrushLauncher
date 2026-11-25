@@ -136,6 +136,49 @@ class LiveParsersTest {
         assertEquals(listOf(Ticker("AAPL", "Apple")), parseTickers("""[{"symbol":"AAPL","label":"Apple"}]"""))
     }
 
+    @Test fun dailyForecast() {
+        val json = """{"current":{"temperature_2m":41.4,"weather_code":3,"apparent_temperature":37.6,"is_day":0},
+            "daily":{"time":["2026-11-25","2026-11-26","2026-11-27"],"weather_code":[3,61,0],
+            "temperature_2m_max":[45.0,50.2,38.0],"temperature_2m_min":[32.0,40.0,25.5],"precipitation_probability_max":[20,80,null]}}"""
+        val f = parseForecast(json)!!
+        assertEquals(37.6, f.feelsLike!!, 0.0)
+        assertEquals(false, f.isDay)
+        assertEquals(20, f.rainPct)
+        assertEquals(listOf(Day("2026-11-25", 3, 45.0, 32.0), Day("2026-11-26", 61, 50.2, 40.0), Day("2026-11-27", 0, 38.0, 25.5)), f.days)
+    }
+
+    @Test fun forecastMissingFields() {
+        val f = parseForecast("""{"current":{"temperature_2m":5.0,"weather_code":0},"daily":{"time":["a","b"],"weather_code":[1],"temperature_2m_max":[2.0,3.0],"temperature_2m_min":[1.0,1.5]}}""")!!
+        assertNull(f.feelsLike)
+        assertEquals(true, f.isDay)
+        assertNull(f.rainPct)
+        assertEquals(listOf(Day("a", 1, 2.0, 1.0)), f.days) // the ragged second day is dropped
+        assertTrue(parseForecast("""{"current":{"temperature_2m":5.0,"weather_code":0},"daily":"nope"}""")!!.days.isEmpty())
+    }
+
+    @Test fun weatherCodes() {
+        assertEquals(WeatherKind.ClearDay, weatherKind(0, true))
+        assertEquals(WeatherKind.ClearNight, weatherKind(0, false))
+        assertEquals(WeatherKind.PartlyCloudy, weatherKind(2, true))
+        assertEquals(WeatherKind.Cloudy, weatherKind(3, true))
+        assertEquals(WeatherKind.Fog, weatherKind(45, true))
+        assertEquals(WeatherKind.Rain, weatherKind(53, true))
+        assertEquals(WeatherKind.Rain, weatherKind(81, true))
+        assertEquals(WeatherKind.Snow, weatherKind(73, true))
+        assertEquals(WeatherKind.Thunder, weatherKind(96, true))
+        assertEquals(WeatherKind.Cloudy, weatherKind(1234, true))
+        assertEquals("Sunny", weatherText(0, true))
+        assertEquals("Clear", weatherText(0, false))
+        assertEquals("Cloudy", weatherText(3, true))
+    }
+
+    @Test fun quoteDayRange() {
+        val q = parseQuote(chart(""""regularMarketPrice":110.0,"previousClose":100.0,"regularMarketDayLow":98.5,"regularMarketDayHigh":1111.0"""))!!
+        assertEquals(98.5, q.dayLow!!, 0.0)
+        assertEquals(1111.0, q.dayHigh!!, 0.0)
+        assertNull(parseQuote(chart(""""regularMarketPrice":110.0,"regularMarketDayLow":98.5"""))!!.dayHigh)
+    }
+
     @Test fun unitDefault() {
         assertEquals("F", defaultUnit("US"))
         assertEquals("C", defaultUnit("GB"))
