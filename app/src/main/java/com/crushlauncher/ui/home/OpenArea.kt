@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
@@ -78,6 +80,8 @@ import kotlinx.coroutines.launch
 private const val ARTICLE_MS = 30_000L
 private const val FADE_MS = 800
 private const val MIN_IMAGE_PX = 600 // a smaller thumbnail would be blown up into mush
+// The expanded live bar's bottom edge (LiveBar's BarTop + ExpandedH, both private there): the picture starts below it.
+private val BarBottom = 118.dp
 
 /**
  * Up to [count] articles mixed across the sources: only "rss" ones (social posts are not articles) unless there are
@@ -134,7 +138,7 @@ fun rememberArticles(focused: State<Boolean>, reading: State<FeedItem?>, visible
 fun ArticleImage(articles: Articles?, open: State<Float>, modifier: Modifier) {
     val level by animateFloatAsState(if (articles?.focused?.value == true) 0.45f else 0.3f, tween(400), label = "article-image-level")
     val gray = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.5f) }) }
-    Crossfade(articles?.item, modifier.fillMaxWidth(0.55f).fillMaxHeight(0.62f), animationSpec = tween(FADE_MS, easing = CrushMotion.Ease), label = "article-image") { item ->
+    Crossfade(articles?.item, modifier.fillMaxWidth(0.55f).fillMaxHeight(0.56f).offset(y = BarBottom), animationSpec = tween(FADE_MS, easing = CrushMotion.Ease), label = "article-image") { item ->
         val url = item?.imageUrl?.let(::hiResImage)
         if (url != null) {
             var wide by remember(url) { mutableStateOf(false) }
@@ -145,10 +149,11 @@ fun ArticleImage(articles: Articles?, open: State<Float>, modifier: Modifier) {
                     .graphicsLayer { alpha = level * loaded * open.value; compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithCache {
                         val across = Brush.horizontalGradient(0f to Color.Transparent, 0.55f to Color.Black, startX = 0f, endX = size.width)
-                        val down = Brush.verticalGradient(0f to Color.Transparent, 0.2f to Color.Black, 0.45f to Color.Black, 1f to Color.Transparent)
+                        val down = Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Black, 0.45f to Color.Black, 1f to Color.Transparent)
                         onDrawWithContent { drawContent(); drawRect(across, blendMode = BlendMode.DstIn); drawRect(down, blendMode = BlendMode.DstIn) }
                     },
                 contentScale = ContentScale.Crop,
+                alignment = BiasAlignment(0f, -0.35f), // keeps faces in view
                 colorFilter = gray,
                 onSuccess = { wide = it.result.drawable.intrinsicWidth >= MIN_IMAGE_PX },
             )
