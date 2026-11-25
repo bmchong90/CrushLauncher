@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 /** Slim top bar: every registered [LiveWidgets] item in a row. Nothing here takes focus. */
 @Composable
 fun LiveStrip(modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         LiveWidgets.all.forEach { it.content() }
     }
 }

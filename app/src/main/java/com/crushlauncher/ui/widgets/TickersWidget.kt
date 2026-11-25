@@ -78,7 +78,7 @@ fun TickersWidget() {
     // Show as many tickers as fit in the width left over by the widgets before it.
     Layout(content = { loaded.forEach { (t, q) -> TickerItem(t.label, q) } }) { items, c ->
         val placeables = items.map { it.measure(Constraints()) }
-        val gapPx = 24.dp.roundToPx()
+        val gapPx = 12.dp.roundToPx()
         var x = 0
         val placed = ArrayList<Pair<Placeable, Int>>()
         for (p in placeables) {
@@ -96,11 +96,11 @@ fun TickersWidget() {
 @Composable
 private fun TickerItem(label: String, q: Quote) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 16.sp, maxLines = 1, softWrap = false)
-        Spacer(Modifier.width(8.dp))
-        Text(formatPrice(q.price), fontSize = 16.sp, maxLines = 1, softWrap = false)
+        Text(label, fontSize = 14.sp, maxLines = 1, softWrap = false)
+        Spacer(Modifier.width(6.dp))
+        Text(formatPrice(q.price), fontSize = 14.sp, maxLines = 1, softWrap = false)
         q.changePct?.let {
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(4.dp))
             Text(
                 formatPct(it),
                 fontSize = 14.sp,

@@ -1,17 +1,12 @@
 package com.crushlauncher.ui.widgets
 
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.crushlauncher.data.Prefs
@@ -34,9 +29,8 @@ fun ClockWidget() {
     val locale = Locale.getDefault()
     val time = DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm a", locale)
     val date = DateTimeFormatter.ofPattern("EEE, MMM d", locale)
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Column {
         Text(now.format(time), fontSize = 22.sp, maxLines = 1)
-        Spacer(Modifier.width(12.dp))
-        Text(now.format(date), fontSize = 16.sp, maxLines = 1)
+        Text(now.format(date), fontSize = 14.sp, maxLines = 1)
     }
 }

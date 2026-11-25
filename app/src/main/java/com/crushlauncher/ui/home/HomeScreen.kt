@@ -30,11 +30,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -66,9 +69,15 @@ import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.widgets.LiveStrip
 import com.crushlauncher.update.UpdateBadge
 import kotlinx.coroutines.android.awaitFrame
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 private const val HERO_LARGE = 0.55f
 private const val HERO_SMALL = 0.30f
+
+// Slimmer than the default so the live strip has room for four tickers.
+private val BarPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
 
 private class AppSection(val id: String, val title: String, val apps: List<AppEntry>)
 
@@ -109,9 +118,10 @@ fun HomeScreen(
     var hero by remember { mutableStateOf<HeroState?>(null) }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var menuItem by remember { mutableStateOf<ContentItem?>(null) }
-    var hasFocus by remember { mutableStateOf(false) }
-    var lastRow by remember { mutableStateOf<String?>(null) }
-    var lastIdx by remember { mutableIntStateOf(0) }
+    var lastTile by remember { mutableStateOf<String?>(null) } // "row|item" of the tile that last had focus
+    var rescueRow by remember { mutableStateOf<String?>(null) }
+    var rescueIdx by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val firstFavorite = remember { FocusRequester() }
     val rescue = remember { FocusRequester() }
@@ -125,15 +135,31 @@ fun HomeScreen(
         awaitFrame()
         runCatching { firstFavorite.requestFocus() }
     }
-    // Focus fell off the screen (the focused tile was hidden, unfavourited, uninstalled): land on its neighbour.
-    LaunchedEffect(hasFocus, menuOpen) {
-        if (hasFocus || menuOpen || lastRow == null) return@LaunchedEffect
-        awaitFrame()
-        awaitFrame()
-        if (runCatching { rescue.requestFocus() }.isFailure) runCatching { firstFavorite.requestFocus() }
+    // Where every tile is, to find the focused one's slot once it is gone (hidden, unfavourited, uninstalled).
+    // Detected while composing: by the time effects run, Compose has already parked focus somewhere else.
+    val layout = remember(sections, rows) {
+        buildMap<String, Pair<String, Int>> {
+            sections.forEach { s -> s.apps.forEachIndexed { i, a -> put("${s.id}|${a.packageName}", s.id to i) } }
+            rows.forEach { r -> r.items.forEachIndexed { i, it -> put("${r.id}|${it.id}", r.id to i) } }
+        }
+    }
+    val prevLayout = remember { arrayOf(layout) }
+    val lostSlot = lastTile?.takeIf { it !in layout }?.let { prevLayout[0][it] }
+    SideEffect {
+        prevLayout[0] = layout
+        if (lostSlot != null) scope.launch {
+            lastTile = null
+            rescueRow = lostSlot.first
+            rescueIdx = lostSlot.second
+            snapshotFlow { menuApp != null || menuItem != null }.first { !it }
+            delay(300) // the window regains focus after the menu closes, and Compose then picks its own fallback
+            // The neighbour that slid into the slot, or the first favorite if the whole row is gone.
+            if (runCatching { rescue.requestFocus() }.isFailure) runCatching { firstFavorite.requestFocus() }
+            rescueRow = null
+        }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().onFocusChanged { hasFocus = it.hasFocus }) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val heroHeight by animateDpAsState(
             maxHeight * if (inContent) HERO_SMALL else HERO_LARGE,
             spring(stiffness = 300f),
@@ -150,10 +176,10 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (showLiveStrip) LiveStrip(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         UpdateBadge(onOpenUpdates)
-                        Button(onClick = onOpenAllApps) { Text("All apps", fontSize = 14.sp) }
-                        Button(onClick = onOpenSettings) { Text("Settings", fontSize = 14.sp) }
+                        Button(onClick = onOpenAllApps, contentPadding = BarPadding) { Text("All apps", fontSize = 14.sp) }
+                        Button(onClick = onOpenSettings, contentPadding = BarPadding) { Text("Settings", fontSize = 14.sp) }
                     }
                 }
             }
@@ -174,9 +200,10 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             itemsIndexed(section.apps, key = { _, a -> a.packageName }) { i, app ->
+                                val id = "${section.id}|${app.packageName}"
                                 var mod: Modifier = Modifier
                                 if (top && i == 0) mod = mod.focusRequester(firstFavorite)
-                                if (section.id == lastRow && i == lastIdx.coerceAtMost(section.apps.lastIndex)) {
+                                if (section.id == rescueRow && i == rescueIdx.coerceAtMost(section.apps.lastIndex)) {
                                     mod = mod.focusRequester(rescue)
                                 }
                                 AppTile(
@@ -185,8 +212,7 @@ fun HomeScreen(
                                     onLongClick = { menuApp = app },
                                     onFocused = {
                                         inContent = !top
-                                        lastRow = section.id
-                                        lastIdx = i
+                                        lastTile = id
                                         hero = HeroState(title = app.label, appPackage = app.packageName)
                                     },
                                     modifier = mod,
@@ -204,15 +230,15 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             itemsIndexed(row.items, key = { _, it -> it.id }) { i, item ->
-                                val isRescue = row.id == lastRow && i == lastIdx.coerceAtMost(row.items.lastIndex)
+                                val id = "${row.id}|${item.id}"
+                                val isRescue = row.id == rescueRow && i == rescueIdx.coerceAtMost(row.items.lastIndex)
                                 ContentCard(
                                     item,
                                     if (isRescue) Modifier.focusRequester(rescue) else Modifier,
                                     onLongClick = { if (item.id.startsWith("tv:")) menuItem = item },
                                 ) {
                                     inContent = true
-                                    lastRow = row.id
-                                    lastIdx = i
+                                    lastTile = id
                                     hero = HeroState(item.title, item.subtitle, item.description, item.backdropUrl ?: item.imageUrl)
                                 }
                             }

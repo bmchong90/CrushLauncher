@@ -10,16 +10,18 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
@@ -28,25 +30,41 @@ import com.crushlauncher.apps.AppMenu
 import com.crushlauncher.apps.AppTile
 import com.crushlauncher.ui.theme.CrushDims
 import kotlinx.coroutines.android.awaitFrame
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @Composable
 fun AllAppsScreen(apps: List<AppEntry>, onLaunch: (AppEntry) -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     var menu by remember { mutableStateOf<AppEntry?>(null) }
-    var hasFocus by remember { mutableStateOf(false) }
-    var lastIdx by remember { mutableIntStateOf(0) }
+    var lastKey by remember { mutableStateOf<String?>(null) }
+    var rescueIdx by remember { mutableIntStateOf(0) }
+    var rescuing by remember { mutableStateOf(false) }
     val rescue = remember { FocusRequester() }
-    // Initial focus, and again when the focused app disappears (hidden, uninstalled): land on its neighbour.
-    LaunchedEffect(apps.isNotEmpty(), hasFocus, menu) {
-        if (apps.isEmpty() || hasFocus || menu != null) return@LaunchedEffect
-        awaitFrame()
+    val scope = rememberCoroutineScope()
+    // Detected while composing: by the time effects run, Compose has already parked focus on another tile.
+    val prevApps = remember { arrayOf(apps) }
+    val lostAt = lastKey?.takeIf { k -> apps.none { it.packageName == k } }
+        ?.let { k -> prevApps[0].indexOfFirst { it.packageName == k } }?.takeIf { it >= 0 }
+    SideEffect {
+        prevApps[0] = apps
+        if (lostAt != null) scope.launch {
+            lastKey = null
+            rescueIdx = lostAt
+            rescuing = true
+            snapshotFlow { menu != null }.first { !it }
+            delay(300) // the window regains focus after the menu closes, and Compose then picks its own fallback
+            runCatching { rescue.requestFocus() } // the neighbour that slid into the slot
+            rescuing = false
+        }
+    }
+    LaunchedEffect(apps.isNotEmpty()) { // initial focus
+        if (apps.isEmpty()) return@LaunchedEffect
         awaitFrame()
         runCatching { rescue.requestFocus() }
     }
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = CrushDims.ScreenPadding, vertical = 24.dp)
-            .onFocusChanged { hasFocus = it.hasFocus },
-    ) {
+    Column(Modifier.fillMaxSize().padding(horizontal = CrushDims.ScreenPadding, vertical = 24.dp)) {
         Text("All apps", fontSize = 28.sp, modifier = Modifier.padding(bottom = 8.dp))
         LazyVerticalGrid(
             columns = GridCells.Adaptive(CrushDims.TileWidth + 16.dp),
@@ -59,8 +77,8 @@ fun AllAppsScreen(apps: List<AppEntry>, onLaunch: (AppEntry) -> Unit, onBack: ()
                     app = app,
                     onClick = { onLaunch(app) },
                     onLongClick = { menu = app },
-                    onFocused = { lastIdx = i },
-                    modifier = if (i == lastIdx.coerceAtMost(apps.lastIndex)) Modifier.focusRequester(rescue) else Modifier,
+                    onFocused = { lastKey = app.packageName },
+                    modifier = if (i == (if (rescuing) rescueIdx else 0).coerceAtMost(apps.lastIndex)) Modifier.focusRequester(rescue) else Modifier,
                 )
             }
         }
