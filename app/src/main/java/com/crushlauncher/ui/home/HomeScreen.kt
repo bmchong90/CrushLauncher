@@ -359,7 +359,7 @@ fun HomeScreen(
                             state = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(NestedCards) }),
                             modifier = Modifier.activeRow(active.value).focusRestorer(),
                             contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = CrushDims.ScreenPadding, top = CrushSpace.S + 8.dp, bottom = CrushSpace.S), // top: air under the title for the enlarged tile
-                            horizontalArrangement = Arrangement.spacedBy(CrushSpace.M),
+                            horizontalArrangement = Arrangement.spacedBy(if (icons) CrushSpace.S else CrushSpace.M),
                         ) {
                             itemsIndexed(section.apps, key = { _, a -> a.packageName }, contentType = { _, _ -> "app" }) { i, app ->
                                 val id = "${section.id}|${app.packageName}"

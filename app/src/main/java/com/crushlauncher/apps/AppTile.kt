@@ -156,7 +156,7 @@ fun AppTile(
 internal val phoneIconCache = LruCache<String, ImageBitmap>(60)
 private const val PHONE_ICON_PX = 168
 internal val PhoneIconDp = 56.dp
-private val PhoneTileDp = 84.dp
+private val PhoneTileDp = 72.dp // a little wider than the icon: the focused name may spill past it
 
 /** Blocking: call off the main thread. An adaptive icon is drawn as its two layers and cropped to the visible 72/108, so the mask is ours, not the system's. */
 private fun loadPhoneIcon(context: Context, packageName: String, intent: Intent?): ImageBitmap? {
