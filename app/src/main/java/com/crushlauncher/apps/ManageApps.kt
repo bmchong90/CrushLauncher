@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,7 +47,7 @@ fun ManageAppsSettings(allApps: List<AppEntry>) {
         scope.launch { prefs.setAppRows(f(prefs.appRows.first())) }
     }
 
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Hidden apps", fontSize = 20.sp)
         val hiddenApps = allApps.filter { it.packageName in hidden }
         if (hiddenApps.isEmpty()) Text("No hidden apps", fontSize = 14.sp)

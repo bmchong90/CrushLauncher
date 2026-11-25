@@ -33,14 +33,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.Text
+import com.crushlauncher.apps.AppEntry
 import kotlinx.coroutines.android.awaitFrame
 
 data class SettingsSection(val id: String, val title: String, val content: @Composable () -> Unit)
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun SettingsScreen(sections: List<SettingsSection> = defaultSections(), onBack: () -> Unit) {
-    var selected by remember { mutableIntStateOf(0) }
+fun SettingsScreen(
+    allApps: List<AppEntry>,
+    initialSectionId: String? = null,
+    sections: List<SettingsSection> = defaultSections(allApps),
+    onBack: () -> Unit,
+) {
+    val initial = sections.indexOfFirst { it.id == initialSectionId }.coerceAtLeast(0)
+    var selected by remember { mutableIntStateOf(initial) }
     var inContent by remember { mutableStateOf(false) }
     val titles = remember(sections.size) { List(sections.size) { FocusRequester() } }
     val content = remember { FocusRequester() }
@@ -51,7 +58,7 @@ fun SettingsScreen(sections: List<SettingsSection> = defaultSections(), onBack: 
     BackHandler(enabled = inContent) { runCatching { titles[index].requestFocus() } }
     LaunchedEffect(Unit) {
         awaitFrame()
-        runCatching { titles.first().requestFocus() }
+        runCatching { titles[initial].requestFocus() }
     }
 
     Column(Modifier.fillMaxSize().padding(48.dp)) {

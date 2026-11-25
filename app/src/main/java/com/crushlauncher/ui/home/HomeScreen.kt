@@ -26,11 +26,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,17 +55,26 @@ import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.crushlauncher.apps.AppEntry
+import com.crushlauncher.apps.AppMenu
 import com.crushlauncher.apps.AppTile
+import com.crushlauncher.apps.MenuButton
+import com.crushlauncher.apps.MenuDialog
+import com.crushlauncher.data.AppRow
 import com.crushlauncher.content.ContentItem
 import com.crushlauncher.content.ContentRow
 import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.widgets.LiveStrip
+import com.crushlauncher.update.UpdateBadge
 import kotlinx.coroutines.android.awaitFrame
 
 private const val HERO_LARGE = 0.55f
 private const val HERO_SMALL = 0.30f
 
+private class AppSection(val id: String, val title: String, val apps: List<AppEntry>)
+
 /**
+ * Rows: Favorites, Recent, custom app rows, then content rows. Only Favorites counts as the "top" row (large hero,
+ * top bar visible); every other row, app or content, shrinks the hero and hides the bar so more rows fit.
  * [resetSignal] is an addition to the brief's signature (trailing, defaulted): bump it to scroll to top and
  * refocus the first favorite (used for the HOME button).
  */
@@ -72,32 +83,57 @@ private const val HERO_SMALL = 0.30f
 fun HomeScreen(
     apps: List<AppEntry>,
     favorites: List<String>,
+    recents: List<String>,
+    appRows: List<AppRow>,
     rows: List<ContentRow>,
+    wallpaper: String,
+    showRecents: Boolean,
+    showLiveStrip: Boolean,
     onLaunch: (AppEntry) -> Unit,
     onOpenAllApps: () -> Unit,
     onOpenSettings: () -> Unit,
-    onAppLongClick: (AppEntry) -> Unit = {},
+    onOpenUpdates: () -> Unit,
+    onHideItem: (String) -> Unit,
     resetSignal: Int = 0,
 ) {
-    val context = LocalContext.current
-    val favApps = remember(apps, favorites) {
+    val sections = remember(apps, favorites, recents, appRows, showRecents) {
         val byPkg = apps.associateBy { it.packageName }
-        favorites.mapNotNull { byPkg[it] }.ifEmpty { apps }
+        fun resolve(pkgs: List<String>) = pkgs.mapNotNull { byPkg[it] }
+        buildList {
+            add(AppSection("favorites", "Favorites", resolve(favorites).ifEmpty { apps }))
+            if (showRecents) resolve(recents).takeIf { it.isNotEmpty() }?.let { add(AppSection("recent", "Recent", it)) }
+            appRows.forEach { r -> resolve(r.packages).takeIf { it.isNotEmpty() }?.let { add(AppSection(r.id, r.name, it)) } }
+        }
     }
     var inContent by remember { mutableStateOf(false) }
     var hero by remember { mutableStateOf<HeroState?>(null) }
+    var menuApp by remember { mutableStateOf<AppEntry?>(null) }
+    var menuItem by remember { mutableStateOf<ContentItem?>(null) }
+    var hasFocus by remember { mutableStateOf(false) }
+    var lastRow by remember { mutableStateOf<String?>(null) }
+    var lastIdx by remember { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
     val firstFavorite = remember { FocusRequester() }
+    val rescue = remember { FocusRequester() }
+    val firstApps = sections.first().apps
+    val menuOpen = menuApp != null || menuItem != null
 
     // Initial focus, and again whenever HOME is pressed.
-    LaunchedEffect(favApps.isNotEmpty(), resetSignal) {
-        if (favApps.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(firstApps.isNotEmpty(), resetSignal) {
+        if (firstApps.isEmpty()) return@LaunchedEffect
         if (resetSignal > 0) listState.scrollToItem(0)
         awaitFrame()
         runCatching { firstFavorite.requestFocus() }
     }
+    // Focus fell off the screen (the focused tile was hidden, unfavourited, uninstalled): land on its neighbour.
+    LaunchedEffect(hasFocus, menuOpen) {
+        if (hasFocus || menuOpen || lastRow == null) return@LaunchedEffect
+        awaitFrame()
+        awaitFrame()
+        if (runCatching { rescue.requestFocus() }.isFailure) runCatching { firstFavorite.requestFocus() }
+    }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().onFocusChanged { hasFocus = it.hasFocus }) {
         val heroHeight by animateDpAsState(
             maxHeight * if (inContent) HERO_SMALL else HERO_LARGE,
             spring(stiffness = 300f),
@@ -113,56 +149,86 @@ fun HomeScreen(
                     Modifier.fillMaxWidth().padding(horizontal = CrushDims.ScreenPadding, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LiveStrip(Modifier.weight(1f))
-                    Button(onClick = onOpenAllApps) { Text("All apps", fontSize = 14.sp) }
-                    Spacer(Modifier.width(12.dp))
-                    Button(onClick = onOpenSettings) { Text("Settings", fontSize = 14.sp) }
+                    if (showLiveStrip) LiveStrip(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        UpdateBadge(onOpenUpdates)
+                        Button(onClick = onOpenAllApps) { Text("All apps", fontSize = 14.sp) }
+                        Button(onClick = onOpenSettings) { Text("Settings", fontSize = 14.sp) }
+                    }
                 }
             }
-            Hero(hero, Modifier.fillMaxWidth().height(heroHeight))
+            Hero(hero, wallpaper, Modifier.fillMaxWidth().height(heroHeight))
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap),
                 contentPadding = PaddingValues(vertical = 8.dp),
             ) {
-                item(key = "favorites") {
-                    RowTitle("Favorites")
-                    LazyRow(
-                        modifier = Modifier.focusRestorer(),
-                        contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        items(favApps, key = { it.packageName }) { app ->
-                            AppTile(
-                                app = app,
-                                onClick = { onLaunch(app) },
-                                onLongClick = { onAppLongClick(app) },
-                                onFocused = {
-                                    inContent = false
-                                    hero = HeroState(title = app.label, appPackage = app.packageName)
-                                },
-                                modifier = if (app === favApps.first()) Modifier.focusRequester(firstFavorite) else Modifier,
-                            )
+                items(sections, key = { it.id }) { section ->
+                    val top = section === sections.first()
+                    Column {
+                        RowTitle(section.title)
+                        LazyRow(
+                            modifier = Modifier.focusRestorer(),
+                            contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            itemsIndexed(section.apps, key = { _, a -> a.packageName }) { i, app ->
+                                var mod: Modifier = Modifier
+                                if (top && i == 0) mod = mod.focusRequester(firstFavorite)
+                                if (section.id == lastRow && i == lastIdx.coerceAtMost(section.apps.lastIndex)) {
+                                    mod = mod.focusRequester(rescue)
+                                }
+                                AppTile(
+                                    app = app,
+                                    onClick = { onLaunch(app) },
+                                    onLongClick = { menuApp = app },
+                                    onFocused = {
+                                        inContent = !top
+                                        lastRow = section.id
+                                        lastIdx = i
+                                        hero = HeroState(title = app.label, appPackage = app.packageName)
+                                    },
+                                    modifier = mod,
+                                )
+                            }
                         }
                     }
                 }
                 items(rows, key = { it.id }) { row ->
-                    RowTitle(row.title)
-                    LazyRow(
-                        modifier = Modifier.focusRestorer(),
-                        contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        items(row.items, key = { it.id }) { item ->
-                            ContentCard(item) {
-                                inContent = true
-                                hero = HeroState(item.title, item.subtitle, item.description, item.backdropUrl ?: item.imageUrl)
+                    Column {
+                        RowTitle(row.title)
+                        LazyRow(
+                            modifier = Modifier.focusRestorer(),
+                            contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            itemsIndexed(row.items, key = { _, it -> it.id }) { i, item ->
+                                val isRescue = row.id == lastRow && i == lastIdx.coerceAtMost(row.items.lastIndex)
+                                ContentCard(
+                                    item,
+                                    if (isRescue) Modifier.focusRequester(rescue) else Modifier,
+                                    onLongClick = { if (item.id.startsWith("tv:")) menuItem = item },
+                                ) {
+                                    inContent = true
+                                    lastRow = row.id
+                                    lastIdx = i
+                                    hero = HeroState(item.title, item.subtitle, item.description, item.backdropUrl ?: item.imageUrl)
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+
+    menuApp?.let { AppMenu(it) { menuApp = null } }
+    menuItem?.let { item ->
+        val first = remember { FocusRequester() }
+        LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+        MenuDialog(item.title, { menuItem = null }) {
+            MenuButton("Hide", Modifier.focusRequester(first)) { onHideItem(item.id); menuItem = null }
         }
     }
 }
@@ -173,13 +239,14 @@ private fun RowTitle(text: String) {
 }
 
 @Composable
-private fun ContentCard(item: ContentItem, onFocused: () -> Unit) {
+private fun ContentCard(item: ContentItem, modifier: Modifier, onLongClick: () -> Unit, onFocused: () -> Unit) {
     val context = LocalContext.current
     // No art: a stable solid colour per item id.
     val placeholder = Color.hsv((item.id.hashCode().mod(360)).toFloat(), 0.45f, 0.4f)
     Card(
         onClick = { startIntent(context, item) },
-        modifier = Modifier.width(CrushDims.TileWidth).aspectRatio(16f / 9f)
+        onLongClick = onLongClick,
+        modifier = modifier.width(CrushDims.TileWidth).aspectRatio(16f / 9f)
             .onFocusChanged { if (it.hasFocus) onFocused() },
         scale = CardDefaults.scale(focusedScale = 1.08f),
         border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White))),

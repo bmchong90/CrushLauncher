@@ -26,6 +26,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.crushlauncher.apps.AppArt
 import com.crushlauncher.apps.loadAppArt
+import com.crushlauncher.ui.settings.WallpaperBackground
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
 import kotlinx.coroutines.Dispatchers
@@ -40,8 +41,10 @@ data class HeroState(
 )
 
 @Composable
-fun Hero(state: HeroState?, modifier: Modifier) {
-    Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF23233A), CrushColors.Background)))) {
+fun Hero(state: HeroState?, wallpaper: String, modifier: Modifier) {
+    Box(modifier) {
+        // Base layer: shows through when there is no art or the art fails to load.
+        WallpaperBackground(wallpaper, Modifier.fillMaxSize())
         Crossfade(targetState = state, label = "hero") { s ->
             Box(Modifier.fillMaxSize()) {
                 if (s?.backdropUrl != null) {

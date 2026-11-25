@@ -6,15 +6,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.crushlauncher.content.tvprovider.TvListingsPermission
 import com.crushlauncher.ui.apps.AllAppsScreen
 import com.crushlauncher.ui.home.HomeScreen
 import com.crushlauncher.ui.settings.SettingsScreen
 import com.crushlauncher.ui.theme.CrushTheme
+import com.crushlauncher.update.Updater
 
 enum class Screen { Home, AllApps, Settings }
 
@@ -22,6 +25,7 @@ class MainActivity : ComponentActivity() {
     private val vm: HomeViewModel by viewModels()
     private var screen by mutableStateOf(Screen.Home)
     private var homeTick by mutableIntStateOf(0)
+    private var settingsSection by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,16 +34,31 @@ class MainActivity : ComponentActivity() {
                 val apps by vm.apps.collectAsStateWithLifecycle()
                 val favorites by vm.favorites.collectAsStateWithLifecycle()
                 val rows by vm.rows.collectAsStateWithLifecycle()
+                val allApps by vm.allApps.collectAsStateWithLifecycle()
+                val recents by vm.recents.collectAsStateWithLifecycle()
+                val appRows by vm.appRows.collectAsStateWithLifecycle()
+                val showRecents by vm.showRecents.collectAsStateWithLifecycle()
+                val showLiveStrip by vm.showLiveStrip.collectAsStateWithLifecycle()
+                val wallpaper by vm.wallpaper.collectAsStateWithLifecycle()
+                TvListingsPermission(onGranted = { vm.tv.refresh() })
+                LaunchedEffect(Unit) { Updater.check(applicationContext) }
                 // Back on Home is swallowed; elsewhere it returns Home.
                 BackHandler { screen = Screen.Home }
                 when (screen) {
                     Screen.Home -> HomeScreen(
                         apps = apps,
                         favorites = favorites,
+                        recents = recents,
+                        appRows = appRows,
                         rows = rows,
+                        wallpaper = wallpaper,
+                        showRecents = showRecents,
+                        showLiveStrip = showLiveStrip,
                         onLaunch = vm::launch,
                         onOpenAllApps = { screen = Screen.AllApps },
-                        onOpenSettings = { screen = Screen.Settings },
+                        onOpenSettings = { settingsSection = null; screen = Screen.Settings },
+                        onOpenUpdates = { settingsSection = "updates"; screen = Screen.Settings },
+                        onHideItem = vm::hideItem,
                         resetSignal = homeTick,
                     )
                     Screen.AllApps -> AllAppsScreen(
@@ -47,10 +66,15 @@ class MainActivity : ComponentActivity() {
                         onLaunch = vm::launch,
                         onBack = { screen = Screen.Home },
                     )
-                    Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Home })
+                    Screen.Settings -> SettingsScreen(allApps = allApps, initialSectionId = settingsSection, onBack = { screen = Screen.Home })
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        vm.tv.refresh()
     }
 
     override fun onNewIntent(intent: Intent) {

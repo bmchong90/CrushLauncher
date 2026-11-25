@@ -4,9 +4,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -17,6 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -54,9 +52,7 @@ fun UpdateSettings() {
         Text(describe(state), fontSize = 16.sp)
         (state as? UpdateState.Available)?.takeIf { it.notes.isNotBlank() }?.let {
             Spacer(Modifier.height(8.dp))
-            Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
-                Text(it.notes, fontSize = 14.sp)
-            }
+            Text(it.notes, fontSize = 14.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(12.dp))
         Button(onClick = { scope.launch { Updater.check(context, force = true) } }, enabled = !busy) {
@@ -64,12 +60,13 @@ fun UpdateSettings() {
         }
         if (state is UpdateState.Available) {
             Spacer(Modifier.height(8.dp))
-            Button(onClick = { scope.launch { Updater.downloadAndInstall(context) } }, enabled = !busy) {
+            Button(onClick = { scope.launch { Updater.downloadAndInstall(context) } }, enabled = !busy && canInstall) {
                 Text("Download and install", fontSize = 16.sp)
             }
         }
         if (!canInstall) {
             Spacer(Modifier.height(8.dp))
+            if (state is UpdateState.Available) Text("Allow installs first, then download.", fontSize = 14.sp)
             Button(onClick = { Updater.openInstallSettings(context) }) { Text("Allow installs", fontSize = 16.sp) }
         }
     }

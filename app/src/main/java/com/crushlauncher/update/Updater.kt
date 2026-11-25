@@ -76,10 +76,7 @@ object Updater {
         val available = _state.value as? UpdateState.Available ?: return
         if (!busy.tryLock()) return
         try {
-            if (!canInstall(app)) {
-                _state.value = UpdateState.Failed("Allow installs from CrushLauncher in system settings, then check for updates again.")
-                return
-            }
+            if (!canInstall(app)) return // stays Available; the settings screen shows the "Allow installs" hint
             _state.value = UpdateState.Downloading(0f)
             val apk = withContext(Dispatchers.IO) { download(app, available) }
             _state.value = UpdateState.Installing
@@ -113,6 +110,7 @@ object Updater {
             c.readTimeout = 15_000
             c.setRequestProperty("Accept", "application/vnd.github+json")
             c.setRequestProperty("User-Agent", "CrushLauncher")
+            if (c.responseCode == 404) return "{}" // no release published yet: parses to "up to date"
             if (c.responseCode != 200) error("GitHub answered ${c.responseCode}")
             return c.inputStream.bufferedReader().use { it.readText() }
         } finally {

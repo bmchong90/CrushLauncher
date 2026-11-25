@@ -2,6 +2,7 @@ package com.crushlauncher.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -49,11 +50,9 @@ fun parseWallpaper(value: String): Wallpaper {
 fun WallpaperBackground(value: String, modifier: Modifier = Modifier) {
     when (val w = parseWallpaper(value)) {
         is Wallpaper.Preset -> Box(modifier.background(Brush.linearGradient(w.preset.colors)))
-        is Wallpaper.Url -> AsyncImage(
-            model = w.url,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = modifier,
-        )
+        // The default gradient sits underneath, so a failed or slow download never leaves an empty area.
+        is Wallpaper.Url -> Box(modifier.background(Brush.linearGradient(WallpaperPresets.first().colors))) {
+            AsyncImage(w.url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
     }
 }

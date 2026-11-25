@@ -33,14 +33,25 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
+import com.crushlauncher.apps.AppEntry
+import com.crushlauncher.apps.ManageAppsSettings
+import com.crushlauncher.content.tvprovider.ChannelSettings
 import com.crushlauncher.data.Prefs
+import com.crushlauncher.dream.ScreensaverSettings
+import com.crushlauncher.ui.widgets.LiveStripSettings
+import com.crushlauncher.update.UpdateSettings
 import com.crushlauncher.ui.theme.CrushColors
 import kotlinx.coroutines.launch
 
-fun defaultSections() = listOf(
+fun defaultSections(allApps: List<AppEntry>) = listOf(
     SettingsSection("general", "General") { GeneralSettings() },
     SettingsSection("appearance", "Appearance") { AppearanceSettings() },
+    SettingsSection("livestrip", "Live strip") { LiveStripSettings() },
+    SettingsSection("channels", "Channels") { ChannelSettings() },
+    SettingsSection("apps", "Apps") { ManageAppsSettings(allApps) },
+    SettingsSection("screensaver", "Screensaver") { ScreensaverSettings() },
     SettingsSection("system", "System") { SystemShortcuts() },
+    SettingsSection("updates", "Updates") { UpdateSettings() },
 )
 
 @Composable
