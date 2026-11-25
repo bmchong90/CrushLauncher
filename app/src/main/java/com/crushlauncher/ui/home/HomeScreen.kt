@@ -50,6 +50,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,6 +96,8 @@ private const val HERO_SMALL = 0.36f // leaves room for exactly two full rows
 private object NoFocusScroll : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
 }
+
+private val wallpaperScrim = Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.3f), 0.35f to Color.Black.copy(alpha = 0.62f), 1f to Color.Black.copy(alpha = 0.8f))
 
 private class AppSection(val id: String, val title: String, val apps: List<AppEntry>)
 
@@ -195,7 +198,7 @@ fun HomeScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         WallpaperBackground(wallpaper, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) // keeps text readable over a photo
+        Box(Modifier.fillMaxSize().background(wallpaperScrim)) // keeps dim text readable over a bright photo, darker where the rows are
         MusicBackdrop()
         val heroFraction = animateFloatAsState(if (inContent) HERO_SMALL else HERO_LARGE, CrushMotion.snap(), label = "hero")
         val screenHeight = constraints.maxHeight
