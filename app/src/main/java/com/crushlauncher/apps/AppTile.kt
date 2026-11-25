@@ -1,6 +1,7 @@
 package com.crushlauncher.apps
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -35,7 +36,7 @@ import com.crushlauncher.ui.theme.CrushDims
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal class AppArt(val image: ImageBitmap, val isBanner: Boolean)
+internal class AppArt(val image: ImageBitmap, val isBanner: Boolean, val color: Color? = null)
 
 /** Banner if the app has one, else its icon. Blocking: call off the main thread. [intent] null = resolve by package. */
 internal fun loadAppArt(context: Context, packageName: String, intent: Intent? = null): AppArt? {
@@ -47,7 +48,10 @@ internal fun loadAppArt(context: Context, packageName: String, intent: Intent? =
             AppArt(banner.toBitmap(320, 180).asImageBitmap(), true)
         } else {
             val icon = launch?.let { pm.getActivityIcon(it) } ?: pm.getApplicationIcon(packageName)
-            AppArt(icon.toBitmap(128, 128).asImageBitmap(), false)
+            val bmp = icon.toBitmap(128, 128)
+            val px = IntArray(64)
+            Bitmap.createScaledBitmap(bmp, 8, 8, true).getPixels(px, 0, 8, 0, 0, 8, 8)
+            AppArt(bmp.asImageBitmap(), false, Color(tileColor(px)))
         }
     }.getOrNull()
 }
@@ -80,7 +84,7 @@ fun AppTile(
             Image(a.image, app.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
             Column(
-                Modifier.fillMaxSize().background(Color(0xFF1B1B22)).padding(8.dp),
+                Modifier.fillMaxSize().background(a?.color ?: Color(0xFF1B1B22)).padding(8.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

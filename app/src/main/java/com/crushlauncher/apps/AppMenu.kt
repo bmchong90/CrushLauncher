@@ -1,0 +1,162 @@
+package com.crushlauncher.apps
+
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.tv.material3.Button
+import androidx.tv.material3.Text
+import com.crushlauncher.data.AppRow
+import com.crushlauncher.data.Prefs
+import com.crushlauncher.ui.theme.CrushColors
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+@Composable
+internal fun MenuButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Button(onClick, modifier.fillMaxWidth()) { Text(text, fontSize = 16.sp) }
+}
+
+/** Dialog shell; [content] is laid out in a column. Back dismisses. */
+@Composable
+internal fun MenuDialog(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.width(420.dp).background(CrushColors.Surface, RoundedCornerShape(12.dp)).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(title, fontSize = 20.sp, maxLines = 1)
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun ConfirmDialog(question: String, onYes: () -> Unit, onDismiss: () -> Unit) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    MenuDialog(question, onDismiss) {
+        // Focus lands on "No" so a stray center press does not destroy data.
+        MenuButton("No", Modifier.focusRequester(first), onDismiss)
+        MenuButton("Yes") { onYes(); onDismiss() }
+    }
+}
+
+/** Asks for a name; blank input is ignored. */
+@Composable
+internal fun NameDialog(title: String, initial: String, onName: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    val field = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
+    MenuDialog(title, onDismiss) {
+        BasicTextField(
+            text, { text = it }, singleLine = true,
+            textStyle = TextStyle(color = Color.White, fontSize = 18.sp),
+            cursorBrush = SolidColor(Color.White),
+            modifier = Modifier.fillMaxWidth().background(CrushColors.Background, RoundedCornerShape(6.dp))
+                .padding(12.dp).focusRequester(field),
+        )
+        MenuButton("Save") { if (text.isNotBlank()) { onName(text.trim()); onDismiss() } }
+    }
+}
+
+private enum class Mode { Main, Rows }
+
+@Composable
+fun AppMenu(app: AppEntry, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
+    val scope = rememberCoroutineScope()
+    val favorites by prefs.favorites.collectAsState(emptyList())
+    val rows by prefs.appRows.collectAsState(emptyList())
+    val pkg = app.packageName
+    val isSystem = remember(pkg) {
+        runCatching { context.packageManager.getApplicationInfo(pkg, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0 }
+            .getOrDefault(true)
+    }
+    var mode by remember { mutableStateOf(Mode.Main) }
+    var newRow by remember { mutableStateOf(false) }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(mode) { runCatching { first.requestFocus() } }
+
+    fun start(intent: Intent) {
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        onDismiss()
+    }
+    // Re-read the stored list so rapid repeated presses never act on a stale snapshot.
+    fun editFavorites(f: (List<String>) -> List<String>) {
+        scope.launch { prefs.setFavorites(f(prefs.favorites.first())) }
+    }
+
+    if (newRow) {
+        NameDialog("New row", "", onName = { name ->
+            scope.launch {
+                prefs.setAppRows(prefs.appRows.first() + AppRow(UUID.randomUUID().toString(), name, listOf(pkg)))
+            }
+        }, onDismiss = { newRow = false })
+        return
+    }
+
+    val idx = favorites.indexOf(pkg)
+    if (mode == Mode.Rows) {
+        MenuDialog("Add to row", { mode = Mode.Main }) {
+            rows.forEachIndexed { i, row ->
+                val mark = if (pkg in row.packages) "[x] " else "[ ] "
+                MenuButton(mark + row.name, if (i == 0) Modifier.focusRequester(first) else Modifier) {
+                    scope.launch { prefs.setAppRows(toggleInRow(prefs.appRows.first(), row.id, pkg)) }
+                }
+            }
+            MenuButton("New row", if (rows.isEmpty()) Modifier.focusRequester(first) else Modifier) { newRow = true }
+            MenuButton("Back") { mode = Mode.Main }
+        }
+        return
+    }
+
+    MenuDialog(app.label, onDismiss) {
+        MenuButton(if (idx >= 0) "Remove from favorites" else "Add to favorites", Modifier.focusRequester(first)) {
+            editFavorites { toggleFavorite(it, pkg) }
+        }
+        if (idx >= 0) {
+            MenuButton(if (idx > 0) "Move left" else "Move left (already first)") { editFavorites { moveLeft(it, pkg) } }
+            MenuButton(if (idx < favorites.lastIndex) "Move right" else "Move right (already last)") {
+                editFavorites { moveRight(it, pkg) }
+            }
+        }
+        MenuButton("Add to row") { mode = Mode.Rows }
+        MenuButton("Hide app") {
+            scope.launch { prefs.setHidden(prefs.hidden.first() + pkg); onDismiss() }
+        }
+        MenuButton("App info") {
+            start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+        }
+        if (!isSystem) MenuButton("Uninstall") { start(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))) }
+    }
+}
