@@ -10,9 +10,24 @@ data class AudioLevels(
     val bass: Float = 0f, val mid: Float = 0f, val treble: Float = 0f, val beat: Float = 0f,
     /** [mid] split at 1 kHz (the Visualizer is mono, so the bottom glow's sides use bands, not channels). */
     val lowMid: Float = mid, val highMid: Float = mid,
+    /** [BAR_BANDS] log-spaced band levels for the equalizer bars; empty unless they come from real capture. */
+    val bands: List<Float> = emptyList(),
 ) {
     companion object { val Zero = AudioLevels() }
 }
+
+const val BAR_BANDS = 4
+private val BAR_EDGES = floatArrayOf(60f, 250f, 1000f, 4000f, 14000f)
+
+/** Which equalizer bar (0 = lowest) a frequency feeds, or -1 outside 60 Hz - 14 kHz. */
+fun barBandOf(freqHz: Float): Int {
+    for (i in 0 until BAR_BANDS) if (freqHz >= BAR_EDGES[i] && freqHz < BAR_EDGES[i + 1]) return i
+    return -1
+}
+
+/** One equalizer bar's smoothing: about 60 ms to rise, 180 ms to fall, frame-rate independent. */
+fun barFollow(prev: Float, target: Float, dtSec: Float): Float =
+    prev + (target - prev) * (1f - exp(-dtSec.coerceIn(0f, 0.1f) / (if (target > prev) 0.06f else 0.18f)))
 
 /**
  * Band energies of a `Visualizer.getFft` buffer: byte 0/1 are DC and Nyquist, then (re, im) pairs for bins
@@ -25,16 +40,20 @@ fun bandEnergies(fft: ByteArray, sampleRateHz: Int): AudioLevels {
     var bs = 0f; var ms = 0f; var ts = 0f
     var bc = 0; var mc = 0; var tc = 0
     var lms = 0f; var hms = 0f; var lmc = 0; var hmc = 0
+    val barSum = FloatArray(BAR_BANDS); val barCount = IntArray(BAR_BANDS)
     for (k in 1 until n / 2) {
         val re = fft[2 * k].toInt()
         val im = fft[2 * k + 1].toInt()
         val mag = sqrt((re * re + im * im).toFloat())
         val f = k * binHz
+        val bar = barBandOf(f)
+        if (bar >= 0) { barSum[bar] += mag; barCount[bar]++ }
         if (f < 250f) { bs += mag; bc++ } else if (f < 4000f) { ms += mag; mc++; if (f < 1000f) { lms += mag; lmc++ } else { hms += mag; hmc++ } } else { ts += mag; tc++ }
     }
     // sqrt compresses the huge dynamic range so quiet passages still move.
     fun norm(sum: Float, count: Int) = if (count == 0) 0f else sqrt(sum / count / 48f).coerceIn(0f, 1f)
-    return AudioLevels(norm(bs, bc), norm(ms, mc), norm(ts, tc), 0f, norm(lms, lmc), norm(hms, hmc))
+    val bands = List(BAR_BANDS) { norm(barSum[it], barCount[it]) }
+    return AudioLevels(norm(bs, bc), norm(ms, mc), norm(ts, tc), 0f, norm(lms, lmc), norm(hms, hmc), if (bands.any { it > 0f }) bands else emptyList())
 }
 
 /** Fast attack, slow release. */

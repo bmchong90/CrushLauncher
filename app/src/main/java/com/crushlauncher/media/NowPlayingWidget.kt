@@ -1,6 +1,8 @@
 package com.crushlauncher.media
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.luminance
 import kotlin.math.sin
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -91,6 +93,8 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
     val hint by animateFloatAsState(if (groupFocused) 1f else 0f, CrushMotion.fade(), label = "setup-hint")
     val glow = LocalMusicGlow.current
     val glass = glow != null && !setup && s != null
+    val palette by Music.palette.collectAsState()
+    val barColor = remember(palette) { palette.maxByOrNull { it.luminance() }?.takeIf { it.luminance() > 0.3f } ?: Color.White.copy(alpha = 0.9f) } // brightest palette colour, white if the palette is dark
     val art = rememberTinyArt(if (glass) s?.artUrl else null)
     Box {
     // Own layer behind the group; as tall as the visible part of the bar (compact lines 1-2, or all four lines when expanded).
@@ -125,7 +129,7 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
                         Text(s?.title ?: "Nothing playing", Modifier.onLine(StripGrid.Line1), fontSize = CrushType.Label, fontWeight = FontWeight.Medium, color = if (s == null) CrushColors.TextDim else CrushColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(s?.artists.orEmpty(), Modifier.onLine(StripGrid.Line2), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (s != null) Column(Modifier.fillMaxHeight()) { Box(Modifier.onLineCentered(StripGrid.Line1).offset(y = 2.dp)) { Bars(s.isPlaying) } }
+                    if (s != null) Column(Modifier.fillMaxHeight()) { Box(Modifier.onLineCentered(StripGrid.Line1).offset(y = 2.dp)) { Bars(s.isPlaying, barColor) } }
                 }
             }
             // The stop above pads 6 dp below its two lines; pulling this up by that puts lines 3-4 on the grid.
@@ -165,16 +169,23 @@ private fun SetupIcon() {
     }
 }
 
-/** Small wave motif; moves with the glass clock (about 30 updates a second, one layer of its own) while [playing]. */
+/**
+ * Equalizer bars on the glass clock (about 30 updates a second, one layer of its own). With real audio capture each bar
+ * follows its own frequency band; otherwise they move gently at the song's tempo. Paused they settle to dots.
+ */
 @Composable
-private fun Bars(playing: Boolean) {
-    val time = LocalMusicGlow.current?.time
+private fun Bars(playing: Boolean, color: Color) {
+    val glow = LocalMusicGlow.current
+    val on = animateFloatAsState(if (playing) 1f else 0f, tween(200), label = "bars")
     Canvas(Modifier.size(width = 20.dp, height = 16.dp).graphicsLayer {}) {
         val w = size.width / (BARS * 2 - 1)
-        val t = if (playing && time != null) time.value else null
+        val k = on.value
+        val real = if (k > 0f) glow?.bars() else null
+        val t = glow?.time?.value ?: 0f
         for (i in 0 until BARS) {
-            val h = size.height * (if (t == null) 0.3f else 0.25f + 0.75f * (0.5f + 0.5f * sin(t * (2.6f - i * 0.45f) + i * 1.7f)))
-            drawRoundRect(CrushColors.TextDim, Offset(i * 2 * w, size.height - h), Size(w, h), CornerRadius(w / 2))
+            val level = if (real != null) (real[i] * 1.4f).coerceIn(0f, 1f) else 0.25f + 0.75f * (0.5f + 0.5f * sin(t * (2.6f - i * 0.45f) + i * 1.7f))
+            val h = w + (size.height - w) * level * k // a dot in silence, the slot's height at most
+            drawRoundRect(color, Offset(i * 2 * w, size.height - h), Size(w, h), CornerRadius(w / 2))
         }
     }
 }

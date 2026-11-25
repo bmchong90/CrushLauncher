@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 private const val TAG = "Audio"
 private const val FRAME_MS = 40L // 25 fps
 private const val SILENT_MS = 4_000L
+private val SILENT_BANDS = List(BAR_BANDS) { 0f }
 
 /**
  * The one shared source of [AudioLevels]. Real mode taps the device output mix with the platform
@@ -88,7 +89,7 @@ object Audio {
                 if (maxOf(e.bass, e.mid, e.treble) > 0.03f) lastSound = now
                 if (now - lastSound > SILENT_MS) return false
                 val bass = smooth(cur.bass, e.bass)
-                cur = AudioLevels(bass, smooth(cur.mid, e.mid), smooth(cur.treble, e.treble), beats.update(e.bass), smooth(cur.lowMid, e.lowMid), smooth(cur.highMid, e.highMid))
+                cur = AudioLevels(bass, smooth(cur.mid, e.mid), smooth(cur.treble, e.treble), beats.update(e.bass), smooth(cur.lowMid, e.lowMid), smooth(cur.highMid, e.highMid), e.bands.ifEmpty { SILENT_BANDS })
                 _levels.value = cur
                 _fallback.value = false
                 delay(FRAME_MS)

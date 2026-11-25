@@ -35,6 +35,24 @@ class AudioMathTest {
         assertTrue(l.lowMid != l.highMid && l.lowMid in 0f..1f && l.highMid in 0f..1f)
     }
 
+    @Test fun barBandsAreLogSpacedAndBounded() {
+        assertEquals(listOf(-1, 0, 0, 1, 2, 3, 3, -1), listOf(40f, 60f, 200f, 250f, 1500f, 4000f, 13999f, 14000f).map(::barBandOf))
+    }
+
+    @Test fun eachBarGetsItsOwnBand() {
+        val e = bandEnergies(fft(5 to 100, 100 to 100), 44100) // ~215 Hz and ~4.3 kHz
+        assertEquals(4, e.bands.size)
+        assertTrue(e.bands[0] > 0f && e.bands[3] > 0f && e.bands[1] == 0f && e.bands[2] == 0f)
+        assertTrue(bandEnergies(ByteArray(1024), 44100).bands.isEmpty()) // silence carries no spectrum
+    }
+
+    @Test fun barsRiseFasterThanTheyFallAndStayBetween() {
+        val up = barFollow(0f, 1f, 0.033f); val down = 1f - barFollow(1f, 0f, 0.033f)
+        assertTrue(up > 0.35f && up > 2f * down)
+        assertEquals(barFollow(0.4f, 1f, 0.1f), barFollow(0.4f, 1f, 5f), 0f) // a long gap is clamped
+        assertTrue(barFollow(0.4f, 1f, 0.033f) in 0.4f..1f)
+    }
+
     @Test fun silenceAndBadInput() {
         assertEquals(AudioLevels.Zero, bandEnergies(ByteArray(1024), 44100))
         assertEquals(AudioLevels.Zero, bandEnergies(ByteArray(2), 44100))

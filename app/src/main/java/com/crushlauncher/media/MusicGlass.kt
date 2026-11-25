@@ -156,6 +156,20 @@ class MusicGlow(val live: State<Float>, val time: State<Float>, val c1: State<Co
     private var hit = 0f
     private var avg = 0f
     private var lastHit = -1f
+    /** The un-eased levels: the equalizer bars have their own, faster smoothing. */
+    var raw: () -> AudioLevels = { AudioLevels.Zero }
+    private val bar = FloatArray(BAR_BANDS)
+    private var lastBar = -1f
+
+    /** Per-bar heights 0..1 from real capture (once per clock tick), or null while the levels carry no spectrum (tempo fallback). */
+    fun bars(): FloatArray? {
+        val b = raw().bands
+        if (b.size != BAR_BANDS) return null
+        val t = time.value
+        if (lastBar >= 0f && t != lastBar) for (i in 0 until BAR_BANDS) bar[i] = barFollow(bar[i], b[i], t - lastBar)
+        lastBar = t
+        return bar
+    }
 
     /** The strong-hit envelope (0..1); advances once per clock tick however many callers draw in it. */
     fun hit(): Float {
@@ -192,12 +206,13 @@ fun rememberMusicGlow(): MusicGlow {
     val playing = ready && np?.isPlaying == true
     val live = animateFloatAsState(if (!(ready && np != null)) 0f else if (playing) 1f else 0.4f, tween(1200), label = "glow")
     val time = rememberClock(playing)
-    val levels = rememberEased(if (playing) rememberAudioLevels() else IdleLevels, time)
+    val raw = if (playing) rememberAudioLevels() else IdleLevels
+    val levels = rememberEased(raw, time)
     val first = colors.firstOrNull() ?: Color.White
     val c1 = animateColorAsState(first, tween(1200), label = "glow-c1")
     val c2 = animateColorAsState(colors.getOrNull(1) ?: first, tween(1200), label = "glow-c2")
     val halo = animateFloatAsState(if (playing) 1f else 0f, tween(1500), label = "halo")
-    return remember { MusicGlow(live, time, c1, c2) }.also { it.levels = levels; it.halo = halo }
+    return remember { MusicGlow(live, time, c1, c2) }.also { it.levels = levels; it.raw = raw; it.halo = halo }
 }
 
 /**
