@@ -64,6 +64,70 @@ class AudioMathTest {
         assertEquals(onBeat.beat, syntheticLevels(120, 5000).beat, 0.001f) // periodic
     }
 
+    /** Brightness at 30 fps after a 2 s warm-up, 10 s long, through [follow]. */
+    private fun brightness(gen: (Int) -> AudioLevels): List<Float> {
+        var p = AudioLevels.Zero
+        val out = ArrayList<Float>()
+        for (k in 0 until 360) {
+            p = follow(p, gen(k), 1f / 30)
+            if (k >= 60) out += ribbonBrightness(p)
+        }
+        return out
+    }
+
+    private fun swing(b: List<Float>) = (b.max() - b.min()) / b.average().toFloat()
+    private fun worst100ms(b: List<Float>) = (3 until b.size).maxOf { Math.abs(b[it] - b[it - 3]) } / b.average().toFloat()
+
+    @Test fun syntheticMusicSwellsGently() {
+        for (bpm in listOf(90, 120, 160)) {
+            val b = brightness { syntheticLevels(bpm, it * 1000L / 30) }
+            assertTrue("swing $bpm: ${swing(b)}", swing(b) in 0.05f..0.15f)
+            assertTrue("change $bpm: ${worst100ms(b)}", worst100ms(b) <= 0.06f)
+        }
+    }
+
+    @Test fun worstCaseBurstsStayUnderTenPercent() {
+        val r = java.util.Random(7)
+        val b = brightness { k ->
+            AudioLevels(r.nextInt(2).toFloat(), r.nextInt(2).toFloat(), r.nextInt(2).toFloat(), if ((k * 1000L / 30 / 120) % 2 == 0L) 1f else 0f)
+        }
+        assertTrue("change ${worst100ms(b)}", worst100ms(b) <= 0.10f)
+    }
+
+    @Test fun zeroDecaysMonotonically() {
+        var p = AudioLevels(1f, 1f, 1f, 1f)
+        repeat(90) {
+            val n = follow(p, AudioLevels.Zero, 1f / 30)
+            assertTrue(n.bass <= p.bass && n.mid <= p.mid && n.treble <= p.treble && n.beat <= p.beat)
+            assertTrue(ribbonBrightness(n) <= ribbonBrightness(p))
+            p = n
+        }
+        assertTrue(p.bass < 0.1f)
+    }
+
+    @Test fun followIsFrameRateIndependent() {
+        val a = AudioLevels(0.2f, 0.9f, 0.1f, 1f)
+        val t = AudioLevels(0.8f, 0.3f, 0.6f, 0f)
+        val one = follow(a, t, 0.06f)
+        val two = follow(follow(a, t, 0.03f), t, 0.03f)
+        assertEquals(one.bass, two.bass, 1e-5f); assertEquals(one.mid, two.mid, 1e-5f)
+        assertEquals(one.treble, two.treble, 1e-5f); assertEquals(one.beat, two.beat, 1e-5f)
+    }
+
+    @Test fun followGuardsDt() {
+        val t = AudioLevels(1f, 1f, 1f, 1f)
+        assertEquals(AudioLevels.Zero, follow(AudioLevels.Zero, t, 0f))
+        assertEquals(AudioLevels.Zero, follow(AudioLevels.Zero, t, -1f))
+        assertEquals(follow(AudioLevels.Zero, t, 0.1f), follow(AudioLevels.Zero, t, 60f))
+    }
+
+    @Test fun mappingsStayInRange() {
+        for (l in listOf(AudioLevels.Zero, AudioLevels(1f, 1f, 1f, 1f))) {
+            assertTrue(ribbonBrightness(l) in 0.5f..1f)
+            assertTrue(ribbonThickness(l) in 0.2f..0.5f)
+        }
+    }
+
     @Test fun syntheticIsDeterministicAndBounded() {
         assertEquals(syntheticLevels(100, 123_456), syntheticLevels(100, 123_456))
         for (bpm in listOf(0, 40, 110, 240, 999)) for (p in listOf(0L, 1L, 777L, 3_600_000L)) {

@@ -101,6 +101,22 @@ private fun rememberClock(): State<Float> {
     return t
 }
 
+private class Eased { var l = AudioLevels.Zero; var t = -1f }
+
+/** [levels] eased by [follow] once per clock tick; call the result in a draw lambda only (a repeat draw at the same tick changes nothing). */
+@Composable
+private fun rememberEased(levels: () -> AudioLevels, time: State<Float>): () -> AudioLevels {
+    val e = remember { Eased() }
+    return remember(levels) {
+        {
+            val t = time.value
+            e.l = follow(e.l, levels(), if (e.t < 0f) 0f else t - e.t)
+            e.t = t
+            e.l
+        }
+    }
+}
+
 private const val ORB = 1000f
 private const val RIBBONS = 4
 private const val SHIMMERS = 3
@@ -109,17 +125,18 @@ private const val SHIMMERS = 3
 private fun softBrush(c: Color) =
     Brush.radialGradient(0f to c, 0.45f to c.copy(alpha = c.alpha * 0.45f), 1f to Color.Transparent, center = Offset.Zero, radius = ORB)
 
-/** Soft ribbons drifting around [yMid]; bass thickens them and beats brighten them. No allocation per frame. */
+/** Soft ribbons drifting around [yMid]; bass thickens them and beats lift them slightly. [l] must be eased. */
 private fun DrawScope.ribbons(
     brushes: List<Brush>, l: AudioLevels, t: Float, alpha: Float, reach: Float, yMid: Float, ySwing: Float, blend: BlendMode = BlendMode.SrcOver,
 ) {
     val unit = max(size.width, size.height) * reach / ORB
-    val a = alpha * (0.45f + 0.5f * l.mid + 0.8f * l.beat).coerceAtMost(1f)
+    val a = alpha * ribbonBrightness(l)
+    val thick = ribbonThickness(l)
     for (i in brushes.indices) {
         val p = i * 2.1f
         translate(size.width * (0.5f + 0.38f * sin(t * 0.10f + p)), size.height * (yMid + ySwing * cos(t * 0.08f + p * 0.8f))) {
             rotate(12f * sin(t * 0.07f + p), Offset.Zero) {
-                scale(unit * (1.5f + 0.25f * sin(t * 0.17f + p)), unit * (0.2f + 0.35f * l.bass + 0.25f * l.beat), Offset.Zero) {
+                scale(unit * (1.5f + 0.25f * sin(t * 0.17f + p)), unit * thick, Offset.Zero) {
                     drawCircle(brushes[i], ORB, Offset.Zero, alpha = a, blendMode = blend)
                 }
             }
@@ -141,26 +158,27 @@ private fun rememberRibbons(colors: List<Color>, darken: Float = 0f, vivid: Bool
 }
 
 /**
- * Aurora: soft ribbons in the album colours that swell with bass and bloom on the beat, with thin pale
+ * Aurora: soft ribbons in the album colours that slowly swell with bass and the beat, with faint pale-tinted
  * ribbons that shimmer with treble. Brushes are built once; a frame draws a fixed handful of gradients.
  */
 @Composable
 fun Visualizer(modifier: Modifier = Modifier, levels: () -> AudioLevels, colors: List<Color>) {
     val time = rememberClock()
+    val eased = rememberEased(levels, time)
     val brushes = rememberRibbons(colors, vivid = true)
-    val shimmer = remember { softBrush(Color.White) }
+    val shimmer = remember(colors) { List(SHIMMERS) { softBrush(lerp(colors.getOrElse(it % colors.size.coerceAtLeast(1)) { Color.Gray }, Color.White, 0.5f)) } }
     Canvas(modifier) {
         if (colors.isEmpty()) return@Canvas
-        val l = levels()
+        val l = eased()
         val t = time.value
         ribbons(brushes, l, t, alpha = 0.4f, reach = 0.42f, yMid = 0.5f, ySwing = 0.3f, blend = BlendMode.Plus)
         val unit = max(size.width, size.height) / ORB
         for (j in 0 until SHIMMERS) {
-            val flicker = 0.5f + 0.5f * sin(t * 2.3f + j * 2.1f)
+            val flicker = 0.5f + 0.5f * sin(t * 0.5f + j * 2.1f)
             translate(size.width * (0.3f + 0.2f * j + 0.05f * sin(t * 0.3f + j)), size.height * (0.4f + 0.1f * j)) {
                 rotate(-18f + 14f * j, Offset.Zero) {
                     scale(unit * 0.5f, unit * 0.03f, Offset.Zero) {
-                        drawCircle(shimmer, ORB, Offset.Zero, alpha = 0.04f + 0.5f * l.treble * flicker, blendMode = BlendMode.Plus)
+                        drawCircle(shimmer[j], ORB, Offset.Zero, alpha = 0.02f + 0.1f * l.treble * flicker, blendMode = BlendMode.Plus)
                     }
                 }
             }
@@ -182,9 +200,9 @@ fun MusicBackdrop(modifier: Modifier = Modifier) {
     val playing = Spotify.nowPlaying.collectAsState().value?.isPlaying == true
     val fade by animateFloatAsState(if (playing && link == Link.Linked) 1f else 0f, tween(1500), label = "backdrop")
     if (fade <= 0.01f) return // nothing composed below: no clock, no audio levels, no drawing
-    val levels = rememberAudioLevels()
     val colors by Spotify.palette.collectAsState()
     val time = rememberClock()
+    val levels = rememberEased(rememberAudioLevels(), time)
     val brushes = rememberRibbons(colors, darken = 0.5f)
     Canvas(modifier.fillMaxSize()) {
         ribbons(brushes, levels(), time.value, alpha = fade * 0.2f, reach = 0.4f, yMid = 0.9f, ySwing = 0.12f)

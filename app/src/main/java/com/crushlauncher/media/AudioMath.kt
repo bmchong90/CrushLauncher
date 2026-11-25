@@ -35,6 +35,24 @@ fun bandEnergies(fft: ByteArray, sampleRateHz: Int): AudioLevels {
 /** Fast attack, slow release. */
 fun smooth(prev: Float, next: Float) = prev + (next - prev) * (if (next > prev) 0.6f else 0.15f)
 
+/**
+ * Eases [prev] toward [target] for the draw side: exponential and frame-rate independent, slow attack and slower
+ * release, so beats swell instead of flash and a drop to Zero fades. [dtSec] is clamped (first frame, long gaps).
+ */
+fun follow(prev: AudioLevels, target: AudioLevels, dtSec: Float): AudioLevels {
+    val dt = dtSec.coerceIn(0f, 0.1f)
+    fun ease(p: Float, t: Float, attack: Float, release: Float) = p + (t - p) * (1f - exp(-dt / (if (t > p) attack else release)))
+    return AudioLevels(
+        ease(prev.bass, target.bass, 0.4f, 1.2f), ease(prev.mid, target.mid, 0.4f, 1.2f),
+        ease(prev.treble, target.treble, 0.4f, 1.2f), ease(prev.beat, target.beat, 0.5f, 1.0f),
+    )
+}
+
+/** Steady base with a gentle swell; use on eased levels. */
+fun ribbonBrightness(l: AudioLevels) = (0.6f + 0.15f * l.mid + 0.4f * l.beat).coerceAtMost(1f)
+
+fun ribbonThickness(l: AudioLevels) = 0.24f + 0.14f * l.bass + 0.06f * l.beat
+
 /** Bass against its own short moving average; call once per frame (~25 per second). */
 class BeatDetector(private val window: Int = 24) {
     private val hist = FloatArray(window)
