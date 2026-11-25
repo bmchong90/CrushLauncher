@@ -1,0 +1,78 @@
+package com.crushlauncher.content.tvprovider
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TvRowsTest {
+    private val labels = mapOf("yt" to "YouTube", "nf" to "Netflix", GOOGLE_PROMO_PACKAGE to "Promos")
+    private fun ch(id: Long, pkg: String, name: String = "c$id", b: Boolean = true) = TvChannel(id, pkg, name, b)
+    private fun pp(id: Long, ch: Long, pkg: String, w: Int = 0) =
+        TvProgram(TABLE_PREVIEW, id, ch, pkg, "p$id", weight = w)
+    private fun wn(id: Long, eng: Long, pos: Long = 0, dur: Long = 0) =
+        TvProgram(TABLE_WATCH_NEXT, id, pkg = "yt", title = "w$id", lastEngagement = eng, position = pos, duration = dur)
+
+    private fun rows(c: List<TvChannel>, p: List<TvProgram>, s: ChannelPrefs = ChannelPrefs()) =
+        buildRows(c, p, labels, s) { null }
+
+    @Test fun defaultEnabledRule() {
+        val s = ChannelPrefs()
+        assertTrue(isChannelEnabled(ch(1, "yt", b = true), 2, s))
+        assertFalse(isChannelEnabled(ch(1, "yt", b = false), 2, s))
+        assertTrue(isChannelEnabled(ch(1, "yt", b = false), 1, s))
+    }
+
+    @Test fun overridesWin() {
+        assertTrue(isChannelEnabled(ch(1, "yt", b = false), 2, ChannelPrefs(enabled = setOf(1))))
+        assertFalse(isChannelEnabled(ch(1, "yt", b = true), 1, ChannelPrefs(disabled = setOf(1))))
+    }
+
+    @Test fun googlePromosExcluded() {
+        val c = ch(1, GOOGLE_PROMO_PACKAGE)
+        assertFalse(isChannelEnabled(c, 1, ChannelPrefs(enabled = setOf(1))))
+        assertTrue(rows(listOf(c), listOf(pp(1, 1, GOOGLE_PROMO_PACKAGE))).isEmpty())
+    }
+
+    @Test fun watchNextFirstAndByEngagementWithProgress() {
+        val r = rows(emptyList(), listOf(wn(1, 10, 50, 200), wn(2, 20))).single()
+        assertEquals("Continue watching", r.title)
+        assertEquals(listOf("tv:watch_next_program:2", "tv:watch_next_program:1"), r.items.map { it.id })
+        assertNull(r.items[0].progress)
+        assertEquals(0.25f, r.items[1].progress!!, 0f)
+    }
+
+    @Test fun orderingAndWeightAndEmptySkipped() {
+        val c = listOf(ch(1, "yt"), ch(2, "nf"), ch(3, "nf", b = false), ch(4, "yt"))
+        val p = listOf(pp(1, 1, "yt", 1), pp(2, 1, "yt", 5), pp(3, 2, "nf"))
+        val r = rows(c, p)
+        assertEquals(listOf("Netflix", "YouTube · c1"), r.map { it.title }) // by label; ch4 has no programs
+        assertEquals(listOf("tv:preview_program:2", "tv:preview_program:1"), r[1].items.map { it.id })
+        val saved = rows(c, p, ChannelPrefs(order = listOf(1, 2)))
+        assertEquals(listOf("YouTube · c1", "Netflix"), saved.map { it.title })
+    }
+
+    @Test fun titleAddsChannelNameOnlyWithSeveralEnabled() {
+        assertEquals("YouTube · c1", rowTitle("YouTube", "c1", 2))
+        assertEquals("YouTube", rowTitle("YouTube", "c1", 1))
+        val c = listOf(ch(1, "yt"), ch(2, "yt"))
+        val r = rows(c, listOf(pp(1, 1, "yt"), pp(2, 2, "yt")))
+        assertEquals(listOf("YouTube · c1", "YouTube · c2"), r.map { it.title })
+    }
+
+    @Test fun hiddenItemsLeftOut() {
+        val r = rows(listOf(ch(1, "yt")), listOf(pp(1, 1, "yt"), pp(2, 1, "yt")), ChannelPrefs(hiddenItems = setOf("tv:preview_program:1")))
+        assertEquals(listOf("tv:preview_program:2"), r.single().items.map { it.id })
+    }
+
+    @Test fun progressAndSubtitleAndMoveAndCap() {
+        assertNull(progressOf(0, 100))
+        assertEquals(1f, progressOf(500, 100)!!, 0f)
+        assertEquals("S1 E2 · Pilot", subtitleOf(wn(1, 0).copy(season = "1", episode = "2", episodeTitle = "Pilot"), "YouTube"))
+        assertEquals("YouTube", subtitleOf(wn(1, 0), "YouTube"))
+        assertEquals(listOf(2L, 1L, 3L), moved(listOf(1, 2, 3), 2, -1))
+        assertEquals(listOf(1L, 2L, 3L), moved(listOf(1, 2, 3), 1, -1))
+        assertEquals(200, capHidden((1..250).map { "$it" }).size)
+    }
+}
