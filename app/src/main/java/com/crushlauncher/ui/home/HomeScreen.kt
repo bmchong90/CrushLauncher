@@ -248,6 +248,7 @@ fun HomeScreen(
         WallpaperBackground(wallpaper, Modifier.fillMaxSize())
         // Keeps dim text readable over a bright photo (darker where the rows are); the light and the grain stop the dark page banding.
         Box(Modifier.fillMaxSize().softLight().background(wallpaperScrim).grain(0.045f))
+        RowsBackdrop(open)
         MusicBackdrop()
         ArticleImage(articles, open, Modifier.align(Alignment.TopEnd))
         Column(Modifier.fillMaxSize()) {
@@ -299,7 +300,7 @@ fun HomeScreen(
                     HomeRow(section.id) {
                         RowTitle(section.title, focusedRow == section.id)
                         LazyRow(
-                            modifier = Modifier.focusRestorer(),
+                            modifier = Modifier.activeRow(focusedRow == section.id).focusRestorer(),
                             contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.S),
                             horizontalArrangement = Arrangement.spacedBy(CrushSpace.M),
                         ) {
@@ -330,7 +331,7 @@ fun HomeScreen(
                         var focused by remember { mutableStateOf<ContentItem?>(null) } // read only inside RowDetails
                         // Continue watching mixes apps, so it has no single icon.
                         RowTitle(row.title, on, row.items.firstOrNull()?.appPackage?.takeIf { row.id != "tv-watch-next" })
-                        KeylineRow(LocalSizes.current.card, Modifier.focusRestorer()) {
+                        KeylineRow(LocalSizes.current.card, Modifier.focusRestorer(), active = on) {
                             itemsIndexed(row.items, key = { _, it -> it.id }) { i, item ->
                                 val id = "${row.id}|${item.id}"
                                 val isRescue = row.id == rescueRow && i == rescueIdx.coerceAtMost(row.items.lastIndex)
@@ -400,15 +401,18 @@ private fun ContentCard(item: ContentItem, modifier: Modifier, onLongClick: () -
     val context = LocalContext.current
     val card = LocalSizes.current.card
     val small = card < 130.dp // the tile text has to fit a 120 dp card
+    var focused by remember { mutableStateOf(false) }
+    val glow = rememberGlow(item.imageUrl, focused)
     CrushCard(
+        glow = glow,
         onClick = { startIntent(context, item) },
         onLongClick = onLongClick,
         modifier = modifier.width(card).aspectRatio(16f / 9f).semantics { contentDescription = item.title }
-            .onFocusChanged { if (it.hasFocus) onFocused() },
+            .onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
     ) {
         Box(Modifier.fillMaxSize()) {
             if (item.imageUrl != null) {
-                AsyncImage(item.imageUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                AsyncImage(rememberCardImage(item.imageUrl), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             } else {
                 Box(Modifier.fillMaxSize().background(tileFill))
                 item.subtitle?.let {

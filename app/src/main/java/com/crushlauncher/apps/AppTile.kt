@@ -1,5 +1,8 @@
 package com.crushlauncher.apps
 
+import androidx.compose.runtime.LaunchedEffect
+import com.crushlauncher.ui.home.glowColor
+import com.crushlauncher.ui.home.Ambient
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -47,7 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** [color] is the art's average colour, darkened for white text; null only when it has no pixels. */
-internal class AppArt(val image: ImageBitmap, val isBanner: Boolean, val color: Color? = null)
+internal class AppArt(val image: ImageBitmap, val isBanner: Boolean, val color: Color? = null, val glow: Color = CrushColors.Accent)
 
 /** Decoded art, so tiles do not re-decode (and flash) on every return to Home. Cleared when any package changes. */
 internal val artCache = LruCache<String, AppArt>(60)
@@ -68,9 +71,9 @@ internal fun loadAppArt(context: Context, packageName: String, intent: Intent? =
             val icon = launch?.let { pm.getActivityIcon(it) } ?: pm.getApplicationIcon(packageName)
             icon.toBitmap(width * 2 / 5, width * 2 / 5)
         }
-        val px = IntArray(64)
-        Bitmap.createScaledBitmap(bmp, 8, 8, true).getPixels(px, 0, 8, 0, 0, 8, 8)
-        AppArt(bmp.asImageBitmap(), isBanner, Color(tileColor(px))).also { artCache.put(key, it) }
+        val px = IntArray(1024)
+        Bitmap.createScaledBitmap(bmp, 32, 32, true).getPixels(px, 0, 32, 0, 0, 32, 32)
+        AppArt(bmp.asImageBitmap(), isBanner, Color(tileColor(px)), Color(glowColor(px))).also { artCache.put(key, it) }
     }.getOrNull()
 }
 
@@ -105,7 +108,10 @@ fun AppTile(
     var focused by remember { mutableStateOf(false) }
     // Unfocused tiles sit slightly back so a white banner never glares on the dark page.
     val dim by animateFloatAsState(if (focused) 0f else 1f, CrushMotion.fade(200), label = "dim")
+    val glow = art?.glow ?: CrushColors.Accent
+    LaunchedEffect(focused, glow) { if (focused) Ambient.color = glow }
     CrushCard(
+        glow = glow,
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier

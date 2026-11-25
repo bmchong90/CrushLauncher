@@ -1,5 +1,7 @@
 package com.crushlauncher.content.feed
 
+import com.crushlauncher.ui.home.rememberCardImage
+import com.crushlauncher.ui.home.rememberGlow
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -130,7 +132,7 @@ fun FeedSection(active: Boolean) {
             )
             // No focusRestorer here: the items change with the chip, and its pinned item then crashes Compose on re-entry.
             else -> {
-                KeylineRow(cardWidth = feedCardWidth(LocalSizes.current.card)) {
+                KeylineRow(cardWidth = feedCardWidth(LocalSizes.current.card), active = active) {
                     items(items, key = { it.id }) { item ->
                         HeadlineCard(
                             item,
@@ -167,13 +169,16 @@ private fun feedCardWidth(card: Dp) = 240.dp * (card.value / 176f) // 240 x 120 
 @Composable
 private fun HeadlineCard(item: FeedItem, modifier: Modifier, onClick: () -> Unit, onFocused: () -> Unit) {
     val card = LocalSizes.current.card
+    var focused by remember { mutableStateOf(false) }
+    val glow = rememberGlow(item.imageUrl, focused)
     CrushCard(
+        glow = glow,
         onClick = onClick,
-        modifier = modifier.width(feedCardWidth(card)).height(feedCardWidth(card) / 2).semantics { contentDescription = item.title }.onFocusChanged { if (it.hasFocus) onFocused() },
+        modifier = modifier.width(feedCardWidth(card)).height(feedCardWidth(card) / 2).semantics { contentDescription = item.title }.onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
     ) {
         Box(Modifier.fillMaxSize()) {
             if (item.imageUrl != null) {
-                AsyncImage(item.imageUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                AsyncImage(rememberCardImage(item.imageUrl), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             } else {
                 Box(Modifier.fillMaxSize().background(tileFill))
                 if (card >= 160.dp) Box(Modifier.padding(start = CrushSpace.M, top = CrushSpace.M).width(20.dp).height(2.dp).background(CrushColors.Accent)) // no room for it on smaller cards

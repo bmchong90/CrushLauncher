@@ -84,6 +84,7 @@ import kotlin.random.Random
 /** One focus treatment for every tile, card and button: a critically damped scale, a light border and a soft glow. */
 object CrushFocus {
     const val Scale = 1.06f
+    const val CardScale = 1.12f
     private const val Pressed = 0.98f
     val TileShape = RoundedCornerShape(10.dp)
     fun border(shape: Shape = TileShape) = Border(BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)), shape = shape)
@@ -172,6 +173,7 @@ fun CrushCard(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     container: Color = CrushColors.Surface,
+    glow: Color = Color.White,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -179,7 +181,7 @@ fun CrushCard(
         Card(
             onClick = onClick,
             onLongClick = onLongClick,
-            modifier = modifier.scaled(source),
+            modifier = modifier.scaled(source, CardScale),
             shape = CardDefaults.shape(TileShape),
             colors = CardDefaults.colors(
                 containerColor = container,
@@ -191,7 +193,7 @@ fun CrushCard(
             ),
             scale = CardDefaults.scale(focusedScale = 1f),
             border = CardDefaults.border(focusedBorder = border()),
-            glow = CardDefaults.glow(focusedGlow = Glow),
+            glow = CardDefaults.glow(focusedGlow = Glow(glow.copy(alpha = 0.55f), 22.dp)),
             interactionSource = source,
             content = content,
         )

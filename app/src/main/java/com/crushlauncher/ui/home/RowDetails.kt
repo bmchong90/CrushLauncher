@@ -1,5 +1,9 @@
 package com.crushlauncher.ui.home
 
+import coil.size.Scale
+import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -89,19 +93,20 @@ fun RowDetails(active: Boolean, details: () -> Details?) {
 
 /** The focused card of a row goes to the left keyline and the row scrolls under it. */
 @OptIn(ExperimentalFoundationApi::class)
-private class KeylineSpec(private val px: Float) : BringIntoViewSpec {
+private class KeylineSpec(private val px: Float, private val card: Float) : BringIntoViewSpec {
     override val scrollAnimationSpec get() = CrushMotion.snap<Float>()
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = offset - px
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = offset + (size - card) / 2 - px // by the centre: the bounds grow with the focus scale
 }
 
 /** A row of cards that keeps the focused one at the screen padding; the end padding lets even the last card get there. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun KeylineRow(cardWidth: Dp, modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
+fun KeylineRow(cardWidth: Dp, modifier: Modifier = Modifier, active: Boolean = false, content: LazyListScope.() -> Unit) {
     val edge = with(LocalDensity.current) { CrushDims.ScreenPadding.toPx() }
-    val spec = remember(edge) { KeylineSpec(edge) }
+    val card = with(LocalDensity.current) { cardWidth.toPx() }
+    val spec = remember(edge, card) { KeylineSpec(edge, card) }
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
-        BoxWithConstraints {
+        BoxWithConstraints(Modifier.activeRow(active)) {
             LazyRow(
                 modifier = modifier,
                 contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = (maxWidth - CrushDims.ScreenPadding - cardWidth).coerceAtLeast(CrushDims.ScreenPadding), top = CrushSpace.S, bottom = CrushSpace.S),
@@ -110,4 +115,31 @@ fun KeylineRow(cardWidth: Dp, modifier: Modifier = Modifier, content: LazyListSc
             )
         }
     }
+}
+
+const val ACTIVE_ROW = 1.14f
+
+/**
+ * The active row's cards are larger than the others': scaled as a layer (nothing inside is laid out per frame) around the
+ * left keyline. It is measured narrower by the same factor, so its right end still meets the screen edge.
+ */
+@Composable
+fun Modifier.activeRow(active: Boolean): Modifier {
+    val s = animateFloatAsState(if (active) ACTIVE_ROW else 1f, CrushMotion.snap(), label = "active-row")
+    return layout { m, c ->
+        val left = CrushDims.ScreenPadding.roundToPx()
+        val w = if (active) left + ((c.maxWidth - left) / ACTIVE_ROW).roundToInt() else c.maxWidth
+        val p = m.measure(c.copy(minWidth = w, maxWidth = w))
+        layout(c.maxWidth, (p.height * s.value).roundToInt()) {
+            p.placeWithLayer(0, 0) { scaleX = s.value; scaleY = s.value; transformOrigin = TransformOrigin(left.toFloat() / w, 0f) }
+        }
+    }
+}
+
+/** Decoded larger than the card is laid out, so the active row's and the focused card's scale stay sharp. */
+@Composable
+fun rememberCardImage(url: String?): ImageRequest {
+    val context = LocalContext.current
+    val px = with(LocalDensity.current) { (LocalSizes.current.card * 1.4f * ACTIVE_ROW).roundToPx() }
+    return remember(url, px) { ImageRequest.Builder(context).data(url).size(px, px * 9 / 16).scale(Scale.FILL).build() }
 }

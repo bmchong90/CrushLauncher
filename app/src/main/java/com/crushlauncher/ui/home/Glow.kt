@@ -1,0 +1,99 @@
+package com.crushlauncher.ui.home
+
+import android.graphics.drawable.BitmapDrawable
+import android.util.LruCache
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushMotion
+import com.crushlauncher.ui.theme.grain
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+/** Colour of the focused card, for the light behind the rows. */
+object Ambient {
+    var color by mutableStateOf(CrushColors.Accent)
+}
+
+/** The picture's dominant colour (its vivid pixels count most), brightened to glow; a soft white for a grey picture. Opaque ARGB. */
+fun glowColor(pixels: IntArray): Int {
+    var r = 0.0; var g = 0.0; var b = 0.0; var sum = 0.0
+    for (p in pixels) {
+        val pr = (p shr 16) and 0xFF; val pg = (p shr 8) and 0xFF; val pb = p and 0xFF
+        val hi = maxOf(pr, pg, pb)
+        if ((p ushr 24) < 128 || hi < 24) continue // see-through and near-black pixels have no colour to give
+        val k = (hi - minOf(pr, pg, pb)).toDouble() * hi
+        r += pr * k; g += pg * k; b += pb * k; sum += k
+    }
+    val hi = if (sum == 0.0) 0.0 else maxOf(r, g, b) / sum
+    val lo = if (sum == 0.0) 0.0 else minOf(r, g, b) / sum
+    if (hi == 0.0 || (hi - lo) / hi < 0.12) return 0xFFDCDCE0.toInt()
+    fun ch(c: Double) = ((c / sum - lo * 0.7) / (hi - lo * 0.7) * 235).roundToInt() // less of what all channels share: mixed pictures stay colourful
+    return (0xFF shl 24) or (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
+}
+
+private val cache = LruCache<String, Color>(120)
+
+/** Glow colour of [url], looked up (a tiny decode) only while [focused]; the accent until it is known or when there is no picture. */
+@Composable
+fun rememberGlow(url: String?, focused: Boolean): Color {
+    val context = LocalContext.current
+    val color by produceState(url?.let(cache::get) ?: CrushColors.Accent, url, focused) {
+        if (!focused) return@produceState
+        value = if (url == null) CrushColors.Accent else cache.get(url) ?: run {
+            delay(80) // not for every card a held key runs past
+            val res = context.imageLoader.execute(ImageRequest.Builder(context).data(url).size(32).allowHardware(false).build())
+            val bmp = ((res as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
+            if (bmp == null) CrushColors.Accent else withContext(Dispatchers.Default) {
+                val px = IntArray(bmp.width * bmp.height)
+                bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                Color(glowColor(px))
+            }.also { cache.put(url, it) }
+        }
+        Ambient.color = value
+    }
+    return color
+}
+
+/** Behind the rows once the open area is gone: a deep wash and two soft pools of light in the focused card's colour. */
+@Composable
+fun RowsBackdrop(open: State<Float>) {
+    val tint = animateColorAsState(Ambient.color, CrushMotion.fade(1200), label = "ambient")
+    Spacer(
+        Modifier.fillMaxSize().graphicsLayer { alpha = (1f - open.value).coerceIn(0f, 1f) }
+            .drawWithCache {
+                val wash = Brush.verticalGradient(listOf(Color(0xFF12151D), Color(0xFF0B0D13)))
+                onDrawBehind { drawRect(wash, alpha = 0.75f) }
+            }
+            .drawBehind {
+                val c = lerp(tint.value, CrushColors.Background, 0.45f)
+                fun pool(x: Float, y: Float, r: Float, a: Float) = drawRect(
+                    Brush.radialGradient(0f to c.copy(alpha = a), 0.5f to c.copy(alpha = a * 0.4f), 1f to Color.Transparent, center = Offset(size.width * x, size.height * y), radius = size.width * r),
+                )
+                pool(0.12f, 0.2f, 0.65f, 0.26f)
+                pool(0.95f, 0.95f, 0.6f, 0.16f)
+            }
+            .grain(0.04f), // keeps the soft gradients from banding
+    )
+}
