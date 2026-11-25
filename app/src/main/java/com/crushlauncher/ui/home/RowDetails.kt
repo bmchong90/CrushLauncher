@@ -54,28 +54,33 @@ import kotlin.math.roundToInt
 /** What sits under the focused card: a title, one dim meta line, a short description. Any part may be missing. */
 data class Details(val title: String, val meta: String?, val body: String?)
 
-private val BELOW = CrushSpace.L // air between the active row and the next one
+/** The lines a row's details can need beyond the title: one meta line, up to [body] description lines. */
+data class DetailShape(val meta: Boolean, val body: Int)
+
+fun detailLines(items: List<Details>) = DetailShape(items.any { !it.meta.isNullOrEmpty() }, if (items.any { !it.body.isNullOrEmpty() }) 2 else 0)
+
+private val BELOW =CrushSpace.L // air between the active row and the next one
 private val SMALL = 13.sp // meta and description
 private const val LINE = 1.25f // every details text uses this line height, so the block's height can be worked out
 private fun TextUnit.line() = (value * LINE).sp
 
 /**
  * The details block of a row. It opens while the row is [active] and has something to show, and closes otherwise; the height is
- * read in layout, so the animation never recomposes anything. The block is as tall as its three lines at the current
- * text sizes whatever is missing, so moving between cards never shifts the rows below. A new card's text cross-fades
+ * read in layout, so the animation never recomposes anything. The block is as tall as the lines the row's [shape] needs at the
+ * current text sizes whatever a card is missing, so moving between cards never shifts the rows below. A new card's text cross-fades
  * after a short pause, so holding RIGHT does not flicker.
  */
 @Composable
-fun RowDetails(active: Boolean, details: () -> Details?) {
+fun RowDetails(active: Boolean, shape: DetailShape, details: () -> Details?) {
     // Only the active row has the block composed (a closing one a moment longer, to collapse): the others reserve nothing and cost nothing.
     var present by remember { mutableStateOf(active) }
     if (active) present = true
     LaunchedEffect(active) { if (!active) { delay(400); present = false } }
-    if (present) DetailsBlock(active, details)
+    if (present) DetailsBlock(active, shape, details)
 }
 
 @Composable
-private fun DetailsBlock(active: Boolean, details: () -> Details?) {
+private fun DetailsBlock(active: Boolean, shape: DetailShape, details: () -> Details?) {
     val d = details()
     val target = if (active && d != null) 1f else 0f
     val open = remember { Animatable(0f) }
@@ -85,7 +90,7 @@ private fun DetailsBlock(active: Boolean, details: () -> Details?) {
         if (d != null) { if (shown != null) delay(80); shown = d }
     }
     val title = LocalSizes.current.title * 0.72f // quieter than a headline: the card itself is the subject
-    val height = with(LocalDensity.current) { (title.value * LINE + SMALL.value * LINE * 3).sp.toDp() } + CrushSpace.Xs + CrushSpace.M + BELOW
+    val height = with(LocalDensity.current) { (title.value * LINE + SMALL.value * LINE * ((if (shape.meta) 1 else 0) + shape.body)).sp.toDp() } + CrushSpace.Xs + CrushSpace.M + BELOW
     Column(
         Modifier.fillMaxWidth()
             .clipToBounds() // before the layout, so it clips to the animated size

@@ -60,6 +60,7 @@ import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.home.Details
 import com.crushlauncher.ui.home.KeylineRow
 import com.crushlauncher.ui.home.RowDetails
+import com.crushlauncher.ui.home.detailLines
 import com.crushlauncher.ui.theme.CrushButton
 import com.crushlauncher.ui.theme.CrushCard
 import com.crushlauncher.ui.theme.CrushColors
@@ -148,7 +149,7 @@ fun FeedSection(active: Boolean, details: Boolean = true, firstChip: Modifier = 
                         }
                     }
                 }
-                RowDetails(active && details) { focused ?: items.firstOrNull()?.let(::detailsOf) } // on a chip: the first headline, so the rows below stay put
+                RowDetails(active && details, remember(items) { detailLines(items.map(::detailsOf)) }) { focused ?: items.firstOrNull()?.let(::detailsOf) } // on a chip: the first headline, so the rows below stay put
             }
         }
     }

@@ -415,7 +415,8 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        RowDetails(on && details) { focused?.let { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description) } }
+                        val shape = remember(row.items) { detailLines(row.items.map { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description) }) }
+                        RowDetails(on && details, shape) { focused?.let { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description) } }
                     }
                 }
             } }
@@ -504,9 +505,6 @@ private fun Modifier.softLight() = drawWithCache {
     onDrawBehind { drawRect(b) }
 }
 
-/** Real width / height of decoded art by url, so a card scrolled back into view does not flash cropped first. */
-private val realRatios = android.util.LruCache<String, Float>(200)
-
 private val tileFill =Brush.linearGradient(listOf(CrushColors.SurfaceHigh, CrushColors.Surface))
 
 /**
@@ -519,8 +517,6 @@ private fun ContentCard(item: ContentItem, height: Dp, focusScale: Float, images
     val small = width < 130.dp // the tile text has to fit a 120 dp card
     var focused by remember { mutableStateOf(false) }
     val glow = if (focused) rememberGlow(item.imageUrl) else CrushColors.Accent // the colour is only looked up for the focused card
-    // The real shape of the art, once decoded: art far from the declared shape is shown whole on the card's surface, never cropped.
-    var real by remember(item.imageUrl) { mutableFloatStateOf(item.imageUrl?.let(realRatios::get) ?: 0f) }
     CrushCard(
         glow = glow,
         focusScale = focusScale,
@@ -532,11 +528,7 @@ private fun ContentCard(item: ContentItem, height: Dp, focusScale: Float, images
         if (item.imageUrl != null) {
             AsyncImage(
                 remember(item.imageUrl, images) { images.request(item.imageUrl) }, null, Modifier.fillMaxSize(),
-                contentScale = if (needsFit(real, item.ratio)) ContentScale.Fit else ContentScale.Crop,
-                onSuccess = { s ->
-                    val d = s.result.drawable
-                    if (d.intrinsicHeight > 0) { real = d.intrinsicWidth.toFloat() / d.intrinsicHeight; realRatios.put(item.imageUrl, real) }
-                },
+                contentScale = ContentScale.Crop,
             )
         } else {
             Box(Modifier.fillMaxSize().background(tileFill))
