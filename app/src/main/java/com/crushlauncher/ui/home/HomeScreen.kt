@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +66,8 @@ import com.crushlauncher.apps.MenuDialog
 import com.crushlauncher.data.AppRow
 import com.crushlauncher.content.ContentItem
 import com.crushlauncher.content.ContentRow
+import com.crushlauncher.content.feed.FeedSection
+import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.widgets.LiveStrip
 import com.crushlauncher.update.UpdateBadge
@@ -105,6 +108,7 @@ fun HomeScreen(
     onHideItem: (String) -> Unit,
     resetSignal: Int = 0,
 ) {
+    val context = LocalContext.current
     val sections = remember(apps, favorites, recents, appRows, showRecents) {
         val byPkg = apps.associateBy { it.packageName }
         fun resolve(pkgs: List<String>) = pkgs.mapNotNull { byPkg[it] }
@@ -114,6 +118,7 @@ fun HomeScreen(
             appRows.forEach { r -> resolve(r.packages).takeIf { it.isNotEmpty() }?.let { add(AppSection(r.id, r.name, it)) } }
         }
     }
+    val feedOn = remember { Prefs(context) }.string("feed.enabled", "false").collectAsState("false").value == "true"
     var inContent by remember { mutableStateOf(false) }
     var hero by remember { mutableStateOf<HeroState?>(null) }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
@@ -222,6 +227,9 @@ fun HomeScreen(
                             }
                         }
                     }
+                }
+                if (feedOn) item(key = "feed") {
+                    FeedSection(onFocused = { inContent = true }, onPreview = { hero = it })
                 }
                 items(rows, key = { it.id }) { row ->
                     Column {

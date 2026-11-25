@@ -147,7 +147,7 @@ fun LiveStripSettings() {
 }
 
 @Composable
-private fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+internal fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     BasicTextField(
         value = value,

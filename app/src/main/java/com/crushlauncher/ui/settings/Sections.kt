@@ -40,6 +40,7 @@ import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import com.crushlauncher.apps.AppEntry
 import com.crushlauncher.apps.ManageAppsSettings
+import com.crushlauncher.content.feed.FeedSettings
 import com.crushlauncher.content.tvprovider.ChannelSettings
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.dream.ScreensaverSettings
@@ -53,6 +54,7 @@ fun defaultSections(allApps: List<AppEntry>) = listOf(
     SettingsSection("general", "General") { GeneralSettings() },
     SettingsSection("appearance", "Appearance") { AppearanceSettings() },
     SettingsSection("livestrip", "Live strip") { LiveStripSettings() },
+    SettingsSection("feed", "Feed") { FeedSettings() },
     SettingsSection("channels", "Channels") { ChannelSettings() },
     SettingsSection("apps", "Apps") { ManageAppsSettings(allApps) },
     SettingsSection("screensaver", "Screensaver") { ScreensaverSettings() },

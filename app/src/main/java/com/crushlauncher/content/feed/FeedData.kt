@@ -1,0 +1,77 @@
+package com.crushlauncher.content.feed
+
+import android.util.Log
+import com.crushlauncher.ui.widgets.httpGet
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+
+private const val TAG = "FeedData"
+private const val EVERY_MS = 15 * 60_000L
+const val FEED_ALL = "all"
+private const val UA = "CrushLauncher/1.0 (Android TV launcher; reads public feeds)"
+private const val BSKY = "https://public.api.bsky.app/xrpc/app.bsky.feed."
+private const val HOT = "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot"
+
+/** Process-level cache so the feed shows its last items the moment it reappears. */
+object FeedData {
+    /** Items for one source, newest request's result; an empty list means "asked, got nothing". */
+    private val _items = MutableStateFlow<Map<String, List<FeedItem>>>(emptyMap())
+    val items: StateFlow<Map<String, List<FeedItem>>> = _items
+
+    /** Selected chip, kept here so it survives the section leaving composition. */
+    val selected = MutableStateFlow(FEED_ALL)
+
+    // Attempt times (not success times) so a failing endpoint is not retried faster than its interval.
+    // The key includes the value, so editing a source's feed URL means a fresh fetch.
+    private val attempt = ConcurrentHashMap<String, Long>()
+
+    suspend fun refresh(sources: List<FeedSource>) {
+        val now = System.currentTimeMillis()
+        val due = sources.filter { now - (attempt["${it.id}|${it.value}"] ?: 0L) >= EVERY_MS }
+        if (due.isEmpty()) return
+        due.forEach { attempt["${it.id}|${it.value}"] = now }
+        val fresh = try {
+            coroutineScope { due.map { s -> async { s.id to fetch(s) } }.awaitAll() }
+        } catch (e: CancellationException) {
+            due.forEach { attempt.remove("${it.id}|${it.value}") } // no answer yet: do not let the throttle hide the retry
+            throw e
+        }
+        // A failed fetch keeps what we had.
+        _items.value = _items.value + fresh.filter { (id, list) -> list.isNotEmpty() || id !in _items.value }
+    }
+
+    /** What the chip [selected] shows; null while nothing has been fetched for it yet. */
+    fun itemsFor(selected: String, sources: List<FeedSource>, all: Map<String, List<FeedItem>>): List<FeedItem>? =
+        if (selected == FEED_ALL) {
+            sources.mapNotNull { all[it.id] }.takeIf { it.isNotEmpty() || sources.isEmpty() }?.let { mergeItems(it) }
+        } else all[selected]?.let { mergeItems(listOf(it), perSource = 40) }
+}
+
+/** One source's items. Any failure (offline, 403/429, bad body) is an empty list. */
+internal suspend fun fetch(s: FeedSource): List<FeedItem> = withContext(Dispatchers.IO) {
+    try {
+        val v = s.value.trim()
+        when (s.type) {
+            "rss" -> parseFeed(httpGet(v, UA), s.id, s.name)
+            "reddit" -> parseFeed(httpGet("https://www.reddit.com/r/${v.removePrefix("r/")}/.rss", UA), s.id, s.name)
+            "bluesky" -> {
+                val url = if (v == "whats-hot") "${BSKY}getFeed?feed=$HOT&limit=20"
+                else "${BSKY}getAuthorFeed?actor=${URLEncoder.encode(v.removePrefix("@"), "UTF-8")}&limit=20"
+                parseBluesky(httpGet(url, UA), s.id)
+            }
+            else -> emptyList()
+        }
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Log.w(TAG, "${s.name} failed: ${e.message}")
+        emptyList()
+    }
+}

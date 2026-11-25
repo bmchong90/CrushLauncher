@@ -1,0 +1,161 @@
+package com.crushlauncher.content.feed
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FeedTest {
+    private val rss = """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel><title>T</title>
+<item>
+  <title><![CDATA[Thumb &amp; story]]></title>
+  <description><![CDATA[Leaked <b>data</b> reveal&nbsp;things &amp; more.]]></description>
+  <link>https://example.com/a?x=1&amp;y=2</link>
+  <pubDate>Wed, 25 Nov 2026 00:56:51 GMT</pubDate>
+  <media:thumbnail width="240" height="135" url="https://img.example.com/t.jpg"/>
+</item>
+<item>
+  <title>Enclosure story</title>
+  <description>Plain text</description>
+  <link>https://example.com/b</link>
+  <pubDate>Tue, 24 Nov 2026 16:09:29 -0500</pubDate>
+  <enclosure url="https://img.example.com/e.png" type="image/png" length="1"/>
+</item>
+<item>
+  <title>Html image story</title>
+  <description>&lt;p&gt;&lt;img src="https://img.example.com/i.jpg"&gt; Body text&lt;/p&gt;</description>
+  <link>https://example.com/c</link>
+</item>
+<item>
+  <title>No date no image</title>
+  <link>https://example.com/d</link>
+</item>
+<item><title>No link</title></item>
+<item>
+  <title>Hn</title>
+  <description><![CDATA[<p>Article URL: <a href="https://x.y">https://x.y</a></p>]]></description>
+  <link>https://x.y</link>
+</item>
+</channel></rss>"""
+
+    @Test fun rss() {
+        val r = parseFeed(rss, "s", "Src")
+        assertEquals(5, r.size) // the item without a link is dropped
+        assertEquals("Thumb & story", r[0].title)
+        assertEquals("Leaked data reveal things & more.", r[0].summary)
+        assertEquals("https://example.com/a?x=1&y=2", r[0].url)
+        assertEquals("https://img.example.com/t.jpg", r[0].imageUrl)
+        assertEquals(1_795_568_211_000L, r[0].publishedAt)
+        assertEquals("Src", r[0].sourceName)
+        assertEquals("https://img.example.com/e.png", r[1].imageUrl)
+        assertEquals(1_795_554_569_000L, r[1].publishedAt)
+        assertEquals("https://img.example.com/i.jpg", r[2].imageUrl)
+        assertEquals("Body text", r[2].summary)
+        assertEquals(0L, r[2].publishedAt)
+        assertNull(r[3].imageUrl)
+        assertEquals("", r[3].summary)
+        assertEquals("", r[4].summary) // hnrss link dump
+    }
+
+    @Test fun longSummaryIsTrimmed() {
+        val xml = "<rss><channel><item><title>t</title><link>https://a.b/c</link><description>${"word ".repeat(200)}</description></item></channel></rss>"
+        val s = parseFeed(xml, "s", "S")[0].summary
+        assertTrue(s.length <= 300 && s.endsWith("…"))
+    }
+
+    @Test fun atom() {
+        val xml = """<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+<title>r/news</title>
+<entry>
+  <title>Reddit post</title>
+  <link href="https://www.reddit.com/r/news/comments/1/post/"/>
+  <updated>2026-11-25T08:00:00+00:00</updated>
+  <content type="html">&lt;table&gt;&lt;tr&gt;&lt;td&gt;&lt;a href="x"&gt;&lt;img src="https://i.redd.it/p.jpg" /&gt;&lt;/a&gt;&lt;/td&gt;&lt;td&gt;Some body&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</content>
+</entry>
+<entry>
+  <title>Undated</title>
+  <link rel="alternate" href="https://example.com/u"/>
+  <link rel="replies" href="https://example.com/replies"/>
+  <summary>Sum</summary>
+</entry>
+</feed>"""
+        val r = parseFeed(xml, "r", "News")
+        assertEquals(2, r.size)
+        assertEquals("https://i.redd.it/p.jpg", r[0].imageUrl)
+        assertEquals("Some body", r[0].summary)
+        assertEquals(1_795_593_600_000L, r[0].publishedAt)
+        assertEquals("https://example.com/u", r[1].url)
+        assertEquals(0L, r[1].publishedAt)
+        assertEquals("Sum", r[1].summary)
+    }
+
+    @Test fun badInput() {
+        assertTrue(parseFeed("not xml", "s", "S").isEmpty())
+        assertTrue(parseFeed("", "s", "S").isEmpty())
+        assertTrue(parseFeed("""<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><rss><channel><item><title>&e;</title><link>https://a.b</link></item></channel></rss>""", "s", "S").isEmpty())
+        assertTrue(parseBluesky("{}", "b").isEmpty())
+        assertTrue(parseBluesky("garbage", "b").isEmpty())
+    }
+
+    @Test fun bluesky() {
+        val json = """{"feed":[
+          {"post":{"uri":"at://did:plc:abc/app.bsky.feed.post/3kxyz","author":{"handle":"a.bsky.social","displayName":"Ann"},
+            "record":{"text":"First line\nmore detail here","createdAt":"2026-11-25T07:20:46.351Z"},
+            "embed":{"${'$'}type":"app.bsky.embed.images#view","images":[{"thumb":"https://cdn.bsky.app/img/t.jpg","fullsize":"https://cdn.bsky.app/img/f.jpg"}]},
+            "indexedAt":"2026-11-25T07:20:47.043Z"}},
+          {"post":{"uri":"at://did:plc:def/app.bsky.feed.post/3kabc","author":{"handle":"b.bsky.social"},
+            "record":{"text":"Link post","createdAt":"2026-11-25T05:54:59.140Z"},
+            "embed":{"${'$'}type":"app.bsky.embed.external#view","external":{"uri":"https://e.com","title":"T","description":"Ext desc","thumb":"https://cdn.bsky.app/img/x.jpg"}}}},
+          {"post":{"uri":"at://did:plc:ghi/app.bsky.feed.post/3kno","author":{"handle":"c.bsky.social"},"record":{"text":""}}},
+          {"nonsense":1}
+        ]}"""
+        val r = parseBluesky(json, "bsky")
+        assertEquals(2, r.size)
+        assertEquals("First line", r[0].title)
+        assertEquals("First line more detail here", r[0].summary)
+        assertEquals("Ann", r[0].sourceName)
+        assertEquals("https://bsky.app/profile/a.bsky.social/post/3kxyz", r[0].url)
+        assertEquals("https://cdn.bsky.app/img/t.jpg", r[0].imageUrl)
+        assertEquals(1_795_591_246_351L, r[0].publishedAt)
+        assertEquals("b.bsky.social", r[1].sourceName) // no display name: the handle
+        assertEquals("Ext desc", r[1].summary)
+        assertEquals("https://cdn.bsky.app/img/x.jpg", r[1].imageUrl)
+    }
+
+    private fun item(url: String, at: Long, src: String = "s") = FeedItem(url, url, "", url, null, src, src, at)
+
+    @Test fun merge() {
+        val a = listOf(item("u1", 100), item("u2", 300), item("dup", 50))
+        val b = listOf(item("dup", 400, "b"), item("u3", 200, "b"))
+        assertEquals(listOf("dup", "u2", "u3", "u1"), mergeItems(listOf(a, b)).map { it.url })
+        assertEquals("b", mergeItems(listOf(a, b)).first().sourceId) // the newest copy of a duplicate wins
+        val many = listOf((1..60).map { item("m$it", it.toLong()) })
+        assertEquals(40, mergeItems(many, perSource = 60).size)
+        assertEquals(15, mergeItems(many).size)
+        assertEquals("m15", mergeItems(many).first().url) // per source = feed order, first 15
+    }
+
+    @Test fun age() {
+        val now = 10_000_000_000L
+        assertEquals("", relativeAge(0, now))
+        assertEquals("now", relativeAge(now - 30_000, now))
+        assertEquals("now", relativeAge(now + 5_000, now))
+        assertEquals("5m", relativeAge(now - 5 * 60_000, now))
+        assertEquals("2h", relativeAge(now - 150 * 60_000, now))
+        assertEquals("3d", relativeAge(now - 3 * 24 * 3_600_000L, now))
+        assertEquals("2mo", relativeAge(now - 65 * 24 * 3_600_000L, now))
+    }
+
+    @Test fun sourcesRoundTrip() {
+        val list = listOf(FeedSource("1", "Mine", "reddit", "worldnews"), FeedSource("2", "Feed", "rss", "https://a.b/rss"))
+        assertEquals(list, parseSources(encodeSources(list)))
+        assertEquals(DEFAULT_FEED_SOURCES, parseSources(DEFAULT_SOURCES_JSON))
+        assertEquals(emptyList<FeedSource>(), parseSources("[]"))
+        assertEquals(DEFAULT_FEED_SOURCES, parseSources("{corrupt"))
+        assertEquals(DEFAULT_FEED_SOURCES, parseSources(""))
+        assertEquals(list.take(1), parseSources("""[{"id":"1","name":"Mine","type":"reddit","value":"worldnews"},{"id":"2","name":"x","type":"twitter","value":"y"}]"""))
+    }
+}
