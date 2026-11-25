@@ -1,5 +1,14 @@
 package com.crushlauncher.apps
 
+import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Glow
+import androidx.tv.material3.Surface
+
 import androidx.compose.runtime.LaunchedEffect
 import com.crushlauncher.ui.home.glowColor
 import com.crushlauncher.ui.home.Ambient
@@ -135,6 +144,77 @@ fun AppTile(
                 }
             }
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim }.background(Color.Black.copy(alpha = 0.2f)))
+        }
+    }
+}
+
+/** Phone-style icons: the launcher icon drawn as a rounded square, decoded at 1.5x the 2x size of its 56 dp. Cleared with [artCache]. */
+internal val phoneIconCache = LruCache<String, ImageBitmap>(60)
+private const val PHONE_ICON_PX = 168
+internal val PhoneIconDp = 56.dp
+private val PhoneTileDp = 84.dp
+
+/** Blocking: call off the main thread. An adaptive icon is drawn as its two layers and cropped to the visible 72/108, so the mask is ours, not the system's. */
+private fun loadPhoneIcon(context: Context, packageName: String, intent: Intent?): ImageBitmap? {
+    phoneIconCache.get(packageName)?.let { return it }
+    val pm = context.packageManager
+    return runCatching {
+        val launch = intent ?: pm.getLeanbackLaunchIntentForPackage(packageName) ?: pm.getLaunchIntentForPackage(packageName)
+        val d = runCatching { launch?.let { pm.getActivityIcon(it) } }.getOrNull() ?: pm.getApplicationIcon(packageName)
+        val bmp = if (d is AdaptiveIconDrawable) {
+            val full = PHONE_ICON_PX * 3 / 2
+            val c = Bitmap.createBitmap(full, full, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(c)
+            listOf(d.background, d.foreground).forEach { it?.setBounds(0, 0, full, full); it?.draw(canvas) }
+            Bitmap.createBitmap(c, full / 6, full / 6, PHONE_ICON_PX, PHONE_ICON_PX)
+        } else d.toBitmap(PHONE_ICON_PX, PHONE_ICON_PX)
+        bmp.asImageBitmap().also { phoneIconCache.put(packageName, it) }
+    }.getOrNull()
+}
+
+/** The phone-style twin of [AppTile]: same click, long press, focus and ambient colour; the app's icon and its name beneath. */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun AppIconTile(
+    app: AppEntry,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
+    onFocused: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val icon by produceState<ImageBitmap?>(phoneIconCache.get(app.packageName), app.packageName) {
+        value = withContext(Dispatchers.IO) { loadPhoneIcon(context, app.packageName, app.launchIntent) }
+    }
+    val art by produceState<AppArt?>(artCache.get(app.packageName), app.packageName) {
+        value = withContext(Dispatchers.IO) { loadAppArt(context, app.packageName, app.launchIntent) }
+    }
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.18f else 1f, CrushMotion.snap(), label = "icon-scale")
+    val ratio = LocalSizes.current.card / 144.dp // rows resized in the row menu scale their icons too
+    val glow = art?.glow ?: CrushColors.Accent
+    LaunchedEffect(focused, glow) { if (focused) Ambient.color = glow }
+    Surface(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = modifier.width(PhoneTileDp * ratio).graphicsLayer { scaleX = scale; scaleY = scale }
+            .onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent, focusedContainerColor = Color.Transparent, pressedContainerColor = Color.Transparent,
+            contentColor = CrushColors.Text, focusedContentColor = CrushColors.Text, pressedContentColor = CrushColors.Text,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(glow.copy(alpha = 0.2f), 18.dp)),
+    ) {
+        Column(Modifier.padding(vertical = CrushSpace.S), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(CrushSpace.S - 2.dp)) {
+            Box(Modifier.size(PhoneIconDp * ratio).clip(RoundedCornerShape(12.dp * ratio))) { // the space is kept while the icon loads
+                icon?.let { Image(it, null, Modifier.fillMaxSize()) }
+            }
+            Text(
+                app.label, fontSize = CrushType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                color = if (focused) CrushColors.Text else CrushColors.TextDim, modifier = Modifier.padding(horizontal = CrushSpace.Xs),
+            )
         }
     }
 }

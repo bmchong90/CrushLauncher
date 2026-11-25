@@ -80,6 +80,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.crushlauncher.apps.AppEntry
 import com.crushlauncher.apps.AppMenu
+import com.crushlauncher.apps.AppIconTile
 import com.crushlauncher.apps.AppTile
 import com.crushlauncher.apps.MenuButton
 import com.crushlauncher.apps.MenuDialog
@@ -165,7 +166,9 @@ fun HomeScreen(
             appRows.forEach { r -> resolve(r.packages).takeIf { it.isNotEmpty() }?.let { add(AppSection(r.id, r.name, it)) } }
         }
     }
-    val feedOn = remember { Prefs(context) }.string("feed.enabled", "false").collectAsState("false").value == "true"
+    val prefs = remember { Prefs(context) }
+    val feedOn = prefs.string("feed.enabled", "false").collectAsState("false").value == "true"
+    val globalIcons = prefs.string("apps.style", "cards").collectAsState("cards").value == "icons"
     val rowKeys = sections.map { it.id } + (if (feedOn) listOf("feed") else emptyList()) + rows.map { it.id }
     var focusedRow by remember { mutableStateOf<String?>(null) }
     val focusedIndex = rowKeys.indexOf(focusedRow).coerceAtLeast(0)
@@ -311,13 +314,8 @@ fun HomeScreen(
                                 if (section.id == rescueRow && i == rescueIdx.coerceAtMost(section.apps.lastIndex)) {
                                     mod = mod.focusRequester(rescue)
                                 }
-                                AppTile(
-                                    app = app,
-                                    onClick = { onLaunch(app) },
-                                    onLongClick = { menuApp = app },
-                                    onFocused = { lastTile[0] = id },
-                                    modifier = mod,
-                                )
+                                if (globalIcons) AppIconTile(app, { onLaunch(app) }, { menuApp = app }, { lastTile[0] = id }, mod)
+                                else AppTile(app, { onLaunch(app) }, { menuApp = app }, { lastTile[0] = id }, mod)
                             }
                         }
                     }

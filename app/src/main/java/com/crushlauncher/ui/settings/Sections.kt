@@ -114,6 +114,7 @@ fun AppearanceSettings() {
         SizeChoice("Title size", "size.title")
         SizeChoice("Text size", "size.text")
         SizeChoice("Card size", "size.cards")
+        SizeChoice("App rows (Favorites, Recent, custom rows)", "apps.style", listOf("Cards" to "cards", "Icons" to "icons"), { if (it == "icons") 1 else 0 })
         SizeChoice("Open area (above the rows)", "home.openArea", listOf("Article" to "headlines", "Empty" to "empty"), { if (it == "empty") 1 else 0 })
         Text("Home wallpaper (shown when there is no artwork)", fontSize = CrushType.Body)
         val active = (parseWallpaper(current) as? Wallpaper.Preset)?.preset
