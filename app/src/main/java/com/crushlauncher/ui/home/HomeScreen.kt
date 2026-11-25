@@ -104,6 +104,8 @@ import com.crushlauncher.update.UpdateBadge
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 
@@ -174,7 +176,14 @@ fun HomeScreen(
     val rescue = remember { FocusRequester() }
     val firstApps = sections.first().apps
 
-    LaunchedEffect(focusedIndex) { listState.animateScrollToItem(focusedIndex) }
+    LaunchedEffect(focusedIndex) {
+        // The list's own focus handling can cancel this scroll (seen while the open area collapses), leaving the row off the keyline.
+        repeat(20) { // bounded: a row that cannot reach the keyline must not spin
+            if (listState.firstVisibleItemIndex == focusedIndex && listState.firstVisibleItemScrollOffset == 0) return@LaunchedEffect
+            try { listState.animateScrollToItem(focusedIndex) } catch (e: CancellationException) { ensureActive() }
+            awaitFrame()
+        }
+    }
     // Initial focus, and again whenever HOME is pressed.
     LaunchedEffect(firstApps.isNotEmpty(), resetSignal) {
         if (firstApps.isEmpty()) return@LaunchedEffect

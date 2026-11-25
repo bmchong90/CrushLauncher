@@ -92,14 +92,14 @@ object CrushDims {
 }
 
 /** Settings > Appearance > Size: the title text, all other text (a scale), the card width and everything at once ([overall]). */
-data class CrushSizes(val title: TextUnit = 28.sp, val textScale: Float = 1f, val card: Dp = 144.dp, val overall: Float = 0.8f)
+data class CrushSizes(val title: TextUnit = 20.sp, val textScale: Float = 1f, val card: Dp = 144.dp, val overall: Float = 0.8f)
 
 val LocalSizes = compositionLocalOf { CrushSizes() }
 
 /** The density before the text scale (the overall size included), for screens that keep their own text size (player, screensavers). */
 val LocalBaseDensity = staticCompositionLocalOf<Density?> { null }
 
-internal val TITLE_SP = listOf(24, 28, 36)
+internal val TITLE_SP = listOf(16, 20, 26)
 internal val TEXT_SCALE = listOf(0.9f, 1f, 1.15f)
 internal val CARD_DP = listOf(120, 144, 176)
 internal val OVERALL = listOf(0.7f, 0.8f, 0.9f, 1f)
