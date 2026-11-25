@@ -68,6 +68,7 @@ import androidx.tv.material3.Icon
 import com.crushlauncher.media.LocalMusicGlow
 import com.crushlauncher.media.Music
 import com.crushlauncher.media.rememberMusicGlow
+import com.crushlauncher.media.liquidGlass
 import com.crushlauncher.media.spinBrush
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
@@ -271,14 +272,7 @@ fun LiveBar(
                         }
                     }
                 }
-                .background(Color.Black.copy(alpha = 0.4f), shape)
-                .drawBehind {
-                    val o = shape.createOutline(size, layoutDirection, this)
-                    drawOutline(o, SolidColor(Color.Black), alpha = 0.3f * d.value) // docked: a little more opaque
-                    drawOutline(o, SolidColor(CrushColors.Hairline), style = Stroke(1.dp.toPx()))
-                    val b = o.bounds // glass() would draw its edge and highlight at the full width
-                    drawLine(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent), b.left, b.right), Offset(b.left + b.width * 0.06f, 0.5f), Offset(b.right - b.width * 0.06f, 0.5f), 1.5f)
-                }
+                .liquidGlass(shape, d, glow)
                 .onFocusChanged { onFocusInside(it.hasFocus) }
                 .focusProperties {
                     enter = {
@@ -288,13 +282,12 @@ fun LiveBar(
                 }
                 .focusGroup(),
         ) {
-            // Music echo in its own layer, so the bar's text is not re-recorded while it animates: a 5% tint and the card's arc at a third of its strength.
+            // Music echo in its own layer, so the bar's text is not re-recorded while it animates: the card's arc at a third of its strength (the palette tint is part of the glass).
             Box(
                 Modifier.matchParentSize().graphicsLayer {}.drawBehind {
                     val live = glow.live.value
                     if (live <= 0.001f) return@drawBehind
                     val o = shape.createOutline(size, layoutDirection, this)
-                    drawOutline(o, SolidColor(glow.c1.value), alpha = 0.05f * live)
                     val arc = 1f - d.value // docked: only the tint
                     if (arc > 0.01f) drawOutline(o, spinBrush(o.bounds.center, androidx.compose.ui.graphics.lerp(glow.c1.value, Color.White, 0.3f), glow.angle(), 0f, 0.35f / 3f * live * arc), style = Stroke(1.dp.toPx()))
                 },

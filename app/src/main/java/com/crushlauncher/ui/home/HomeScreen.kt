@@ -320,6 +320,7 @@ fun HomeScreen(
         // Keeps dim text readable over a bright photo (darker where the rows are); the light and the grain stop the dark page banding.
         Box(Modifier.fillMaxSize().softLight().background(wallpaperScrim).grain(0.045f))
         RowsBackdrop(open)
+        com.crushlauncher.media.MusicWash()
         MusicBackdrop()
         // Everything but the wallpaper slides right and steps back while the row menu bar is out; one layer, read at draw time.
         Box(Modifier.fillMaxSize().graphicsLayer { translationX = barPx * barShift.value; alpha = 1f - 0.45f * barShift.value }) {

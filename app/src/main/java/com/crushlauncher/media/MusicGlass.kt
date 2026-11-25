@@ -14,7 +14,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -40,6 +47,71 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+private fun RoundRect.shrink(d: Float): RoundRect {
+    fun c(r: CornerRadius) = CornerRadius(max(0f, r.x - d), max(0f, r.y - d))
+    return RoundRect(left + d, top + d, right - d, bottom - d, c(topLeftCornerRadius), c(topRightCornerRadius), c(bottomRightCornerRadius), c(bottomLeftCornerRadius))
+}
+
+/**
+ * The glass edge shared by the bar and the card, inside [rr]: a hairline brightest at the top, a thin inner glow band (light
+ * caught in a thick edge), a specular line along the top that fades towards the sides and a softer one along the bottom.
+ * [tint] colours the highlights, [k] scales them. Build it in a cache block; the result only draws.
+ */
+internal fun CacheDrawScope.glassRims(rr: RoundRect, tint: Color, k: Float, strength: Float = 1f): DrawScope.() -> Unit {
+    val hair = 1.dp.toPx()
+    val band = 3.dp.toPx()
+    val s = k * strength
+    val w = White(tint)
+    fun v(vararg stops: Pair<Float, Float>) = Brush.verticalGradient(*stops.map { it.first to tint.copy(alpha = it.second * s) }.toTypedArray(), startY = rr.top, endY = rr.bottom)
+    val edge = Path().apply { addRoundRect(rr.shrink(hair / 2)) }
+    val inner = Path().apply { addRoundRect(rr.shrink(hair + band / 2)) }
+    val edgeBrush = v(0f to 0.36f, 0.3f to 0.1f, 0.7f to 0.05f, 1f to 0.16f)
+    val bandBrush = v(0f to 0.16f, 0.5f to 0.03f, 1f to 0.09f)
+    val mt = max(rr.topLeftCornerRadius.x * 0.9f, (rr.right - rr.left) * 0.03f)
+    val mb = max(rr.bottomLeftCornerRadius.x * 0.9f, (rr.right - rr.left) * 0.03f)
+    fun line(m: Float, a: Float) = Brush.horizontalGradient(0f to Color.Transparent, 0.5f to w.copy(alpha = a * s), 1f to Color.Transparent, startX = rr.left + m, endX = rr.right - m)
+    val top = line(mt, 0.6f)
+    val bottom = line(mb, 0.22f)
+    val ty = rr.top + hair * 1.2f
+    val by = rr.bottom - hair * 1.5f
+    return {
+        drawPath(inner, bandBrush, style = Stroke(band))
+        drawPath(edge, edgeBrush, style = Stroke(hair))
+        drawLine(top, Offset(rr.left + mt, ty), Offset(rr.right - mt, ty), 1.5.dp.toPx(), StrokeCap.Round)
+        drawLine(bottom, Offset(rr.left + mb, by), Offset(rr.right - mb, by), 1.dp.toPx(), StrokeCap.Round)
+    }
+}
+
+private fun White(tint: Color) = lerp(tint, Color.White, 0.6f)
+
+/**
+ * The top bar's material: a translucent, very dark body (lighter at the top) with a hint of the music palette while it plays,
+ * two faint diagonal sheens and [glassRims]. [docked] (0..1) makes it a little more opaque. Drawn once per size and colour.
+ */
+fun Modifier.liquidGlass(shape: Shape, docked: State<Float>, glow: MusicGlow?): Modifier = drawWithCache {
+    val live = glow?.live?.value ?: 0f
+    val c1 = glow?.c1?.value ?: Color.White
+    val d = docked.value
+    val rr = (shape.createOutline(size, layoutDirection, this) as Outline.Rounded).roundRect
+    val body = Path().apply { addRoundRect(rr) }
+    val top = lerp(Color(0xFF1B2029), c1, 0.16f * live).copy(alpha = 0.44f + 0.1f * d)
+    val bottom = lerp(Color(0xFF05060A), c1, 0.1f * live).copy(alpha = 0.38f + 0.1f * d)
+    val fill = Brush.verticalGradient(listOf(top, bottom), startY = rr.top, endY = rr.bottom)
+    fun sheen(x: Float, a: Float) = Brush.linearGradient(
+        0f to Color.Transparent, 0.5f to Color.White.copy(alpha = a), 1f to Color.Transparent,
+        start = Offset(x - size.height * 0.5f, 0f), end = Offset(x + size.height * 0.5f, size.height),
+    )
+    val s1 = sheen(size.width * 0.18f, 0.06f)
+    val s2 = sheen(size.width * 0.7f, 0.03f)
+    val rims = glassRims(rr, lerp(Color.White, c1, 0.5f * live), 1f)
+    onDrawBehind {
+        drawPath(body, fill)
+        drawPath(body, s1)
+        drawPath(body, s2)
+        rims()
+    }
+}
 
 private const val TURN_SEC = 10f
 private const val ARC = 0.17f // half-width of the bright arc, in turns
@@ -131,7 +203,7 @@ fun Modifier.musicGlass(glow: MusicGlow, art: ImageBitmap?, radius: Dp = 16.dp):
         val g1 = softBrush(glow.c1.value)
         val g2 = softBrush(glow.c2.value)
         val arc = lerp(glow.c1.value, Color.White, 0.3f)
-        val shine = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.07f), 1f to Color.Transparent, startY = 0f, endY = size.height * 0.45f)
+        val rims = glassRims(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)), lerp(Color.White, glow.c1.value, 0.6f), glow.live.value, 1.25f)
         val dst = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
         onDrawBehind {
             val live = glow.live.value
@@ -140,7 +212,8 @@ fun Modifier.musicGlass(glow: MusicGlow, art: ImageBitmap?, radius: Dp = 16.dp):
             val t = glow.time.value
             val deg = glow.angle()
             art?.let { drawImage(it, dstSize = dst, alpha = 0.35f * live, filterQuality = FilterQuality.Low) }
-            drawRect(Color.Black.copy(alpha = 0.35f * live))
+            drawRect(Color.Black.copy(alpha = 0.3f * live))
+            drawRect(glow.c1.value.copy(alpha = 0.07f * live)) // a little more tint than the bar around it
             val k = max(size.width, size.height) * (0.55f + 0.12f * l.bass) / 1000f
             val a = (0.1f + 0.08f * (0.5f * l.bass + 0.5f * l.beat)) * live
             for ((i, b) in listOf(g1, g2).withIndex()) {
@@ -148,7 +221,7 @@ fun Modifier.musicGlass(glow: MusicGlow, art: ImageBitmap?, radius: Dp = 16.dp):
                     scale(k, k, Offset.Zero) { drawCircle(b, 1000f, Offset.Zero, alpha = a) }
                 }
             }
-            drawRect(shine, alpha = live)
+            rims()
             val ins = hair / 2
             drawRoundRect(
                 spinBrush(center, arc, deg, base = 0.08f * live, peak = 0.35f * live), Offset(ins, ins), Size(size.width - hair, size.height - hair),

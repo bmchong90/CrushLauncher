@@ -1,7 +1,12 @@
 package com.crushlauncher.media
 
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -97,7 +102,7 @@ internal fun rememberClock(active: Boolean = true): State<Float> {
         val start = androidx.compose.runtime.withFrameNanos { it } // counted from here: seconds since boot lose precision after days
         while (true) {
             androidx.compose.runtime.withFrameNanos { t.floatValue = base + (it - start) / 1e9f }
-            delay(30)
+            delay(33 - SystemClock.uptimeMillis() % 33) // wake on a shared 33 ms grid, so several clocks cost one frame, not several
         }
     }
     return t
@@ -205,18 +210,49 @@ fun MusicBackdrop(modifier: Modifier = Modifier) {
     val colors by Music.palette.collectAsState()
     val time = rememberClock(playing)
     val levels = rememberEased(rememberAudioLevels(), time)
-    val brushes = rememberRibbons(colors)
+    val n = colors.size.coerceAtLeast(1)
+    // Unit space: bright at the base (y = 0), transparent at the tip (y = -1), scaled to size at draw time.
+    val peaks = remember(colors) {
+        List(3) { Brush.verticalGradient(0f to Color.Transparent, 1f to colors.getOrElse(it % n) { Color.Gray }, startY = -1f, endY = 0f) }
+    }
     Canvas(modifier.fillMaxSize()) {
         val l = levels()
         val t = time.value
         val drive = (0.7f * l.bass + 0.2f * l.mid + 0.3f * l.beat).coerceIn(0f, 1f)
         val a = fade * (0.12f + 0.23f * drive) // calm range: about 0.12 at rest, 0.35 at the peak
-        for (i in 0 until 3) { // three layers, wide to narrow, breathing at their own rates
-            val half = size.width * (0.45f - 0.1f * i) * (1f + 0.06f * l.mid + 0.03f * sin(t * (0.23f + 0.11f * i) + i))
-            val high = size.height * (0.22f - 0.03f * i) * (1f + 0.5f * l.bass + 0.2f * l.beat)
-            translate(size.width / 2, size.height * 1.02f) {
-                scale(half / ORB, high / ORB, Offset.Zero) { drawCircle(brushes[i], ORB, Offset.Zero, alpha = a * (0.5f - 0.15f * i)) }
+        for (i in 0 until 3) { // three peaks, wide to narrow, each breathing at its own rate
+            val wide = size.width * (0.88f - 0.22f * i) * (1f + 0.05f * l.mid + 0.02f * sin(t * (0.23f + 0.11f * i) + i))
+            val tip = size.height * (0.10f + 0.20f * l.bass.coerceIn(0f, 1f) + 0.04f * l.beat) * (1f - 0.2f * i)
+            translate(size.width / 2, size.height) {
+                for (w in PEAK_WIDTHS) { // nested copies stand in for a feathered edge: no hard line anywhere
+                    scale(wide * w, tip, Offset.Zero) { drawPath(PeakPath, peaks[i], alpha = a * (0.5f - 0.15f * i) / 1.6f) }
+                }
             }
         }
     }
+}
+
+private val PEAK_WIDTHS = floatArrayOf(1f, 0.82f, 0.66f, 0.52f, 0.4f)
+
+/** Unit mountain: base from x = -0.5 to 0.5 on y = 0, concave flanks, a rounded tip near y = -1. */
+private val PeakPath = Path().apply {
+    moveTo(-0.5f, 0f)
+    cubicTo(-0.28f, 0f, -0.14f, -0.5f, -0.05f, -0.93f)
+    quadraticBezierTo(0f, -1.04f, 0.05f, -0.93f)
+    cubicTo(0.14f, -0.5f, 0.28f, 0f, 0.5f, 0f)
+    close()
+}
+
+/** A deep wash of the cover's dominant colour over the whole of Home's background: fades in with playback, holds while paused, fades out when stopped. */
+@Composable
+fun MusicWash() {
+    val context = LocalContext.current
+    val enabled by remember { Prefs(context).string("music.tintBackdrop", "true") }.collectAsState("true")
+    if (enabled != "true") return
+    MusicActive()
+    val on = Music.ready.collectAsState().value && Music.nowPlaying.collectAsState().value != null
+    val fade = animateFloatAsState(if (on) 1f else 0f, tween(1500), label = "wash")
+    val first = Music.palette.collectAsState().value.firstOrNull() ?: Color.Transparent
+    val c = animateColorAsState(lerp(first, Color.Black, 0.2f), tween(1500), label = "wash-c")
+    Spacer(Modifier.fillMaxSize().drawBehind { val f = fade.value; if (f > 0.001f) drawRect(c.value, alpha = 0.13f * f) })
 }

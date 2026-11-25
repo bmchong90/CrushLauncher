@@ -1,12 +1,7 @@
 package com.crushlauncher.media
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import kotlin.math.sin
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -98,13 +93,16 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
     val art = rememberTinyArt(if (glass) s?.artUrl else null)
     Box {
     // Own layer behind the group; as tall as the visible part of the bar (compact lines 1-2, or all four lines when expanded).
-    if (glass && glow != null) Box(
-        Modifier.matchParentSize().layout { m, c ->
-            val h = lerp((StripGrid.Compact + 12.dp).toPx(), (StripGrid.Full + 6.dp).toPx(), strip.grow.value).roundToInt()
-            val p = m.measure(Constraints.fixed(c.maxWidth, h))
-            layout(c.maxWidth, h) { p.place(0, 0) }
-        }.musicGlass(glow, art),
-    )
+    // Outer box matches the group; the card inside is shorter when compact. A layout result outside its constraints is centred, which pushed the card down when docked.
+    if (glass && glow != null) Box(Modifier.matchParentSize()) {
+        Box(
+            Modifier.layout { m, c ->
+                val h = lerp((StripGrid.Compact + 12.dp).toPx(), (StripGrid.Full + 6.dp).toPx(), strip.grow.value).roundToInt()
+                val p = m.measure(Constraints.fixed(c.maxWidth, h))
+                layout(c.maxWidth, h) { p.place(0, 0) }
+            }.musicGlass(glow, art),
+        )
+    }
     Column(
         Modifier.then(if (setup) Modifier else Modifier.width(GroupWidth)).onFocusChanged { strip.inMusic = it.hasFocus; groupFocused = it.hasFocus }.focusGroup(),
     ) {
@@ -164,19 +162,15 @@ private fun SetupIcon() {
     }
 }
 
-/** Small wave motif; only moves while [playing]. */
+/** Small wave motif; moves with the glass clock (about 30 updates a second, one layer of its own) while [playing]. */
 @Composable
 private fun Bars(playing: Boolean) {
-    val heights = if (playing) {
-        val t = rememberInfiniteTransition(label = "bars")
-        List(BARS) { i ->
-            t.animateFloat(0.25f, 1f, infiniteRepeatable(tween(380 + i * 140, easing = LinearEasing), RepeatMode.Reverse), label = "bar$i")
-        }
-    } else null
-    Canvas(Modifier.size(width = 20.dp, height = 16.dp)) {
+    val time = LocalMusicGlow.current?.time
+    Canvas(Modifier.size(width = 20.dp, height = 16.dp).graphicsLayer {}) {
         val w = size.width / (BARS * 2 - 1)
+        val t = if (playing && time != null) time.value else null
         for (i in 0 until BARS) {
-            val h = size.height * (heights?.get(i)?.value ?: 0.3f)
+            val h = size.height * (if (t == null) 0.3f else 0.25f + 0.75f * (0.5f + 0.5f * sin(t * (2.6f - i * 0.45f) + i * 1.7f)))
             drawRoundRect(CrushColors.TextDim, Offset(i * 2 * w, size.height - h), Size(w, h), CornerRadius(w / 2))
         }
     }
