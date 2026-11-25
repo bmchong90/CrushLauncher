@@ -17,6 +17,21 @@ class TvRowsTest {
     private fun rows(c: List<TvChannel>, p: List<TvProgram>, s: ChannelPrefs = ChannelPrefs()) =
         buildRows(c, p, labels, s) { null }
 
+    @Test fun aspectCodesMapToRatios() {
+        assertEquals(16f / 9, ratioOf(0), 0f)
+        assertEquals(1.5f, ratioOf(1), 0f)
+        assertEquals(4f / 3, ratioOf(2), 0f)
+        assertEquals(1f, ratioOf(3), 0f)
+        assertEquals(2f / 3, ratioOf(4), 0f)
+        assertEquals(1f / 1.441f, ratioOf(5), 0f)
+        assertEquals(16f / 9, ratioOf(99), 0f)
+    }
+
+    @Test fun itemCarriesTheProgramsRatio() {
+        val p = TvProgram(TABLE_PREVIEW, 1, 1, "yt", "p", ratio = 1f)
+        assertEquals(1f, rows(listOf(ch(1, "yt")), listOf(p)).single().items.single().ratio, 0f)
+    }
+
     @Test fun defaultEnabledRule() {
         val s = ChannelPrefs()
         assertTrue(isChannelEnabled(ch(1, "yt", b = true), 2, s))

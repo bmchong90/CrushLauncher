@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,8 +82,11 @@ import com.crushlauncher.apps.AppTile
 import com.crushlauncher.apps.MenuButton
 import com.crushlauncher.apps.MenuDialog
 import com.crushlauncher.apps.rememberAppIcon
+import androidx.compose.ui.unit.Dp
 import com.crushlauncher.content.ContentItem
 import com.crushlauncher.content.ContentRow
+import com.crushlauncher.content.DEFAULT_RATIO
+import com.crushlauncher.ui.theme.CrushFocus
 import com.crushlauncher.content.feed.FeedItem
 import com.crushlauncher.content.feed.FeedSection
 import com.crushlauncher.content.tvprovider.metaLine
@@ -373,12 +375,17 @@ fun HomeScreen(
                         val details = prefs.string("row.details.${row.id}", "true").collectAsState("true").value == "true"
                         var focused by remember { mutableStateOf<ContentItem?>(null) } // read only inside RowDetails
                         RowTitle(row.title, on, appPkg)
-                        KeylineRow(LocalSizes.current.card, Modifier.focusRestorer(), active = on) {
+                        val ratios = row.items.map { it.ratio }
+                        val cardH = rowHeight(ratios, LocalSizes.current.card) // one height per row; each card's width follows its own shape
+                        val focusScale = if (rowFactor(ratios) >= 1.6f) 1.15f else CrushFocus.CardScale
+                        KeylineRow(cardH * (ratios.lastOrNull() ?: DEFAULT_RATIO), Modifier.focusRestorer(), active = on) {
                             itemsIndexed(row.items, key = { _, it -> it.id }) { i, item ->
                                 val id = "${row.id}|${item.id}"
                                 val isRescue = row.id == rescueRow && i == rescueIdx.coerceAtMost(row.items.lastIndex)
                                 ContentCard(
                                     item,
+                                    cardH,
+                                    focusScale,
                                     (if (i == 0) Modifier.rowStart(start) else Modifier).let { if (isRescue) it.focusRequester(rescue) else it },
                                     onLongClick = { if (item.id.startsWith("tv:")) menuItem = item },
                                 ) {
@@ -450,29 +457,42 @@ private fun Modifier.softLight() = drawWithCache {
     onDrawBehind { drawRect(b) }
 }
 
-private val tileFill = Brush.linearGradient(listOf(CrushColors.SurfaceHigh, CrushColors.Surface))
+/** Real width / height of decoded art by url, so a card scrolled back into view does not flash cropped first. */
+private val realRatios = android.util.LruCache<String, Float>(200)
+
+private val tileFill =Brush.linearGradient(listOf(CrushColors.SurfaceHigh, CrushColors.Surface))
 
 /**
  * Just the image: its title is in the details under the row (and the card's description, for accessibility). An art-less
  * item is one typographic tile instead: the app name as a small eyebrow, the title under it.
  */
 @Composable
-private fun ContentCard(item: ContentItem, modifier: Modifier, onLongClick: () -> Unit, onFocused: () -> Unit) {
+private fun ContentCard(item: ContentItem, height: Dp, focusScale: Float, modifier: Modifier, onLongClick: () -> Unit, onFocused: () -> Unit) {
     val context = LocalContext.current
-    val card = LocalSizes.current.card
-    val small = card < 130.dp // the tile text has to fit a 120 dp card
+    val width = height * item.ratio
+    val small = width < 130.dp // the tile text has to fit a 120 dp card
     var focused by remember { mutableStateOf(false) }
     val glow = rememberGlow(item.imageUrl, focused)
+    // The real shape of the art, once decoded: art far from the declared shape is shown whole on the card's surface, never cropped.
+    var real by remember(item.imageUrl) { mutableFloatStateOf(item.imageUrl?.let(realRatios::get) ?: 0f) }
     CrushCard(
         glow = glow,
+        focusScale = focusScale,
         onClick = { startIntent(context, item) },
         onLongClick = onLongClick,
-        modifier = modifier.width(card).aspectRatio(16f / 9f).semantics { contentDescription = item.title }
+        modifier = modifier.height(height).width(width).semantics { contentDescription = item.title }
             .onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
     ) {
         Box(Modifier.fillMaxSize()) {
             if (item.imageUrl != null) {
-                AsyncImage(rememberCardImage(item.imageUrl), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                AsyncImage(
+                    rememberCardImage(item.imageUrl), null, Modifier.fillMaxSize(),
+                    contentScale = if (needsFit(real, item.ratio)) ContentScale.Fit else ContentScale.Crop,
+                    onSuccess = { s ->
+                        val d = s.result.drawable
+                        if (d.intrinsicHeight > 0) { real = d.intrinsicWidth.toFloat() / d.intrinsicHeight; realRatios.put(item.imageUrl, real) }
+                    },
+                )
             } else {
                 Box(Modifier.fillMaxSize().background(tileFill))
                 item.subtitle?.let {

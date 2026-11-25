@@ -14,8 +14,10 @@ class SizesTest {
 
     @Test fun sizesMapToTheirValues() {
         val s = crushSizes("small", "large", "x")
-        assertEquals(16f, s.title.value, 0f)
-        assertEquals(1.15f, s.textScale, 0f)
+        assertEquals(18f, s.title.value, 0f)
+        assertEquals(1.28f, s.textScale, 0f)
+        assertEquals(23f, crushSizes(null, null, null).title.value, 0f)
+        assertEquals(1.12f, crushSizes(null, null, null).textScale, 0f)
         assertEquals(144f, s.card.value, 0f)
         assertEquals(176f, crushSizes(null, null, "large").card.value, 0f)
     }

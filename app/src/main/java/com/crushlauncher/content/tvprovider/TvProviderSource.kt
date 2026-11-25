@@ -128,6 +128,7 @@ private fun Cursor.program(table: String) = TvProgram(
     episode = str("episode_display_number"),
     episodeTitle = str("episode_title"),
     browsable = str("browsable") != "0",
+    ratio = ratioOf(long(if (str("poster_art_uri") != null) "poster_art_aspect_ratio" else "thumbnail_aspect_ratio")),
 )
 
 class TvProviderSource(context: Context) : ContentSource {

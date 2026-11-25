@@ -176,6 +176,7 @@ fun CrushCard(
     onLongClick: (() -> Unit)? = null,
     container: Color = CrushColors.Surface,
     glow: Color = Color.White,
+    focusScale: Float = CrushFocus.CardScale,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -185,7 +186,7 @@ fun CrushCard(
             onClick = onClick,
             onLongClick = onLongClick,
             // A focused card draws over its right neighbour; it grows to the right from its left edge.
-            modifier = modifier.zIndex(if (focused) 1f else 0f).scaled(source, CardScale, TransformOrigin(0f, 0.5f)),
+            modifier = modifier.zIndex(if (focused) 1f else 0f).scaled(source, focusScale, TransformOrigin(0f, 0.5f)),
             shape = CardDefaults.shape(TileShape),
             colors = CardDefaults.colors(
                 containerColor = container,

@@ -1,7 +1,9 @@
 package com.crushlauncher.content.tvprovider
 
 import android.content.Intent
+import androidx.tvprovider.media.tv.TvContractCompat
 import com.crushlauncher.content.ContentItem
+import com.crushlauncher.content.DEFAULT_RATIO
 import com.crushlauncher.content.ContentRow
 
 const val GOOGLE_PROMO_PACKAGE = "com.google.android.tvrecommendations"
@@ -30,6 +32,8 @@ data class TvProgram(
     val episodeTitle: String? = null,
     /** false = the user or system removed it from the home screen. */
     val browsable: Boolean = true,
+    /** Width / height of the art in use (poster, else thumbnail), as the app declared it. */
+    val ratio: Float = DEFAULT_RATIO,
 ) {
     val itemId get() = "tv:$table:$id"
 }
@@ -50,6 +54,16 @@ fun isChannelEnabled(ch: TvChannel, siblings: Int, s: ChannelPrefs): Boolean = w
     ch.id in s.disabled -> false
     ch.id in s.enabled -> true
     else -> ch.browsable || siblings == 1
+}
+
+/** A TV provider ASPECT_RATIO_* code as width / height; unset or unknown is 16:9. */
+fun ratioOf(code: Long): Float = when (code.toInt()) {
+    TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_3_2 -> 3f / 2
+    TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_4_3 -> 4f / 3
+    TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_1_1 -> 1f
+    TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_2_3 -> 2f / 3
+    TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_MOVIE_POSTER -> 1f / 1.441f
+    else -> DEFAULT_RATIO
 }
 
 fun progressOf(position: Long, duration: Long): Float? =
@@ -102,6 +116,7 @@ fun buildRows(
         time = timeLabel(p.position, p.duration),
         intent = intentOf(p),
         appPackage = p.pkg,
+        ratio = p.ratio,
     )
 
     val visible = programs.filter { it.browsable && it.itemId !in s.hiddenItems && it.pkg != GOOGLE_PROMO_PACKAGE && it.pkg !in s.disabledApps && it.title.isNotBlank() }

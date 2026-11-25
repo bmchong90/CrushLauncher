@@ -50,7 +50,7 @@ import kotlin.math.roundToInt
 data class Details(val title: String, val meta: String?, val body: String?)
 
 private val BELOW = CrushSpace.L // air between the active row and the next one
-private val SMALL = 11.sp // meta and description
+private val SMALL = 13.sp // meta and description
 private const val LINE = 1.25f // every details text uses this line height, so the block's height can be worked out
 private fun TextUnit.line() = (value * LINE).sp
 
@@ -68,7 +68,7 @@ fun RowDetails(active: Boolean, details: () -> Details?) {
     LaunchedEffect(d) { // a row that closes keeps its last text while it collapses
         if (d != null) { if (shown != null) delay(80); shown = d }
     }
-    val title = LocalSizes.current.title * 0.7f // quieter than a headline: the card itself is the subject
+    val title = LocalSizes.current.title * 0.72f // quieter than a headline: the card itself is the subject
     val height = with(LocalDensity.current) { (title.value * LINE + SMALL.value * LINE * 3).sp.toDp() } + CrushSpace.Xs + CrushSpace.M + BELOW
     Column(
         Modifier.fillMaxWidth()

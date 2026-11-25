@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -208,13 +209,13 @@ fun AppIconTile(
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(glow.copy(alpha = 0.1f), 12.dp)),
     ) {
-        Column(Modifier.padding(vertical = CrushSpace.S), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(CrushSpace.S - 2.dp)) {
+        Column(Modifier.fillMaxWidth().padding(vertical = CrushSpace.S), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(CrushSpace.S - 2.dp)) {
             Box(Modifier.size(PhoneIconDp * ratio).clip(RoundedCornerShape(12.dp * ratio))) { // the space is kept while the icon loads
                 icon?.let { Image(it, null, Modifier.fillMaxSize()) }
             }
             Text(
                 app.label, fontSize = CrushType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                color = if (focused) CrushColors.Text else CrushColors.TextDim, modifier = Modifier.padding(horizontal = CrushSpace.Xs),
+                color = if (focused) CrushColors.Text else CrushColors.TextDim, modifier = Modifier.fillMaxWidth().padding(horizontal = CrushSpace.Xs), // the item is always PhoneTileDp wide: the label never changes it
             )
         }
     }
