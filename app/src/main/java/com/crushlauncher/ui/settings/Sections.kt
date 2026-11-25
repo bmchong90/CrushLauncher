@@ -91,6 +91,16 @@ fun GeneralSettings() {
     Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
         SwitchRow("home.showLiveStrip", "Live strip", "Show the clock and status strip at the top of Home.")
         SwitchRow("home.showRecents", "Recent apps", "Show a row of recently used apps on Home.")
+        val context = LocalContext.current
+        val prefs = remember { Prefs(context) }
+        val scope = rememberCoroutineScope()
+        // MainActivity watches this pref and shows setup as soon as it is not "true".
+        CrushListItem(
+            selected = false,
+            onClick = { scope.launch { prefs.setString("setup.done", "false") } },
+            headlineContent = { Text("Run setup again", fontSize = CrushType.Body) },
+            supportingContent = { Text("City, TV listings, music and look, step by step.", fontSize = CrushType.Label) },
+        )
     }
 }
 
