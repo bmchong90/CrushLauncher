@@ -66,11 +66,11 @@ private fun age(i: FeedItem) = listOf(i.sourceName, relativeAge(i.publishedAt, S
 
 /**
  * The "Feed" section of Home: source chips (focusing one selects it) over one row of headline cards.
- * [onFocused] fires whenever focus lands anywhere in it; [onPreview] feeds the hero.
+ * [onPreview] feeds the hero.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun FeedSection(onFocused: () -> Unit, onPreview: (HeroState) -> Unit) {
+fun FeedSection(onPreview: (HeroState) -> Unit) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
@@ -98,7 +98,7 @@ fun FeedSection(onFocused: () -> Unit, onPreview: (HeroState) -> Unit) {
                 Button(
                     onClick = { FeedData.selected.value = s.id },
                     colors = ButtonDefaults.colors(containerColor = if (on) CrushColors.Accent else CrushColors.Surface),
-                    modifier = Modifier.onFocusChanged { if (it.hasFocus) { FeedData.selected.value = s.id; onFocused() } },
+                    modifier = Modifier.onFocusChanged { if (it.hasFocus) FeedData.selected.value = s.id },
                 ) { Text(s.name, fontSize = 14.sp, maxLines = 1) }
             }
         }
@@ -119,7 +119,6 @@ fun FeedSection(onFocused: () -> Unit, onPreview: (HeroState) -> Unit) {
                         if (item.id == lastClicked) Modifier.focusRequester(back) else Modifier,
                         onClick = { lastClicked = item.id; open = item },
                     ) {
-                        onFocused()
                         onPreview(HeroState(item.title, age(item), item.summary.ifEmpty { null }, item.imageUrl))
                     }
                 }

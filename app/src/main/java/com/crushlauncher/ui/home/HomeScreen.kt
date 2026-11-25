@@ -1,6 +1,5 @@
 package com.crushlauncher.ui.home
 
-
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -10,7 +9,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -68,6 +71,9 @@ import com.crushlauncher.content.ContentItem
 import com.crushlauncher.content.ContentRow
 import com.crushlauncher.content.feed.FeedSection
 import com.crushlauncher.data.Prefs
+import com.crushlauncher.media.MusicBackdrop
+import com.crushlauncher.ui.settings.WallpaperBackground
+import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.widgets.LiveStrip
 import com.crushlauncher.update.UpdateBadge
@@ -77,7 +83,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private const val HERO_LARGE = 0.55f
-private const val HERO_SMALL = 0.30f
+private const val HERO_SMALL = 0.36f // leaves room for exactly two full rows
+
+/** Home scrolls whole rows itself (the focused row snaps to the top), so focus must not scroll the column too. */
+@OptIn(ExperimentalFoundationApi::class)
+private object NoFocusScroll : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
+}
 
 // Slimmer than the default so the live strip has room for four tickers.
 private val BarPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
@@ -86,11 +98,11 @@ private class AppSection(val id: String, val title: String, val apps: List<AppEn
 
 /**
  * Rows: Favorites, Recent, custom app rows, then content rows. Only Favorites counts as the "top" row (large hero,
- * top bar visible); every other row, app or content, shrinks the hero and hides the bar so more rows fit.
+ * top bar visible); every other row, app or content, shrinks the hero and hides the bar so two full rows fit.
  * [resetSignal] is an addition to the brief's signature (trailing, defaulted): bump it to scroll to top and
  * refocus the first favorite (used for the HOME button).
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     apps: List<AppEntry>,
@@ -119,7 +131,10 @@ fun HomeScreen(
         }
     }
     val feedOn = remember { Prefs(context) }.string("feed.enabled", "false").collectAsState("false").value == "true"
-    var inContent by remember { mutableStateOf(false) }
+    val rowKeys = sections.map { it.id } + (if (feedOn) listOf("feed") else emptyList()) + rows.map { it.id }
+    var focusedRow by remember { mutableStateOf<String?>(null) }
+    val focusedIndex = rowKeys.indexOf(focusedRow).coerceAtLeast(0)
+    val inContent = focusedIndex > 0
     var hero by remember { mutableStateOf<HeroState?>(null) }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var menuItem by remember { mutableStateOf<ContentItem?>(null) }
@@ -133,6 +148,7 @@ fun HomeScreen(
     val firstApps = sections.first().apps
     val menuOpen = menuApp != null || menuItem != null
 
+    LaunchedEffect(focusedIndex) { listState.animateScrollToItem(focusedIndex) }
     // Initial focus, and again whenever HOME is pressed.
     LaunchedEffect(firstApps.isNotEmpty(), resetSignal) {
         if (firstApps.isEmpty()) return@LaunchedEffect
@@ -166,7 +182,18 @@ fun HomeScreen(
         }
     }
 
+    val rowSpec = LocalBringIntoViewSpec.current // inside a row, focus still scrolls sideways as usual
+    @Composable
+    fun HomeRow(key: String, content: @Composable () -> Unit) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec) {
+            Column(Modifier.onFocusChanged { if (it.hasFocus) focusedRow = key }) { content() }
+        }
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        WallpaperBackground(wallpaper, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) // keeps text readable over a photo
+        MusicBackdrop()
         val heroHeight by animateDpAsState(
             maxHeight * if (inContent) HERO_SMALL else HERO_LARGE,
             spring(stiffness = 300f),
@@ -190,8 +217,8 @@ fun HomeScreen(
                     }
                 }
             }
-            Hero(hero, wallpaper, Modifier.fillMaxWidth().height(heroHeight))
-            LazyColumn(
+            Hero(hero, Modifier.fillMaxWidth().height(heroHeight))
+            CompositionLocalProvider(LocalBringIntoViewSpec provides NoFocusScroll) { LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap),
@@ -199,7 +226,7 @@ fun HomeScreen(
             ) {
                 items(sections, key = { it.id }) { section ->
                     val top = section === sections.first()
-                    Column {
+                    HomeRow(section.id) {
                         RowTitle(section.title)
                         LazyRow(
                             modifier = Modifier.focusRestorer(),
@@ -218,7 +245,6 @@ fun HomeScreen(
                                     onClick = { onLaunch(app) },
                                     onLongClick = { menuApp = app },
                                     onFocused = {
-                                        inContent = !top
                                         lastTile = id
                                         hero = HeroState(title = app.label, appPackage = app.packageName)
                                     },
@@ -229,10 +255,10 @@ fun HomeScreen(
                     }
                 }
                 if (feedOn) item(key = "feed") {
-                    FeedSection(onFocused = { inContent = true }, onPreview = { hero = it })
+                    HomeRow("feed") { FeedSection(onPreview = { hero = it }) }
                 }
                 items(rows, key = { it.id }) { row ->
-                    Column {
+                    HomeRow(row.id) {
                         RowTitle(row.title)
                         LazyRow(
                             modifier = Modifier.focusRestorer(),
@@ -247,7 +273,6 @@ fun HomeScreen(
                                     if (isRescue) Modifier.focusRequester(rescue) else Modifier,
                                     onLongClick = { if (item.id.startsWith("tv:")) menuItem = item },
                                 ) {
-                                    inContent = true
                                     lastTile = id
                                     hero = HeroState(item.title, item.subtitle, item.description, item.backdropUrl ?: item.imageUrl)
                                 }
@@ -255,7 +280,7 @@ fun HomeScreen(
                         }
                     }
                 }
-            }
+            } }
         }
     }
 
@@ -301,7 +326,7 @@ private fun ContentCard(item: ContentItem, modifier: Modifier, onLongClick: () -
             item.progress?.let {
                 Box(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth(it.coerceIn(0f, 1f)).height(4.dp)
-                        .background(com.crushlauncher.ui.theme.CrushColors.Accent),
+                        .background(CrushColors.Accent),
                 )
             }
         }
