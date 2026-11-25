@@ -63,7 +63,7 @@ adb shell am start -n com.crushlauncher/.MainActivity
 
 1. On first start, the launcher asks for permission to read TV listings. Choose Allow.
 2. This is how it shows "continue watching" and recommendations from YouTube and other apps.
-3. If you dismissed the prompt, grant the permission from the PC:
+3. If you dismissed the prompt, open the launcher's Settings > Channels and choose "Grant access". Or grant the permission from the PC:
 
 ```
 adb shell pm grant com.crushlauncher android.permission.READ_TV_LISTINGS
@@ -73,7 +73,7 @@ adb shell pm grant com.crushlauncher android.permission.READ_TV_LISTINGS
 
 Android TV has no setting for choosing a launcher. Instead, the stock launcher is disabled (not uninstalled).
 
-> **Warning:** Do step 4 first. Only disable the stock launcher after CrushLauncher opens correctly. Keep the undo command in section 7 handy before you continue.
+> **Warning:** Do section 4 first. Only disable the stock launcher after CrushLauncher opens correctly. Keep the undo command in section 7 handy before you continue.
 
 1. Confirm the stock launcher's package name:
 
@@ -114,7 +114,7 @@ This also fixes a black screen on Home. That can happen if CrushLauncher was uni
 **Installing an update:**
 
 1. When a new version is published, the launcher shows "Update available".
-2. Select it, choose "Download and install", and confirm the system prompt.
+2. Select it. This opens Settings > Updates. Choose "Download and install", and confirm the system prompt.
 
 **Publishing a new version (repo owner only):**
 
