@@ -11,14 +11,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import com.crushlauncher.ui.theme.CrushIcons
 import com.crushlauncher.ui.theme.CrushColors
-import java.time.LocalDate
-import java.time.format.TextStyle
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import com.crushlauncher.ui.theme.CrushType
@@ -112,19 +110,12 @@ internal fun wmoCondition(code: Int): String = when (code) {
 }
 
 
-private val DimDay = CrushColors.TextDim.copy(alpha = 0.6f)
-private val TimeW = 90.dp // "12:44 PM" fits, so the weather beside it never moves with the time
-
-private fun hiLo(d: Day) = "${d.high.roundToInt()}°/${d.low.roundToInt()}°"
-
-private fun weekday(iso: String) =
-    runCatching { LocalDate.parse(iso).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }.getOrDefault("")
+private val DimDot = CrushColors.TextDim.copy(alpha = 0.6f)
 
 /**
- * Time and weather in one group and one focus stop (OK opens the weather, or the city setting when there is none).
- * Lines 1-2: time over date, with the weather in the same two baselines beside them (icon, temperature over high and low);
- * line 3 the condition and feels-like, line 4 a two day forecast. Without a city only the time and date show, with a tiny
- * pin where the temperature would be.
+ * Time and weather in one left-aligned column and one focus stop (OK opens the weather, or the city setting when there is none).
+ * Line 1 time, line 2 date (compact only: " · icon temp" after it, faded out when expanded); line 3 icon, temperature, high and
+ * low; line 4 feels-like and, if it fits, the rain chance. Without a city only the time and date show, with a tiny pin on line 2.
  */
 @Composable
 fun TimeWeatherWidget() {
@@ -144,31 +135,30 @@ fun TimeWeatherWidget() {
     val f = if (shown) reading?.takeIf { it.key == "$lat,$lon,$unit" }?.reading else null
     val today = f?.days?.firstOrNull()
     StripStop("timeweather", { if (shown) strip.openWeather() else strip.openSection("livestrip") }) {
-        Column(Modifier.widthIn(min = 236.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Column {
-                    Text(clock.time, Modifier.onLine(StripGrid.Line1).widthIn(min = TimeW), style = CrushType.Tabular, fontSize = CrushType.Heading, fontWeight = FontWeight.Medium, maxLines = 1)
-                    Text(clock.date, Modifier.onLine(StripGrid.Line2), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
+        // Both states are always laid out (the extra lines only fade), so the width is the larger of the two and never shifts.
+        Column(Modifier.widthIn(min = 150.dp)) {
+            Text(clock.time, Modifier.onLine(StripGrid.Line1), style = CrushType.Tabular, fontSize = CrushType.Heading, fontWeight = FontWeight.Medium, maxLines = 1)
+            Row(Modifier.height(StripGrid.Line2.height)) {
+                Text(clock.date, Modifier.onLine(StripGrid.Line2), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
+                if (f != null || !shown) Row(Modifier.graphicsLayer { alpha = 1f - strip.extra.value }) {
+                    Text(" · ", Modifier.onLine(StripGrid.Line2), fontSize = CrushType.Caption, color = DimDot, maxLines = 1)
+                    if (f != null) {
+                        Icon(weatherIcon(f.code, f.isDay), null, Modifier.onLineCentered(StripGrid.Line2).size(14.dp))
+                        Text(" ${f.temp.roundToInt()}°", Modifier.onLine(StripGrid.Line2), style = CrushType.Tabular, fontSize = CrushType.Caption, maxLines = 1)
+                    } else Icon(CrushIcons.Pin, null, Modifier.onLineCentered(StripGrid.Line2).size(14.dp), tint = DimDot)
                 }
-                if (f != null) Row(Modifier.height(StripGrid.Compact), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(weatherIcon(f.code, f.isDay), null, Modifier.size(20.dp))
-                    Column {
-                        Text("${f.temp.roundToInt()}°", Modifier.onLine(StripGrid.Line1), style = CrushType.Tabular, fontSize = CrushType.Label, maxLines = 1)
-                        Text(today?.let { "H ${it.high.roundToInt()}° L ${it.low.roundToInt()}°" }.orEmpty(), Modifier.onLine(StripGrid.Line2), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
-                    }
-                } else if (!shown) Icon(CrushIcons.Pin, null, Modifier.onLineCentered(StripGrid.Line1).size(14.dp), tint = CrushColors.TextDim.copy(alpha = 0.6f))
             }
-            Column(Modifier.stripExtra(strip)) {
-                val line3 = f?.let { listOfNotNull(weatherText(it.code, it.isDay), it.feelsLike?.let { t -> "feels ${t.roundToInt()}°" }).joinToString(", ") }.orEmpty()
-                Text(line3, Modifier.onLine(StripGrid.Line3), style = CrushType.Tabular, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1)
-                Row(Modifier.height(StripGrid.Line4.height), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    f?.days?.drop(1)?.take(2)?.forEach { d ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(weekday(d.date), Modifier.onLine(StripGrid.Line4), fontSize = CrushType.Caption, color = DimDay, maxLines = 1)
-                            Icon(weatherIcon(d.code, true), null, Modifier.onLineCentered(StripGrid.Line4).size(12.dp), tint = DimDay)
-                            Text(hiLo(d), Modifier.onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = CrushType.Caption, color = DimDay, maxLines = 1)
-                        }
+            Column(Modifier.height(StripGrid.Line3.height + StripGrid.Line4.height).stripExtra(strip)) {
+                if (f != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(weatherIcon(f.code, f.isDay), null, Modifier.onLineCentered(StripGrid.Line3).size(18.dp))
+                        Text("${f.temp.roundToInt()}°", Modifier.onLine(StripGrid.Line3), style = CrushType.Tabular, fontSize = CrushType.Label, fontWeight = FontWeight.Medium, maxLines = 1)
+                        Text(today?.let { "H ${it.high.roundToInt()}° L ${it.low.roundToInt()}°" }.orEmpty(), Modifier.onLine(StripGrid.Line3), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
                     }
+                    val feels = f.feelsLike?.let { "Feels ${it.roundToInt()}°" }.orEmpty()
+                    // shortcut: character count stands in for measuring the column, fine for the 150 dp caption line; revisit if the font changes.
+                    val rain = f.rainPct?.takeIf { it > 0 && feels.length + " · Rain $it%".length <= 20 }?.let { " · Rain $it%" }.orEmpty()
+                    Text(feels + rain, Modifier.onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
                 }
             }
         }
