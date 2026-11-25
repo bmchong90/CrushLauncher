@@ -34,6 +34,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.animation.core.animateTo
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -118,8 +123,8 @@ private object NoFocusScroll : BringIntoViewSpec {
 
 private val wallpaperScrim = Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.3f), 0.35f to Color.Black.copy(alpha = 0.62f), 1f to Color.Black.copy(alpha = 0.8f))
 
-/** Where the focused row's title sits once the strip is gone; with the strip showing it is the gap under it. */
-private val Keyline = CrushSpace.L
+/** Where the focused row's title sits below the first row: low enough for the previous row to peek in above it. */
+private val Keyline = 132.dp
 private val BottomFade = 56.dp
 private const val OpenAreaFraction = 0.38f
 
@@ -182,18 +187,24 @@ fun HomeScreen(
     val rescue = remember { FocusRequester() }
     val firstApps = sections.first().apps
 
-    LaunchedEffect(focusedIndex) {
-        // The list's own focus handling can cancel this scroll (seen while the open area collapses), leaving the row off the keyline.
-        repeat(20) { // bounded: a row that cannot reach the keyline must not spin
-            if (listState.firstVisibleItemIndex == focusedIndex && listState.firstVisibleItemScrollOffset == 0) return@LaunchedEffect
-            try { listState.animateScrollToItem(focusedIndex) } catch (e: CancellationException) { ensureActive() }
-            awaitFrame()
+    val rest = with(LocalDensity.current) { if (inContent) (Keyline - CrushSpace.L).roundToPx() else 0 }
+    LaunchedEffect(focusedIndex, rest) {
+        fun at() = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusedIndex }?.offset
+        // This priority: the list's own focus handling must not cancel it. The row is steered every frame, because the row
+        // above (visible, and closing its details) and the open area change height meanwhile.
+        listState.scroll(MutatePriority.PreventUserInput) {
+            val from = at() ?: return@scroll
+            AnimationState(0f).animateTo(1f, CrushMotion.snap()) { at()?.let { scrollBy(it - (from + (rest - from) * value)) } }
+            repeat(30) { withFrameNanos { }; at()?.let { if (it != rest) scrollBy((it - rest).toFloat()) } }
         }
+        if (at() == null) listState.animateScrollToItem(focusedIndex, -rest)
     }
     // Initial focus, and again whenever HOME is pressed.
     LaunchedEffect(firstApps.isNotEmpty(), resetSignal) {
         if (firstApps.isEmpty()) return@LaunchedEffect
-        if (resetSignal > 0) listState.scrollToItem(0)
+        if (resetSignal > 0) for (n in 0 until 60) { // refused while the row scroll above is running
+            try { listState.scrollToItem(0); break } catch (e: CancellationException) { ensureActive(); awaitFrame() }
+        }
         awaitFrame()
         runCatching { firstFavorite.requestFocus() }
     }
@@ -278,10 +289,10 @@ fun HomeScreen(
             }
             CompositionLocalProvider(LocalBringIntoViewSpec provides NoFocusScroll) { LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxWidth().weight(1f).fadeEdges(),
+                modifier = Modifier.fillMaxWidth().weight(1f).fadeEdges { 1f - open.value },
                 verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap),
                 // The bottom padding lets even the last row reach the keyline.
-                contentPadding = PaddingValues(top = Keyline, bottom = this@BoxWithConstraints.maxHeight),
+                contentPadding = PaddingValues(top = CrushSpace.L, bottom = this@BoxWithConstraints.maxHeight),
             ) {
                 items(sections, key = { it.id }) { section ->
                     val top = section === sections.first()
@@ -354,19 +365,19 @@ fun HomeScreen(
 @Composable
 private fun RowTitle(text: String, active: Boolean, packageName: String? = null) {
     val icon = rememberAppIcon(packageName)
-    Row(Modifier.padding(start = CrushDims.ScreenPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S - 2.dp)) {
+    Row(Modifier.padding(start = CrushDims.ScreenPadding, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S - 2.dp)) {
         if (packageName != null) Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp))) { // the space is kept while the icon loads
             icon?.let { Image(it, null, Modifier.fillMaxSize()) }
         }
-        Text(text.uppercase(), style = CrushType.Eyebrow, color = if (active) CrushColors.Text else CrushColors.TextDim, maxLines = 1)
+        Text(text, fontSize = CrushType.Label, fontWeight = FontWeight.Medium, color = if (active) CrushColors.Text else CrushColors.TextDim, maxLines = 1)
     }
 }
 
 /** Rows fade out at the top (the row above the keyline, which ends before it) and at the bottom (the rows peeking in) instead of being cut off. */
-private fun Modifier.fadeEdges() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+private fun Modifier.fadeEdges(peek: () -> Float) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithCache {
-        val top = Keyline.toPx() / size.height
-        val clear = (Keyline - 14.dp).toPx() / size.height // the row above ends about here: nothing of it shows
+        val clear = 16.dp.toPx() / size.height // nothing of a half-cut title shows
+        val top = (24.dp + 88.dp * peek().coerceIn(0f, 1f)).toPx() / size.height
         val bottom = 1f - BottomFade.toPx() / size.height
         val mask = Brush.verticalGradient(0f to Color.Transparent, clear to Color.Transparent, top to Color.Black, bottom to Color.Black, 1f to Color.Transparent)
         onDrawWithContent { drawContent(); drawRect(mask, blendMode = BlendMode.DstIn) }

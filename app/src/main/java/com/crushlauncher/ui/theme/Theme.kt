@@ -88,7 +88,7 @@ object CrushSpace {
 
 object CrushDims {
     val ScreenPadding = CrushSpace.Xl
-    val RowGap = CrushSpace.S
+    val RowGap = 20.dp
 }
 
 /** Settings > Appearance > Size: the title text, all other text (a scale), the card width and everything at once ([overall]). */

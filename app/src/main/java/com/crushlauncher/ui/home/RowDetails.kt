@@ -45,7 +45,7 @@ import kotlin.math.roundToInt
 /** What sits under the focused card: a title, one dim meta line, a short description. Any part may be missing. */
 data class Details(val title: String, val meta: String?, val body: String?)
 
-private val BELOW = 36.dp // air between the active row and the next one
+private val BELOW = CrushSpace.L // air between the active row and the next one
 private val SMALL = 11.sp // meta and description
 private const val LINE = 1.25f // every details text uses this line height, so the block's height can be worked out
 private fun TextUnit.line() = (value * LINE).sp
