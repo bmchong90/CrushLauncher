@@ -5,8 +5,17 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.crushlauncher.apps.recordRecent
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class AppRow(val id: String, val name: String, val packages: List<String>)
+
+private const val RECENTS_CAP = 12
 
 private val Context.dataStore by preferencesDataStore("crush_prefs")
 
@@ -34,5 +43,28 @@ class Prefs(context: Context) {
 
     suspend fun setString(key: String, value: String) {
         store.edit { it[stringPreferencesKey(key)] = value }
+    }
+
+    private val rowsKey = stringPreferencesKey("apps.rows")
+    private val recentsKey = stringPreferencesKey("apps.recents")
+
+    // A corrupt blob reads as "no rows" rather than crashing the launcher.
+    val appRows: Flow<List<AppRow>> = store.data.map {
+        it[rowsKey]?.let { j -> runCatching { Json.decodeFromString(ListSerializer(AppRow.serializer()), j) }.getOrNull() }
+            ?: emptyList()
+    }
+
+    suspend fun setAppRows(rows: List<AppRow>) {
+        store.edit { it[rowsKey] = Json.encodeToString(ListSerializer(AppRow.serializer()), rows) }
+    }
+
+    val recents: Flow<List<String>> =
+        store.data.map { it[recentsKey]?.lines()?.filter(String::isNotEmpty) ?: emptyList() }
+
+    suspend fun recordLaunch(packageName: String) {
+        store.edit {
+            val old = it[recentsKey]?.lines()?.filter(String::isNotEmpty) ?: emptyList()
+            it[recentsKey] = recordRecent(old, packageName, RECENTS_CAP).joinToString("\n")
+        }
     }
 }
