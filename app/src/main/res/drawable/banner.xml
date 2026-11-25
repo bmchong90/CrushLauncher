@@ -4,14 +4,20 @@
     android:viewportWidth="320"
     android:viewportHeight="180">
     <path
-        android:fillColor="#141418"
+        android:fillColor="#0B0C0F"
         android:pathData="M0,0h320v180h-320z" />
-    <!-- The word CRUSH drawn as strokes -->
+    <!-- CRUSH, five 28-wide letters with 14 gaps: 62 to 258, centred on x=160 -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M64,72 L46,72 L46,108 L64,108 M78,108 L78,72 L94,72 L94,90 L78,90 M94,90 L104,108 M118,72 L118,108 L136,108 L136,72 M174,72 L156,72 L156,90 L174,90 L174,108 L156,108 M190,72 L190,108 M190,90 L214,90 M214,72 L214,108"
-        android:strokeColor="#E91E63"
-        android:strokeWidth="7"
+        android:pathData="M90,72 H66 Q62,72 62,76 V104 Q62,108 66,108 H90 M104,108 V72 H128 Q132,72 132,76 V86 Q132,90 128,90 H104 M118,90 L132,108 M146,72 V104 Q146,108 150,108 H170 Q174,108 174,104 V72 M216,72 H192 Q188,72 188,76 V86 Q188,90 192,90 H212 Q216,90 216,94 V104 Q216,108 212,108 H188 M230,72 V108 M258,72 V108 M230,90 H258"
+        android:strokeColor="#EEEEEA"
+        android:strokeWidth="6"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M148,126 H172"
+        android:strokeColor="#8FB4DC"
+        android:strokeWidth="3"
+        android:strokeLineCap="round" />
 </vector>
