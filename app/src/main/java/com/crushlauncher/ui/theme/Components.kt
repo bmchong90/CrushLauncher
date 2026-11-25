@@ -13,7 +13,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -66,8 +65,22 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Border
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick as semanticsClick
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Glow
 import androidx.tv.material3.Icon
@@ -169,6 +182,56 @@ fun Modifier.reveal(index: Int): Modifier {
     return graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 8.dp.toPx() }
 }
 
+/**
+ * Focusable, with CENTER / ENTER clicking on key up (so the key press that opened a screen never clicks here) and a long press
+ * on the first key repeat; [onPress] follows the key. One semantics node (children merged), like a tv-material Surface. Light:
+ * no interaction source, no animation, no CompositionLocal read.
+ */
+@Composable
+internal fun Modifier.tvClick(onClick: () -> Unit, onLongClick: (() -> Unit)?, onPress: (Boolean) -> Unit = {}): Modifier {
+    val key = remember { BooleanArray(2) } // [0] the key is down, [1] its long press already fired
+    return onKeyEvent { e ->
+        if (e.key != Key.DirectionCenter && e.key != Key.Enter && e.key != Key.NumPadEnter) return@onKeyEvent false
+        when (e.type) {
+            KeyEventType.KeyDown -> {
+                if (e.nativeKeyEvent.repeatCount == 0) { key[0] = true; key[1] = false; onPress(true) }
+                else if (key[0] && !key[1] && onLongClick != null) { key[1] = true; onLongClick() }
+                true
+            }
+            KeyEventType.KeyUp -> {
+                val click = key[0] && !key[1]
+                key[0] = false
+                onPress(false)
+                if (click) onClick()
+                true
+            }
+            else -> false
+        }
+    }.focusable().semantics(mergeDescendants = true) {
+        role = Role.Button
+        semanticsClick { onClick(); true }
+        if (onLongClick != null) onLongClick { onLongClick(); true }
+    }
+}
+
+private val CardBorder = Color.White.copy(alpha = 0.22f)
+private val CardOrigin = TransformOrigin(0f, 0.5f)
+
+/** A soft light around the shape, outside its bounds: a shadow layer behind it, cached per size. */
+private fun Modifier.glowBehind(color: Color, radius: Dp, corner: Dp) = drawWithCache {
+    val paint = android.graphics.Paint().apply {
+        this.color = color.copy(alpha = 0f).toArgb() // only the shadow shows
+        setShadowLayer(radius.toPx(), 0f, 0f, color.toArgb())
+    }
+    val r = corner.toPx()
+    onDrawBehind { drawIntoCanvas { it.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, paint) } }
+}
+
+/**
+ * A card grows to the right from its left edge (one graphicsLayer, read at draw time) and draws over its right neighbour. An
+ * unfocused card is just a clipped, filled box with the click handling: the layer, the border and the glow exist only once it
+ * has had focus (the glow and the border only while it has it).
+ */
 @Composable
 fun CrushCard(
     onClick: () -> Unit,
@@ -177,32 +240,31 @@ fun CrushCard(
     container: Color = CrushColors.Surface,
     glow: Color = Color.White,
     focusScale: Float = CrushFocus.CardScale,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable BoxScope.() -> Unit,
 ) {
-    val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
-    with(CrushFocus) {
-        Card(
-            onClick = onClick,
-            onLongClick = onLongClick,
-            // A focused card draws over its right neighbour; it grows to the right from its left edge.
-            modifier = modifier.zIndex(if (focused) 1f else 0f).scaled(source, focusScale, TransformOrigin(0f, 0.5f)),
-            shape = CardDefaults.shape(TileShape),
-            colors = CardDefaults.colors(
-                containerColor = container,
-                contentColor = CrushColors.Text,
-                focusedContainerColor = container,
-                focusedContentColor = CrushColors.Text,
-                pressedContainerColor = container,
-                pressedContentColor = CrushColors.Text,
-            ),
-            scale = CardDefaults.scale(focusedScale = 1f),
-            border = CardDefaults.border(focusedBorder = Border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f)), shape = TileShape)),
-            glow = CardDefaults.glow(focusedGlow = Glow(glow.copy(alpha = 0.24f), 14.dp)),
-            interactionSource = source,
-            content = content,
-        )
+    var focused by remember { mutableStateOf(false) }
+    val pressed = remember { mutableStateOf(false) } // read at draw time only
+    val scale = remember { mutableFloatStateOf(1f) }
+    val everFocused = remember { BooleanArray(1) }
+    if (focused) everFocused[0] = true
+    if (everFocused[0]) LaunchedEffect(focused) {
+        animate(scale.floatValue, if (focused) focusScale else 1f, animationSpec = CrushMotion.snap()) { v, _ -> scale.floatValue = v }
     }
+    val shape = CrushFocus.TileShape
+    Box(
+        modifier
+            .then(if (focused) Modifier.zIndex(1f) else Modifier)
+            .then(if (everFocused[0]) Modifier.graphicsLayer {
+                val s = scale.floatValue * (if (pressed.value) 0.98f else 1f)
+                scaleX = s; scaleY = s; transformOrigin = CardOrigin
+            } else Modifier)
+            .then(if (focused) Modifier.glowBehind(glow.copy(alpha = 0.24f), 14.dp, 5.dp) else Modifier)
+            .clip(shape).background(container)
+            .then(if (focused) Modifier.border(0.75.dp, CardBorder, shape) else Modifier)
+            .onFocusChanged { focused = it.hasFocus; if (!it.hasFocus) pressed.value = false }
+            .tvClick(onClick, onLongClick) { pressed.value = it },
+        content = content,
+    )
 }
 
 /** Pill button; focus lifts the glass fill instead of flipping to white. [primary] is the one filled action of a menu. */

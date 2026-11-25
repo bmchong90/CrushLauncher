@@ -55,12 +55,11 @@ fun glowColor(pixels: IntArray): Int {
 
 private val cache = LruCache<String, Color>(120)
 
-/** Glow colour of [url], looked up (a tiny decode) only while [focused]; the accent until it is known or when there is no picture. */
+/** Glow colour of [url] (a tiny decode); the accent until it is known or when there is no picture. Call it only for the focused card. */
 @Composable
-fun rememberGlow(url: String?, focused: Boolean): Color {
+fun rememberGlow(url: String?): Color {
     val context = LocalContext.current
-    val color by produceState(url?.let(cache::get) ?: CrushColors.Accent, url, focused) {
-        if (!focused) return@produceState
+    val color by produceState(url?.let(cache::get) ?: CrushColors.Accent, url) {
         value = if (url == null) CrushColors.Accent else cache.get(url) ?: run {
             delay(80) // not for every card a held key runs past
             val res = context.imageLoader.execute(ImageRequest.Builder(context).data(url).size(32).allowHardware(false).build())

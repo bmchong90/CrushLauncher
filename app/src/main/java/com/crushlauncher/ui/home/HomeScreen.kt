@@ -68,6 +68,14 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.foundation.lazy.LazyListPrefetchScope
+import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
+import androidx.compose.foundation.lazy.layout.LazyLayoutPrefetchState
+import androidx.compose.foundation.lazy.layout.NestedPrefetchScope
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -177,7 +185,9 @@ fun HomeScreen(
     val feedOn = prefs.string("feed.enabled", "false").collectAsState("false").value == "true"
     val globalIcons = prefs.string("apps.style", "cards").collectAsState("cards").value == "icons"
     val rowKeys = sections.map { it.id } + (if (feedOn) listOf("feed") else emptyList()) + rows.map { it.id }
-    var focusedRow by remember { mutableStateOf<String?>(null) }
+    // The rows get the State itself (never the value) and derive their own Boolean, so only the old and the new active row recompose.
+    val focusedRowState = remember { mutableStateOf<String?>(null) }
+    var focusedRow by focusedRowState
     val focusedIndex = rowKeys.indexOf(focusedRow).coerceAtLeast(0)
     val inContent = focusedIndex > 0
     val barScroll = parseBarScroll(prefs.string("bar.scroll", "dock").collectAsState("dock").value)
@@ -207,7 +217,7 @@ fun HomeScreen(
     var rescueRow by remember { mutableStateOf<String?>(null) }
     var rescueIdx by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(prefetchStrategy = remember { RowsPrefetch() })
     val firstFavorite = remember { FocusRequester() }
     val rescue = remember { FocusRequester() }
     val firstApps = sections.first().apps
@@ -279,10 +289,11 @@ fun HomeScreen(
     fun HomeRow(info: RowInfo, content: @Composable (RowStart) -> Unit) {
         val key = info.id
         val start = startOf(key)
-        val size = prefs.string("row.size.$key", "").collectAsState("").value
+        val size = prefs.pref("row.size.$key", "")
         CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec, LocalSizes provides rowSizes(size)) {
             // While a lower row is active the others step back, so it stands out.
-            val dim = animateFloatAsState(if (!inContent || focusedRow == key) 1f else 0.45f, CrushMotion.fade(), label = "row")
+            val lit = remember(key, rowKeys) { derivedStateOf { focusedRowState.value == key || rowKeys.indexOf(focusedRowState.value) <= 0 } }
+            val dim = animateFloatAsState(if (lit.value) 1f else 0.45f, CrushMotion.fade(), label = "row")
             val mid = with(LocalDensity.current) { cardsMid(LocalSizes.current.card).toPx() }
             Box(
                 Modifier.rowMenuKey(start) {
@@ -337,18 +348,20 @@ fun HomeScreen(
                 // The bottom padding lets even the last row reach the keyline.
                 contentPadding = PaddingValues(top = CrushSpace.L, bottom = this@BoxWithConstraints.maxHeight),
             ) {
-                items(sections, key = { it.id }) { section ->
+                items(sections, key = { it.id }, contentType = { "apps" }) { section ->
                     val top = section === sections.first()
                     val kind = when (section.id) { "favorites" -> RowKind.Favorites; "recent" -> RowKind.Recent; else -> RowKind.Custom }
+                    val active = rowActive(focusedRowState, section.id)
                     HomeRow(RowInfo(section.id, kind, section.title)) { start ->
-                        val icons = when (prefs.string("row.style.${section.id}", "").collectAsState("").value) { "icons" -> true; "cards" -> false; else -> globalIcons }
-                        RowTitle(section.title, focusedRow == section.id)
+                        val icons = when (prefs.pref("row.style.${section.id}", "")) { "icons" -> true; "cards" -> false; else -> globalIcons }
+                        RowTitle(section.title, active.value)
                         LazyRow(
-                            modifier = Modifier.activeRow(focusedRow == section.id).focusRestorer(),
+                            state = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(NestedCards) }),
+                            modifier = Modifier.activeRow(active.value).focusRestorer(),
                             contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = CrushDims.ScreenPadding, top = CrushSpace.S + 8.dp, bottom = CrushSpace.S), // top: air under the title for the enlarged tile
                             horizontalArrangement = Arrangement.spacedBy(CrushSpace.M),
                         ) {
-                            itemsIndexed(section.apps, key = { _, a -> a.packageName }) { i, app ->
+                            itemsIndexed(section.apps, key = { _, a -> a.packageName }, contentType = { _, _ -> "app" }) { i, app ->
                                 val id = "${section.id}|${app.packageName}"
                                 var mod: Modifier = Modifier
                                 if (top && i == 0) mod = mod.focusRequester(firstFavorite)
@@ -356,38 +369,43 @@ fun HomeScreen(
                                 if (section.id == rescueRow && i == rescueIdx.coerceAtMost(section.apps.lastIndex)) {
                                     mod = mod.focusRequester(rescue)
                                 }
-                                if (icons) AppIconTile(app, { onLaunch(app) }, { menuApp = app }, { lastTile[0] = id }, mod, focusedRow == section.id)
+                                if (icons) AppIconTile(app, { onLaunch(app) }, { menuApp = app }, { lastTile[0] = id }, mod, active.value)
                                 else AppTile(app, { onLaunch(app) }, { menuApp = app }, { lastTile[0] = id }, mod)
                             }
                         }
                     }
                 }
-                if (feedOn) item(key = "feed") {
+                if (feedOn) item(key = "feed", contentType = "feed") {
+                    val active = rowActive(focusedRowState, "feed")
                     HomeRow(RowInfo("feed", RowKind.Feed, "Feed")) { start ->
-                        val details = prefs.string("row.details.feed", "true").collectAsState("true").value == "true"
-                        FeedSection(active = focusedRow == "feed", details = details, firstChip = Modifier.rowStart(start), firstCard = Modifier.rowStart(start, start.card))
+                        val details = prefs.pref("row.details.feed", "true") == "true"
+                        FeedSection(active = active.value, details = details, firstChip = Modifier.rowStart(start), firstCard = Modifier.rowStart(start, start.card))
                     }
                 }
-                items(rows, key = { it.id }) { row ->
+                items(rows, key = { it.id }, contentType = { "content" }) { row ->
                     val kind = if (row.id == "tv-watch-next") RowKind.WatchNext else RowKind.Channel
                     // Continue watching mixes apps, so it has no single icon.
                     val appPkg = row.items.firstOrNull()?.appPackage?.takeIf { kind == RowKind.Channel }
+                    val active = rowActive(focusedRowState, row.id)
                     HomeRow(RowInfo(row.id, kind, row.title, appPkg)) { start ->
-                        val on = focusedRow == row.id
-                        val details = prefs.string("row.details.${row.id}", "true").collectAsState("true").value == "true"
+                        val on = active.value
+                        val details = prefs.pref("row.details.${row.id}", "true") == "true"
                         var focused by remember { mutableStateOf<ContentItem?>(null) } // read only inside RowDetails
                         RowTitle(row.title, on, appPkg)
                         val ratios = row.items.map { it.ratio }
                         val cardH = rowHeight(ratios, LocalSizes.current.card) // one height per row; each card's width follows its own shape
                         val focusScale = if (rowFactor(ratios) >= 1.6f) 1.15f else CrushFocus.CardScale
+                        val images = rememberCardImages()
                         KeylineRow(cardH * (ratios.lastOrNull() ?: DEFAULT_RATIO), Modifier.focusRestorer(), active = on) {
-                            itemsIndexed(row.items, key = { _, it -> it.id }) { i, item ->
+                            itemsIndexed(row.items, key = { _, it -> it.id }, contentType = { _, _ -> "card" }) { i, item ->
                                 val id = "${row.id}|${item.id}"
                                 val isRescue = row.id == rescueRow && i == rescueIdx.coerceAtMost(row.items.lastIndex)
                                 ContentCard(
                                     item,
                                     cardH,
                                     focusScale,
+                                    images,
+                                    context,
                                     (if (i == 0) Modifier.rowStart(start) else Modifier).let { if (isRescue) it.focusRequester(rescue) else it },
                                     onLongClick = { if (item.id.startsWith("tv:")) menuItem = item },
                                 ) {
@@ -430,6 +448,32 @@ fun HomeScreen(
     }
 }
 
+/** A stored string setting. The flow is remembered: a fresh one per recomposition would restart the collection every time. */
+@Composable
+private fun Prefs.pref(key: String, default: String): String = remember(key) { string(key, default) }.collectAsState(default).value
+
+/** Whether row [id] is the focused one; read it where it is needed, and only that scope recomposes when the answer flips. */
+@Composable
+private fun rowActive(focusedRow: State<String?>, id: String): State<Boolean> = remember(id) { derivedStateOf { focusedRow.value == id } }
+
+/**
+ * The rows just outside the viewport (two below, one above) are composed ahead, in idle frames, and kept: the next DOWN finds its
+ * row ready. The default strategy only reads ahead while the list scrolls, which for a list that Home steers itself is too late.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private class RowsPrefetch(private val below: Int = 2, private val above: Int = 1) : LazyListPrefetchStrategy {
+    private val handles = HashMap<Int, LazyLayoutPrefetchState.PrefetchHandle>()
+    override fun LazyListPrefetchScope.onScroll(delta: Float, layoutInfo: LazyListLayoutInfo) = Unit
+    override fun LazyListPrefetchScope.onVisibleItemsUpdated(layoutInfo: LazyListLayoutInfo) {
+        val visible = layoutInfo.visibleItemsInfo.map { it.index }
+        if (visible.isEmpty()) return
+        val wanted = (visible.min() - above..visible.max() + below).filter { it in 0 until layoutInfo.totalItemsCount && it !in visible }
+        handles.keys.filter { it !in wanted }.forEach { i -> handles.remove(i)?.let { if (i !in visible) it.cancel() } }
+        wanted.forEach { i -> if (i !in handles) handles[i] = schedulePrefetch(i) }
+    }
+    override fun NestedPrefetchScope.onNestedPrefetch(firstVisibleItemIndex: Int) = Unit
+}
+
 /** The eyebrow title, with the publishing app's icon before it for content rows. The active row's is full strength. */
 @Composable
 private fun RowTitle(text: String, active: Boolean, packageName: String? = null) {
@@ -469,12 +513,11 @@ private val tileFill =Brush.linearGradient(listOf(CrushColors.SurfaceHigh, Crush
  * item is one typographic tile instead: the app name as a small eyebrow, the title under it.
  */
 @Composable
-private fun ContentCard(item: ContentItem, height: Dp, focusScale: Float, modifier: Modifier, onLongClick: () -> Unit, onFocused: () -> Unit) {
-    val context = LocalContext.current
+private fun ContentCard(item: ContentItem, height: Dp, focusScale: Float, images: CardImages, context: Context, modifier: Modifier, onLongClick: () -> Unit, onFocused: () -> Unit) {
     val width = height * item.ratio
     val small = width < 130.dp // the tile text has to fit a 120 dp card
     var focused by remember { mutableStateOf(false) }
-    val glow = rememberGlow(item.imageUrl, focused)
+    val glow = if (focused) rememberGlow(item.imageUrl) else CrushColors.Accent // the colour is only looked up for the focused card
     // The real shape of the art, once decoded: art far from the declared shape is shown whole on the card's surface, never cropped.
     var real by remember(item.imageUrl) { mutableFloatStateOf(item.imageUrl?.let(realRatios::get) ?: 0f) }
     CrushCard(
@@ -485,30 +528,29 @@ private fun ContentCard(item: ContentItem, height: Dp, focusScale: Float, modifi
         modifier = modifier.height(height).width(width).semantics { contentDescription = item.title }
             .onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
     ) {
-        Box(Modifier.fillMaxSize()) {
-            if (item.imageUrl != null) {
-                AsyncImage(
-                    rememberCardImage(item.imageUrl), null, Modifier.fillMaxSize(),
-                    contentScale = if (needsFit(real, item.ratio)) ContentScale.Fit else ContentScale.Crop,
-                    onSuccess = { s ->
-                        val d = s.result.drawable
-                        if (d.intrinsicHeight > 0) { real = d.intrinsicWidth.toFloat() / d.intrinsicHeight; realRatios.put(item.imageUrl, real) }
-                    },
-                )
-            } else {
-                Box(Modifier.fillMaxSize().background(tileFill))
-                item.subtitle?.let {
-                    Text(it.uppercase(), style = CrushType.Eyebrow, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopStart).padding(CrushSpace.S + 2.dp))
-                }
-                Text(
-                    item.title, fontSize = if (small) CrushType.Caption else CrushType.Label, fontWeight = FontWeight.Medium, maxLines = if (small) 2 else 3, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(CrushSpace.S + 2.dp),
-                )
+        if (item.imageUrl != null) {
+            AsyncImage(
+                remember(item.imageUrl, images) { images.request(item.imageUrl) }, null, Modifier.fillMaxSize(),
+                contentScale = if (needsFit(real, item.ratio)) ContentScale.Fit else ContentScale.Crop,
+                onSuccess = { s ->
+                    val d = s.result.drawable
+                    if (d.intrinsicHeight > 0) { real = d.intrinsicWidth.toFloat() / d.intrinsicHeight; realRatios.put(item.imageUrl, real) }
+                },
+            )
+        } else {
+            Box(Modifier.fillMaxSize().background(tileFill))
+            // The card's description is the title: the tile text is not announced again.
+            item.subtitle?.let {
+                Text(it.uppercase(), style = CrushType.Eyebrow, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopStart).padding(CrushSpace.S + 2.dp).clearAndSetSemantics { })
             }
-            item.progress?.let {
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.2f))) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(it.coerceIn(0f, 1f)).background(CrushColors.Accent))
-                }
+            Text(
+                item.title, fontSize = if (small) CrushType.Caption else CrushType.Label, fontWeight = FontWeight.Medium, maxLines = if (small) 2 else 3, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(CrushSpace.S + 2.dp).clearAndSetSemantics { },
+            )
+        }
+        item.progress?.let {
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.2f))) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(it.coerceIn(0f, 1f)).background(CrushColors.Accent))
             }
         }
     }

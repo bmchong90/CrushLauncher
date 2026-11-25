@@ -1,10 +1,15 @@
 package com.crushlauncher.ui.home
 
+import android.content.Context
+import androidx.compose.runtime.Immutable
 import coil.size.Scale
 import coil.request.ImageRequest
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -62,8 +67,19 @@ private fun TextUnit.line() = (value * LINE).sp
  */
 @Composable
 fun RowDetails(active: Boolean, details: () -> Details?) {
+    // Only the active row has the block composed (a closing one a moment longer, to collapse): the others reserve nothing and cost nothing.
+    var present by remember { mutableStateOf(active) }
+    if (active) present = true
+    LaunchedEffect(active) { if (!active) { delay(400); present = false } }
+    if (present) DetailsBlock(active, details)
+}
+
+@Composable
+private fun DetailsBlock(active: Boolean, details: () -> Details?) {
     val d = details()
-    val open = animateFloatAsState(if (active && d != null) 1f else 0f, CrushMotion.snap(), label = "details")
+    val target = if (active && d != null) 1f else 0f
+    val open = remember { Animatable(0f) }
+    LaunchedEffect(target) { open.animateTo(target, CrushMotion.snap()) }
     var shown by remember { mutableStateOf<Details?>(null) }
     LaunchedEffect(d) { // a row that closes keeps its last text while it collapses
         if (d != null) { if (shown != null) delay(80); shown = d }
@@ -91,6 +107,9 @@ fun RowDetails(active: Boolean, details: () -> Details?) {
     }
 }
 
+/** How many of a row's first cards are composed along with the row when it is prefetched: about what fits on screen. */
+const val NestedCards = 7
+
 /** The focused card of a row goes to the left keyline and the row scrolls under it. */
 @OptIn(ExperimentalFoundationApi::class)
 private class KeylineSpec(private val px: Float) : BringIntoViewSpec {
@@ -107,6 +126,7 @@ fun KeylineRow(cardWidth: Dp, modifier: Modifier = Modifier, active: Boolean = f
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
         BoxWithConstraints(Modifier.activeRow(active)) {
             LazyRow(
+                state = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(NestedCards) }),
                 modifier = modifier,
                 contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = (maxWidth - CrushDims.ScreenPadding - cardWidth).coerceAtLeast(CrushDims.ScreenPadding), top = 22.dp, bottom = 14.dp), // room for the taller focused card, and 10 dp of air under the row title
                 horizontalArrangement = Arrangement.spacedBy(CrushSpace.M),
@@ -136,9 +156,15 @@ fun Modifier.activeRow(active: Boolean): Modifier {
 }
 
 /** Decoded larger than the card is laid out, so the active row's and the focused card's scale stay sharp. */
+@Immutable
+class CardImages(private val context: Context, private val px: Int) {
+    fun request(url: String?): ImageRequest = ImageRequest.Builder(context).data(url).size(px, px * 9 / 16).scale(Scale.FILL).build()
+}
+
+/** Read once per row (three CompositionLocals), not once per card; a card remembers its own [CardImages.request]. */
 @Composable
-fun rememberCardImage(url: String?): ImageRequest {
+fun rememberCardImages(): CardImages {
     val context = LocalContext.current
     val px = with(LocalDensity.current) { (LocalSizes.current.card * 1.4f * ACTIVE_ROW).roundToPx() }
-    return remember(url, px) { ImageRequest.Builder(context).data(url).size(px, px * 9 / 16).scale(Scale.FILL).build() }
+    return remember(px) { CardImages(context, px) }
 }

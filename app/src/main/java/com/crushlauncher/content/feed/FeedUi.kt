@@ -1,6 +1,8 @@
 package com.crushlauncher.content.feed
 
-import com.crushlauncher.ui.home.rememberCardImage
+import com.crushlauncher.ui.home.CardImages
+import com.crushlauncher.ui.home.rememberCardImages
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.crushlauncher.ui.home.rememberGlow
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -133,10 +135,12 @@ fun FeedSection(active: Boolean, details: Boolean = true, firstChip: Modifier = 
             )
             // No focusRestorer here: the items change with the chip, and its pinned item then crashes Compose on re-entry.
             else -> {
+                val images = rememberCardImages()
                 KeylineRow(cardWidth = feedCardWidth(LocalSizes.current.card), active = active) {
-                    itemsIndexed(items, key = { _, it -> it.id }) { i, item ->
+                    itemsIndexed(items, key = { _, it -> it.id }, contentType = { _, _ -> "headline" }) { i, item ->
                         HeadlineCard(
                             item,
+                            images,
                             (if (i == 0) firstCard else Modifier).let { if (item.id == lastClicked) it.focusRequester(back) else it },
                             onClick = { lastClicked = item.id; open = item },
                         ) {
@@ -168,32 +172,30 @@ private fun feedCardWidth(card: Dp) = 240.dp * (card.value / 176f) // 240 x 120 
 
 /** An image is shown clean (its headline is in the details under the row). Without one it is a typographic tile with an accent rule. */
 @Composable
-private fun HeadlineCard(item: FeedItem, modifier: Modifier, onClick: () -> Unit, onFocused: () -> Unit) {
+private fun HeadlineCard(item: FeedItem, images: CardImages, modifier: Modifier, onClick: () -> Unit, onFocused: () -> Unit) {
     val card = LocalSizes.current.card
     var focused by remember { mutableStateOf(false) }
-    val glow = rememberGlow(item.imageUrl, focused)
+    val glow = if (focused) rememberGlow(item.imageUrl) else CrushColors.Accent // the colour is only looked up for the focused card
     CrushCard(
         glow = glow,
         onClick = onClick,
         modifier = modifier.width(feedCardWidth(card)).height(feedCardWidth(card) / 2).semantics { contentDescription = item.title }.onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
     ) {
-        Box(Modifier.fillMaxSize()) {
-            if (item.imageUrl != null) {
-                AsyncImage(rememberCardImage(item.imageUrl), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            } else {
-                Box(Modifier.fillMaxSize().background(tileFill))
-                if (card >= 160.dp) Box(Modifier.padding(start = CrushSpace.M, top = CrushSpace.M).width(20.dp).height(2.dp).background(CrushColors.Accent)) // no room for it on smaller cards
-                Column(
-                    Modifier.align(Alignment.BottomStart).padding(CrushSpace.M - 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs),
-                ) {
-                    // The title takes what the source line leaves: two lines on small cards, three otherwise, never overlapping.
-                    Text(
-                        item.title, fontSize = if (card < 130.dp) CrushType.Caption else CrushType.Label, fontWeight = FontWeight.Medium,
-                        maxLines = if (card < 130.dp) 2 else 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Text(age(item), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+        if (item.imageUrl != null) {
+            AsyncImage(remember(item.imageUrl, images) { images.request(item.imageUrl) }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Box(Modifier.fillMaxSize().background(tileFill))
+            if (card >= 160.dp) Box(Modifier.padding(start = CrushSpace.M, top = CrushSpace.M).width(20.dp).height(2.dp).background(CrushColors.Accent)) // no room for it on smaller cards
+            Column(
+                Modifier.align(Alignment.BottomStart).padding(CrushSpace.M - 4.dp).clearAndSetSemantics { }, // the card's description is the title
+                verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs),
+            ) {
+                // The title takes what the source line leaves: two lines on small cards, three otherwise, never overlapping.
+                Text(
+                    item.title, fontSize = if (card < 130.dp) CrushType.Caption else CrushType.Label, fontWeight = FontWeight.Medium,
+                    maxLines = if (card < 130.dp) 2 else 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                Text(age(item), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
