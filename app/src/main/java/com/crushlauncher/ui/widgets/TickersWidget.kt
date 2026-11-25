@@ -132,7 +132,7 @@ fun TickersWidget() {
     // One stop for the whole group: OK opens its settings. Shows as many tickers as fit in the width left over by the widgets before it.
     StripStop("tickers", { strip.openSection("livestrip") }) { Layout(content = { loaded.forEach { (t, q) -> TickerItem(t.label, q, expanded) } }) { items, c ->
         val placeables = items.map { it.measure(Constraints()) }
-        val gapPx = 24.dp.roundToPx()
+        val gapPx = (if (expanded) 20.dp else 24.dp).roundToPx()
         var x = 0
         val placed = ArrayList<Pair<Placeable, Int>>()
         for (p in placeables) {
@@ -179,8 +179,8 @@ private fun Sparkline(line: List<Float>, color: Color, modifier: Modifier) {
 }
 
 /**
- * Compact: label (and line) on the first grid line, price and change on the second. Expanded: label, price and change on
- * the top, main and bottom lines, the line beside them. The day's range is left out so four tickers fit beside weather and music.
+ * Compact: label (and line) on the first grid line, price and change on the second. Expanded: label and line on the top
+ * line, price on the main line, change on the bottom line. The day's range is left out so four tickers fit beside weather and music.
  */
 @Composable
 private fun TickerItem(label: String, q: Quote, expanded: Boolean) {
@@ -196,13 +196,13 @@ private fun TickerItem(label: String, q: Quote, expanded: Boolean) {
     val change = @Composable { line: StripLine ->
         Text(q.changePct?.let(::formatPct) ?: "", Modifier.onLine(line), style = CrushType.Tabular, fontSize = CrushType.Caption, maxLines = 1, softWrap = false, color = color)
     }
-    if (expanded) Row(verticalAlignment = Alignment.Bottom) {
-        Column {
+    if (expanded) Column(Modifier.width(IntrinsicSize.Max)) { // same width rule as compact; the line is centred on the top line
+        Row(verticalAlignment = Alignment.CenterVertically) {
             labelText(StripGrid.Top)
-            price(StripGrid.Main)
-            change(StripGrid.Bottom)
+            if (q.line.size >= 2) Sparkline(q.line, color, Modifier.weight(1f).padding(start = 6.dp).widthIn(min = 28.dp).height(18.dp))
         }
-        if (q.line.size >= 2) Sparkline(q.line, color, Modifier.padding(start = 8.dp, bottom = 6.dp).width(34.dp).height(36.dp))
+        price(StripGrid.Main)
+        change(StripGrid.Bottom)
     } else Column(Modifier.width(IntrinsicSize.Max)) { // max intrinsic width keeps the label row from widening the item beyond the price row
         Row {
             labelText(StripGrid.Line1)

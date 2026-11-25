@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,6 +60,7 @@ import coil.compose.AsyncImage
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushIcons
+import com.crushlauncher.ui.theme.CrushMotion
 import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.widgets.LocalStrip
 import com.crushlauncher.ui.widgets.StripIcon
@@ -87,21 +89,19 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
     }
     val position by rememberPositionMs(s)
     var groupFocused by remember { mutableStateOf(false) }
-    val hint by animateFloatAsState(if (groupFocused) 1f else 0f, tween(180), label = "setup-hint")
+    val hint by animateFloatAsState(if (groupFocused) 1f else 0f, CrushMotion.fade(), label = "setup-hint")
     // One stop in one place for every state, so expanding it while it has focus does not lose that focus.
     Column(
         Modifier.widthIn(max = if (expanded) 250.dp else 180.dp).onFocusChanged { strip.inMusic = it.hasFocus; groupFocused = it.hasFocus }.focusGroup(),
     ) {
         StripStop("music", if (setup) ({ strip.openSection("spotify") }) else onOpenPlayer, keys) {
             when {
-                setup -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(20.dp)) {
-                        Icon(CrushIcons.Note, null, Modifier.fillMaxSize(), tint = CrushColors.TextDim)
-                        Box(Modifier.size(6.dp).align(Alignment.TopEnd).offset(x = 1.dp, y = (-1).dp).background(CrushColors.Accent, CircleShape))
-                    }
-                    // Expanded, the words' width is reserved so they fade in on focus without moving the other groups.
-                    if (expanded) Text("Set up music", Modifier.padding(start = 8.dp).graphicsLayer { alpha = hint }, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1)
-                }
+                setup -> if (expanded) Column {
+                    Spacer(Modifier.height(StripGrid.Top.height)) // the top line stays empty so the icon sits on the main line
+                    Box(Modifier.onLineCentered(StripGrid.Main)) { SetupIcon() }
+                    // Always laid out and only faded in on focus, so nothing moves; the group is as wide as this caption.
+                    Text("Set up music", Modifier.onLine(StripGrid.Bottom).graphicsLayer { alpha = hint }, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1)
+                } else Row(verticalAlignment = Alignment.CenterVertically) { SetupIcon() }
                 s == null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(CrushIcons.Note, null, Modifier.size(20.dp), tint = CrushColors.TextDim)
                     Text("Nothing playing", fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1)
@@ -150,6 +150,15 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
 }
 
 private const val BARS = 4
+
+/** The placeholder's note icon with its accent dot. */
+@Composable
+private fun SetupIcon() {
+    Box(Modifier.size(20.dp)) {
+        Icon(CrushIcons.Note, null, Modifier.fillMaxSize(), tint = CrushColors.TextDim)
+        Box(Modifier.size(6.dp).align(Alignment.TopEnd).offset(x = 1.dp, y = (-1).dp).background(CrushColors.Accent, CircleShape))
+    }
+}
 
 /** Small wave motif; only moves while [playing]. */
 @Composable
