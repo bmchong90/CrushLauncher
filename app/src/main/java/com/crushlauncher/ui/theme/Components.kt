@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -76,6 +77,7 @@ import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SwitchDefaults
 import androidx.tv.material3.Text
+import androidx.compose.ui.zIndex
 import com.crushlauncher.ui.dpadLeavesField
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
@@ -84,7 +86,7 @@ import kotlin.random.Random
 /** One focus treatment for every tile, card and button: a critically damped scale, a light border and a soft glow. */
 object CrushFocus {
     const val Scale = 1.06f
-    const val CardScale = 1.12f
+    const val CardScale = 1.3f
     private const val Pressed = 0.98f
     val TileShape = RoundedCornerShape(10.dp)
     fun border(shape: Shape = TileShape) = Border(BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)), shape = shape)
@@ -95,14 +97,14 @@ object CrushFocus {
 
     /** The tv-material scale animation is not tunable, so its scale is switched off (1f) and this spring does the work. */
     @Composable
-    fun Modifier.scaled(source: MutableInteractionSource, focusedScale: Float = Scale): Modifier {
+    fun Modifier.scaled(source: MutableInteractionSource, focusedScale: Float = Scale, origin: TransformOrigin = TransformOrigin.Center): Modifier {
         val focused by source.collectIsFocusedAsState()
         val pressed by source.collectIsPressedAsState()
         val s by animateFloatAsState(
             if (focused) focusedScale * (if (pressed) Pressed else 1f) else if (pressed) Pressed else 1f,
             CrushMotion.snap(), label = "scale",
         )
-        return graphicsLayer { scaleX = s; scaleY = s }
+        return graphicsLayer { scaleX = s; scaleY = s; transformOrigin = origin }
     }
 }
 
@@ -177,11 +179,13 @@ fun CrushCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
     with(CrushFocus) {
         Card(
             onClick = onClick,
             onLongClick = onLongClick,
-            modifier = modifier.scaled(source, CardScale),
+            // A focused card draws over its right neighbour; it grows to the right from its left edge.
+            modifier = modifier.zIndex(if (focused) 1f else 0f).scaled(source, CardScale, TransformOrigin(0f, 0.5f)),
             shape = CardDefaults.shape(TileShape),
             colors = CardDefaults.colors(
                 containerColor = container,
@@ -192,8 +196,8 @@ fun CrushCard(
                 pressedContentColor = CrushColors.Text,
             ),
             scale = CardDefaults.scale(focusedScale = 1f),
-            border = CardDefaults.border(focusedBorder = border()),
-            glow = CardDefaults.glow(focusedGlow = Glow(glow.copy(alpha = 0.55f), 22.dp)),
+            border = CardDefaults.border(focusedBorder = Border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f)), shape = TileShape)),
+            glow = CardDefaults.glow(focusedGlow = Glow(glow.copy(alpha = 0.24f), 14.dp)),
             interactionSource = source,
             content = content,
         )
