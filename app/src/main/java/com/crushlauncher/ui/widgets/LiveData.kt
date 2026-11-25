@@ -27,7 +27,7 @@ private const val QUOTES_EVERY_MS = 60_000L
 private const val WEATHER_RETRY_MS = 60_000L
 private const val MAX_BODY = 4 * 1024 * 1024
 // Yahoo answers 429 to non-browser agents.
-private const val BROWSER_UA =
+internal const val BROWSER_UA =
     "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 
 /** Blocking GET; call on Dispatchers.IO. Throws on non-2xx. */

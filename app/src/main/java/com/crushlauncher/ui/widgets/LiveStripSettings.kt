@@ -97,8 +97,25 @@ fun LiveStripSettings() {
 
     val unitFocus = remember { FocusRequester() }
     val addFocus = remember { FocusRequester() }
-    var newSymbol by remember { mutableStateOf("") }
-    var newLabel by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var searched by remember { mutableStateOf("") } // the query the results below belong to
+    var hits by remember { mutableStateOf<List<SymbolHit>>(emptyList()) }
+    var status by remember { mutableStateOf("") }
+    fun search() {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        status = "Searching..."
+        scope.launch {
+            val found = runCatching { withContext(Dispatchers.IO) { parseSearch(httpGet(searchUrl(q), BROWSER_UA)) } }
+            hits = found.getOrDefault(emptyList())
+            searched = q
+            status = when {
+                found.isFailure -> "Search failed, check the network"
+                hits.isEmpty() -> "No matches"
+                else -> ""
+            }
+        }
+    }
 
     fun set(key: String, value: String) = scope.launch { prefs.setString(key, value) }
     fun saveTickers(list: List<Ticker>) = set("tickers.symbols", Json.encodeToString(list))
@@ -146,15 +163,25 @@ fun LiveStripSettings() {
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CrushField(newSymbol, { newSymbol = it }, "Symbol, e.g. AAPL", Modifier.width(220.dp))
-            CrushField(newLabel, { newLabel = it }, "Label", Modifier.width(180.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) { // the focused field grows; keep it off the button
+            CrushField(query, { query = it }, "Search stocks, crypto, indices", Modifier.width(320.dp).focusRequester(addFocus), onDone = ::search)
+            CrushButton(onClick = ::search) { Text("Search", fontSize = CrushType.Label) }
+        }
+        if (status.isNotEmpty()) Text(status, fontSize = CrushType.Label)
+        hits.forEach { h ->
+            val added = tickers.any { it.symbol == h.ticker.symbol }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${h.ticker.symbol}  ${h.name}", fontSize = CrushType.Body, modifier = Modifier.width(380.dp), maxLines = 1)
+                Text(h.kind, fontSize = CrushType.Label, color = CrushColors.TextDim, modifier = Modifier.width(200.dp), maxLines = 1)
+                CrushButton(onClick = { if (!added) saveTickers(tickers + h.ticker) }) { Text(if (added) "Added" else "Add", fontSize = CrushType.Label) }
+            }
+        }
+        val raw = searched.uppercase()
+        if (hits.isEmpty() && raw.isNotEmpty() && status != "Searching..." && tickers.none { it.symbol == raw }) {
             CrushButton(onClick = {
-                val s = newSymbol.trim()
-                if (s.isEmpty()) return@CrushButton
-                saveTickers(tickers + Ticker(s, newLabel.trim().ifEmpty { s }))
-                newSymbol = ""; newLabel = ""
-            }, modifier = Modifier.focusRequester(addFocus)) { Text("Add", fontSize = CrushType.Label) }
+                saveTickers(tickers + Ticker(raw, tickerLabel(raw, null, null)))
+                runCatching { addFocus.requestFocus() } // this button is about to vanish
+            }) { Text("Add $raw anyway", fontSize = CrushType.Label) }
         }
         CrushButton(onClick = { set("tickers.symbols", "") }) { Text("Reset to defaults", fontSize = CrushType.Label) }
     }
