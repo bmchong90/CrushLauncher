@@ -17,9 +17,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Button
@@ -48,7 +48,7 @@ fun FeedSettings() {
     var name by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
-    val addFocus = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
 
     fun save(list: List<FeedSource>) = scope.launch { prefs.setString("feed.sources", encodeSources(list)) }
     fun move(i: Int, d: Int) {
@@ -71,8 +71,8 @@ fun FeedSettings() {
                     Button(onClick = { move(i, -1) }) { Text("Up", fontSize = 14.sp) }
                     Button(onClick = { move(i, 1) }) { Text("Down", fontSize = 14.sp) }
                     Button(onClick = {
+                        focus.moveFocus(FocusDirection.Up) // this row is about to vanish; the Add form may be off screen
                         save(sources - s)
-                        runCatching { addFocus.requestFocus() } // this row is about to vanish
                     }) { Text("Remove", fontSize = 14.sp) }
                 }
             }
@@ -86,17 +86,17 @@ fun FeedSettings() {
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Field(name, { name = it }, "Name", Modifier.width(200.dp))
-            Field(value, { value = it }, HINTS.getValue(type), Modifier.width(360.dp))
-            Button(onClick = {
-                val v = value.trim()
-                if (v.isEmpty() || (type == "rss" && !v.startsWith("http"))) {
-                    status = "Enter a value" + if (type == "rss") " starting with http" else ""
-                    return@Button
-                }
-                save(sources + FeedSource(UUID.randomUUID().toString(), name.trim().ifEmpty { v }, type, v))
-                name = ""; value = ""; status = "Added"
-            }, modifier = Modifier.focusRequester(addFocus)) { Text("Add", fontSize = 14.sp) }
+            Field(value, { value = it }, HINTS.getValue(type), Modifier.width(420.dp))
         }
+        Button(onClick = {
+            val v = value.trim()
+            if (v.isEmpty() || (type == "rss" && !v.startsWith("http"))) {
+                status = "Enter a value" + if (type == "rss") " starting with http" else ""
+                return@Button
+            }
+            save(sources + FeedSource(UUID.randomUUID().toString(), name.trim().ifEmpty { v }, type, v))
+            name = ""; value = ""; status = "Added"
+        }) { Text("Add", fontSize = 14.sp) }
         if (status.isNotEmpty()) Text(status, fontSize = 14.sp)
         Button(onClick = { save(DEFAULT_FEED_SOURCES) }) { Text("Reset to defaults", fontSize = 14.sp) }
     }
