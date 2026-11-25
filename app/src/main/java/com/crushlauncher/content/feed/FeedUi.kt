@@ -22,6 +22,7 @@ import com.crushlauncher.ui.theme.Bezel
 import com.crushlauncher.ui.theme.LocalSizes
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,7 +84,7 @@ internal fun age(i: FeedItem) = listOf(i.sourceName, relativeAge(i.publishedAt, 
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun FeedSection(active: Boolean, details: Boolean = true, firstChip: Modifier = Modifier) {
+fun FeedSection(active: Boolean, details: Boolean = true, firstChip: Modifier = Modifier, firstCard: Modifier = Modifier) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
@@ -133,10 +134,10 @@ fun FeedSection(active: Boolean, details: Boolean = true, firstChip: Modifier = 
             // No focusRestorer here: the items change with the chip, and its pinned item then crashes Compose on re-entry.
             else -> {
                 KeylineRow(cardWidth = feedCardWidth(LocalSizes.current.card), active = active) {
-                    items(items, key = { it.id }) { item ->
+                    itemsIndexed(items, key = { _, it -> it.id }) { i, item ->
                         HeadlineCard(
                             item,
-                            if (item.id == lastClicked) Modifier.focusRequester(back) else Modifier,
+                            (if (i == 0) firstCard else Modifier).let { if (item.id == lastClicked) it.focusRequester(back) else it },
                             onClick = { lastClicked = item.id; open = item },
                         ) {
                             focused = detailsOf(item)

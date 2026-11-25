@@ -14,6 +14,13 @@ class RowMenuTest {
         RowKind.values().forEach { assertEquals(RowAct.Size, rowActions(it).first()) }
     }
 
+    @Test fun barCentresOnTheRowAndStaysOnScreen() {
+        assertEquals(300f, barTop(center = 400f, height = 200f, screen = 1080f, margin = 24f), 0f)
+        assertEquals(24f, barTop(center = 50f, height = 200f, screen = 1080f, margin = 24f), 0f) // near the top
+        assertEquals(856f, barTop(center = 1000f, height = 200f, screen = 1080f, margin = 24f), 0f) // near the bottom
+        assertEquals(24f, barTop(center = 500f, height = 2000f, screen = 1080f, margin = 24f), 0f) // taller than the screen
+    }
+
     @Test fun valuesStepAndWrap() {
         assertEquals("small", stepValue(SizeValues, ""))
         assertEquals("", stepValue(SizeValues, "large"))
