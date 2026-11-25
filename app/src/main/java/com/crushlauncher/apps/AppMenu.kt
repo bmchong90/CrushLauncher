@@ -38,6 +38,7 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.Text
 import com.crushlauncher.data.AppRow
 import com.crushlauncher.data.Prefs
+import com.crushlauncher.ui.dpadLeavesField
 import com.crushlauncher.ui.theme.CrushColors
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -88,7 +89,7 @@ internal fun NameDialog(title: String, initial: String, onName: (String) -> Unit
             textStyle = TextStyle(color = Color.White, fontSize = 18.sp),
             cursorBrush = SolidColor(Color.White),
             modifier = Modifier.fillMaxWidth().background(CrushColors.Background, RoundedCornerShape(6.dp))
-                .padding(12.dp).focusRequester(field),
+                .padding(12.dp).focusRequester(field).dpadLeavesField(),
         )
         MenuButton("Save", onClick = ::save)
     }

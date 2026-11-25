@@ -2,7 +2,9 @@ package com.crushlauncher.ui.settings
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -26,6 +29,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,6 +45,7 @@ import com.crushlauncher.data.Prefs
 import com.crushlauncher.dream.ScreensaverSettings
 import com.crushlauncher.ui.widgets.LiveStripSettings
 import com.crushlauncher.update.UpdateSettings
+import com.crushlauncher.ui.dpadLeavesField
 import com.crushlauncher.ui.theme.CrushColors
 import kotlinx.coroutines.launch
 
@@ -85,7 +91,12 @@ fun AppearanceSettings() {
     val current by prefs.string("wallpaper.value", DefaultWallpaper).collectAsState(DefaultWallpaper)
     var url by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var focused by remember { mutableStateOf(false) }
     fun save(v: String) = scope.launch { prefs.setString("wallpaper.value", v) }
+    fun apply() {
+        val ok = validateWallpaperUrl(url)
+        if (ok == null) error = "Enter a valid https:// image URL." else { error = null; save(ok) }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Home wallpaper (shown when there is no artwork)", fontSize = 20.sp)
@@ -110,16 +121,15 @@ fun AppearanceSettings() {
             singleLine = true,
             textStyle = TextStyle(color = Color.White, fontSize = 18.sp),
             cursorBrush = SolidColor(Color.White),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            modifier = Modifier.fillMaxWidth().background(CrushColors.Surface).padding(16.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { apply() }), // the TV keyboard's check key applies it
+            modifier = Modifier.fillMaxWidth().dpadLeavesField().onFocusChanged { focused = it.isFocused }
+                .background(CrushColors.Surface)
+                .border(BorderStroke(if (focused) 3.dp else 1.dp, if (focused) Color.White else Color.Gray))
+                .padding(16.dp),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(onClick = {
-                val ok = validateWallpaperUrl(url)
-                if (ok == null) error = "Enter a valid https:// image URL." else { error = null; save(ok) }
-            }) { Text("Use this URL") }
-        }
         error?.let { Text(it, fontSize = 14.sp, color = Color(0xFFFF6B6B)) }
+        Button(onClick = ::apply) { Text("Use this URL") }
     }
 }
 

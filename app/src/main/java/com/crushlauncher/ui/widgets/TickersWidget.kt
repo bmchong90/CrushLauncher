@@ -69,9 +69,10 @@ internal fun formatPct(p: Double): String = String.format(Locale.US, "%+.2f%%", 
 fun TickersWidget() {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
-    val raw = prefs.string("tickers.symbols", "").collectAsState("").value
-    val tickers = remember(raw) { parseTickers(raw) }
-    refreshWhileStarted(tickers, 10_000L) { LiveData.refreshQuotes(tickers.map { it.symbol }) }
+    // null until the stored list is read: starting with the defaults would fetch the wrong symbols, then get cancelled.
+    val raw = prefs.string("tickers.symbols", "").collectAsState(null).value
+    val tickers = remember(raw) { raw?.let(::parseTickers).orEmpty() }
+    refreshWhileStarted(tickers, 10_000L) { if (tickers.isNotEmpty()) LiveData.refreshQuotes(tickers.map { it.symbol }) }
     val quotes = LiveData.quotes.collectAsState().value
     val loaded = tickers.mapNotNull { t -> quotes[t.symbol]?.let { t to it.quote } }
     if (loaded.isEmpty()) return

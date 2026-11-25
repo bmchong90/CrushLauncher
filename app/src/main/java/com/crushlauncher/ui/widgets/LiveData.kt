@@ -74,7 +74,7 @@ object LiveData {
         val due = symbols.filter { now - (quoteAttempt[it] ?: 0L) >= QUOTES_EVERY_MS }
         if (due.isEmpty()) return
         due.forEach { quoteAttempt[it] = now }
-        val fresh = coroutineScope {
+        val fresh = try { coroutineScope {
             due.map { s ->
                 async(Dispatchers.IO) {
                     try {
@@ -86,6 +86,9 @@ object LiveData {
                     }
                 }
             }.awaitAll().filterNotNull()
+        } } catch (e: kotlinx.coroutines.CancellationException) {
+            due.forEach { quoteAttempt.remove(it) } // cancelled before an answer: do not let the throttle hide the retry
+            throw e
         }
         if (fresh.isNotEmpty()) _quotes.value = _quotes.value + fresh
     }
