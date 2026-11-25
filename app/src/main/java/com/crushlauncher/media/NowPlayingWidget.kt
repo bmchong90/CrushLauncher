@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -33,14 +32,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushSurface
+import com.crushlauncher.ui.theme.CrushType
 
 /** Compact focusable pill for the live strip. Nothing is drawn until Spotify is linked. */
 @Composable
@@ -53,35 +50,27 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
     val np by Spotify.nowPlaying.collectAsState()
     if (link == Link.NotLinked) return
 
-    Surface(
+    CrushSurface(
         onClick = onOpenPlayer,
-        modifier = Modifier.widthIn(max = 300.dp).onKeyEvent { e ->
+        shape = RoundedCornerShape(50),
+        modifier = Modifier.widthIn(max = 200.dp).onKeyEvent { e ->
             val k = e.key
             if (e.type == KeyEventType.KeyDown && (k == Key.MediaPlayPause || k == Key.MediaPlay || k == Key.MediaPause)) {
                 Spotify.toggle(); true
             } else false
         },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(24.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = CrushColors.Surface,
-            contentColor = Color.White,
-            focusedContainerColor = Color(0xFF2C2C36),
-            focusedContentColor = Color.White,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Color.White))),
     ) {
         Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            Modifier.padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
         ) {
             np?.artUrl?.let {
-                AsyncImage(it, null, Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Crop)
+                AsyncImage(it, null, Modifier.size(28.dp).clip(RoundedCornerShape(50)), contentScale = ContentScale.Crop)
             }
             Text(
                 np?.let { "${it.title} · ${it.artists}" } ?: "Spotify · nothing playing",
-                fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontSize = CrushType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
             Bars(np?.isPlaying == true)
@@ -104,7 +93,7 @@ private fun Bars(playing: Boolean) {
         val w = size.width / (BARS * 2 - 1)
         for (i in 0 until BARS) {
             val h = size.height * (heights?.get(i)?.value ?: 0.3f)
-            drawRoundRect(Color.White, Offset(i * 2 * w, size.height - h), Size(w, h), CornerRadius(w / 2))
+            drawRoundRect(CrushColors.TextDim, Offset(i * 2 * w, size.height - h), Size(w, h), CornerRadius(w / 2))
         }
     }
 }

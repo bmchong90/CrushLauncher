@@ -4,7 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Column
+import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushType
 import androidx.tv.material3.Text
 import com.crushlauncher.data.Prefs
 import kotlinx.serialization.json.Json
@@ -75,9 +77,8 @@ fun WeatherWidget() {
     }
     val state = LiveData.weather.collectAsState().value
     if (!shown || state == null || state.key != "$lat,$lon,$unit") return
-    Text(
-        "${state.reading.temp.roundToInt()}°$unit ${wmoCondition(state.reading.code)}",
-        fontSize = 18.sp,
-        maxLines = 1,
-    )
+    Column {
+        Text("${state.reading.temp.roundToInt()}°$unit", fontSize = CrushType.Body, maxLines = 1)
+        Text(wmoCondition(state.reading.code), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
+    }
 }

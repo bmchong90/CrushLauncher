@@ -1,5 +1,6 @@
 package com.crushlauncher.ui.widgets
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
@@ -8,13 +9,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushType
 import androidx.tv.material3.Text
 import com.crushlauncher.data.Prefs
 import kotlinx.serialization.Serializable
@@ -79,7 +80,7 @@ fun TickersWidget() {
     // Show as many tickers as fit in the width left over by the widgets before it.
     Layout(content = { loaded.forEach { (t, q) -> TickerItem(t.label, q) } }) { items, c ->
         val placeables = items.map { it.measure(Constraints()) }
-        val gapPx = 12.dp.roundToPx()
+        val gapPx = 16.dp.roundToPx()
         var x = 0
         val placed = ArrayList<Pair<Placeable, Int>>()
         for (p in placeables) {
@@ -94,21 +95,23 @@ fun TickersWidget() {
     }
 }
 
+/** Label above; price with its change below. */
 @Composable
 private fun TickerItem(label: String, q: Quote) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 14.sp, maxLines = 1, softWrap = false)
-        Spacer(Modifier.width(6.dp))
-        Text(formatPrice(q.price), fontSize = 14.sp, maxLines = 1, softWrap = false)
-        q.changePct?.let {
-            Spacer(Modifier.width(4.dp))
-            Text(
-                formatPct(it),
-                fontSize = 14.sp,
-                maxLines = 1,
-                softWrap = false,
-                color = if (it >= 0) Color(0xFF4CAF50) else Color(0xFFF44336),
-            )
+    Column {
+        Text(label, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, softWrap = false)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(formatPrice(q.price), fontSize = CrushType.Label, maxLines = 1, softWrap = false)
+            q.changePct?.let {
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    formatPct(it),
+                    fontSize = CrushType.Caption,
+                    maxLines = 1,
+                    softWrap = false,
+                    color = if (it >= 0) CrushColors.Up else CrushColors.Down,
+                )
+            }
         }
     }
 }

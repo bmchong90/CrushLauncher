@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 /** Slim top bar: every registered [LiveWidgets] item in a row. Only the now-playing pill takes focus. */
 @Composable
 fun LiveStrip(modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
         LiveWidgets.all.forEach { it.content() }
     }
 }

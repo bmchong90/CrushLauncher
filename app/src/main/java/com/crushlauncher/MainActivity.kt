@@ -6,6 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -18,6 +24,7 @@ import com.crushlauncher.media.PlayerScreen
 import com.crushlauncher.ui.apps.AllAppsScreen
 import com.crushlauncher.ui.home.HomeScreen
 import com.crushlauncher.ui.settings.SettingsScreen
+import com.crushlauncher.ui.theme.CrushMotion
 import com.crushlauncher.ui.theme.CrushTheme
 import com.crushlauncher.update.Updater
 
@@ -47,30 +54,40 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) { PlayerNav.openRequests.collect { screen = Screen.Player } }
                 // Back on Home is swallowed; elsewhere it returns Home.
                 BackHandler { screen = Screen.Home }
-                when (screen) {
-                    Screen.Home -> HomeScreen(
-                        apps = apps,
-                        favorites = favorites,
-                        recents = recents,
-                        appRows = appRows,
-                        rows = rows,
-                        wallpaper = wallpaper,
-                        showRecents = showRecents,
-                        showLiveStrip = showLiveStrip,
-                        onLaunch = vm::launch,
-                        onOpenAllApps = { screen = Screen.AllApps },
-                        onOpenSettings = { settingsSection = null; screen = Screen.Settings },
-                        onOpenUpdates = { settingsSection = "updates"; screen = Screen.Settings },
-                        onHideItem = vm::hideItem,
-                        resetSignal = homeTick,
-                    )
-                    Screen.AllApps -> AllAppsScreen(
-                        apps = apps,
-                        onLaunch = vm::launch,
-                        onBack = { screen = Screen.Home },
-                    )
-                    Screen.Settings -> SettingsScreen(allApps = allApps, initialSectionId = settingsSection, onBack = { screen = Screen.Home })
-                    Screen.Player -> PlayerScreen(onBack = { screen = Screen.Home })
+                // A short fade with a slight scale; both screens stay interruptible.
+                AnimatedContent(
+                    screen,
+                    transitionSpec = {
+                        (fadeIn(tween(CrushMotion.ScreenMs)) + scaleIn(tween(CrushMotion.ScreenMs), initialScale = 0.97f)) togetherWith
+                            fadeOut(tween(CrushMotion.ScreenMs / 2))
+                    },
+                    label = "screen",
+                ) {
+                    when (it) {
+                        Screen.Home -> HomeScreen(
+                            apps = apps,
+                            favorites = favorites,
+                            recents = recents,
+                            appRows = appRows,
+                            rows = rows,
+                            wallpaper = wallpaper,
+                            showRecents = showRecents,
+                            showLiveStrip = showLiveStrip,
+                            onLaunch = vm::launch,
+                            onOpenAllApps = { screen = Screen.AllApps },
+                            onOpenSettings = { settingsSection = null; screen = Screen.Settings },
+                            onOpenUpdates = { settingsSection = "updates"; screen = Screen.Settings },
+                            onHideItem = vm::hideItem,
+                            resetSignal = homeTick,
+                        )
+                        Screen.AllApps -> AllAppsScreen(
+                            apps = apps,
+                            onLaunch = vm::launch,
+                            onBack = { screen = Screen.Home },
+                        )
+                        Screen.Settings -> SettingsScreen(allApps = allApps, initialSectionId = settingsSection, onBack = { screen = Screen.Home })
+                        Screen.Player -> PlayerScreen(onBack = { screen = Screen.Home })
+                    }
                 }
             }
         }

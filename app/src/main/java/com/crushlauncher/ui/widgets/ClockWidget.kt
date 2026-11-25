@@ -7,7 +7,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.sp
+import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushType
 import androidx.tv.material3.Text
 import com.crushlauncher.data.Prefs
 import kotlinx.coroutines.delay
@@ -30,7 +31,7 @@ fun ClockWidget() {
     val time = DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm a", locale)
     val date = DateTimeFormatter.ofPattern("EEE, MMM d", locale)
     Column {
-        Text(now.format(time), fontSize = 22.sp, maxLines = 1)
-        Text(now.format(date), fontSize = 14.sp, maxLines = 1)
+        Text(now.format(time), fontSize = CrushType.Heading, maxLines = 1)
+        Text(now.format(date), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
     }
 }

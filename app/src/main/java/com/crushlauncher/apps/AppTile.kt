@@ -1,9 +1,8 @@
 package com.crushlauncher.apps
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.content.Intent
-import androidx.compose.foundation.BorderStroke
+import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,37 +21,44 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
-import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Text
+import com.crushlauncher.ui.theme.CrushCard
+import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
+import com.crushlauncher.ui.theme.CrushSpace
+import com.crushlauncher.ui.theme.CrushType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** [color] is the art's average colour, darkened for white text; null only when it has no pixels. */
 internal class AppArt(val image: ImageBitmap, val isBanner: Boolean, val color: Color? = null)
 
-/** Banner if the app has one, else its icon. Blocking: call off the main thread. [intent] null = resolve by package. */
-internal fun loadAppArt(context: Context, packageName: String, intent: Intent? = null): AppArt? {
+private const val TILE_ART_PX = 352 // a tile is 176dp wide at 2x
+
+/**
+ * Banner if the app has one, else its icon; banners are drawn [width] px wide. Blocking: call off the main thread.
+ * [intent] null = resolve by package.
+ */
+internal fun loadAppArt(context: Context, packageName: String, intent: Intent? = null, width: Int = TILE_ART_PX): AppArt? {
     val pm = context.packageManager
     return runCatching {
         val launch = intent ?: pm.getLeanbackLaunchIntentForPackage(packageName) ?: pm.getLaunchIntentForPackage(packageName)
         val banner = launch?.let { pm.getActivityBanner(it) } ?: pm.getApplicationBanner(packageName)
-        if (banner != null) {
-            AppArt(banner.toBitmap(320, 180).asImageBitmap(), true)
-        } else {
+        val isBanner = banner != null
+        val bmp = if (banner != null) banner.toBitmap(width, width * 9 / 16) else {
             val icon = launch?.let { pm.getActivityIcon(it) } ?: pm.getApplicationIcon(packageName)
-            val bmp = icon.toBitmap(128, 128)
-            val px = IntArray(64)
-            Bitmap.createScaledBitmap(bmp, 8, 8, true).getPixels(px, 0, 8, 0, 0, 8, 8)
-            AppArt(bmp.asImageBitmap(), false, Color(tileColor(px)))
+            icon.toBitmap(width * 2 / 5, width * 2 / 5)
         }
+        val px = IntArray(64)
+        Bitmap.createScaledBitmap(bmp, 8, 8, true).getPixels(px, 0, 8, 0, 0, 8, 8)
+        AppArt(bmp.asImageBitmap(), isBanner, Color(tileColor(px)))
     }.getOrNull()
 }
 
@@ -69,27 +75,26 @@ fun AppTile(
     val art by produceState<AppArt?>(null, app.packageName) {
         value = withContext(Dispatchers.IO) { loadAppArt(context, app.packageName, app.launchIntent) }
     }
-    Card(
+    CrushCard(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier
             .width(CrushDims.TileWidth)
             .aspectRatio(16f / 9f)
             .onFocusChanged { if (it.hasFocus) onFocused() },
-        scale = CardDefaults.scale(focusedScale = 1.08f),
-        border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White))),
     ) {
         val a = art
         if (a != null && a.isBanner) {
             Image(a.image, app.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
             Column(
-                Modifier.fillMaxSize().background(a?.color ?: Color(0xFF1B1B22)).padding(8.dp),
-                verticalArrangement = Arrangement.Center,
+                // The app's colour, muted towards the card surface so a row of icons stays quiet.
+                Modifier.fillMaxSize().background(lerp(CrushColors.Surface, a?.color ?: CrushColors.Surface, 0.6f)).padding(CrushSpace.S),
+                verticalArrangement = Arrangement.spacedBy(CrushSpace.S, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (a != null) Image(a.image, null, Modifier.size(48.dp))
-                Text(app.label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(app.label, fontSize = CrushType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             }
         }
     }

@@ -6,9 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -20,6 +18,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,11 +54,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Border
-import androidx.tv.material3.Button
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.crushlauncher.apps.AppEntry
@@ -73,8 +72,14 @@ import com.crushlauncher.content.feed.FeedSection
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.media.MusicBackdrop
 import com.crushlauncher.ui.settings.WallpaperBackground
+import com.crushlauncher.ui.theme.CrushCard
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
+import com.crushlauncher.ui.theme.CrushIconButton
+import com.crushlauncher.ui.theme.CrushIcons
+import com.crushlauncher.ui.theme.CrushMotion
+import com.crushlauncher.ui.theme.CrushSpace
+import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.widgets.LiveStrip
 import com.crushlauncher.update.UpdateBadge
 import kotlinx.coroutines.android.awaitFrame
@@ -90,9 +95,6 @@ private const val HERO_SMALL = 0.36f // leaves room for exactly two full rows
 private object NoFocusScroll : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
 }
-
-// Slimmer than the default so the live strip has room for four tickers.
-private val BarPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
 
 private class AppSection(val id: String, val title: String, val apps: List<AppEntry>)
 
@@ -135,10 +137,11 @@ fun HomeScreen(
     var focusedRow by remember { mutableStateOf<String?>(null) }
     val focusedIndex = rowKeys.indexOf(focusedRow).coerceAtLeast(0)
     val inContent = focusedIndex > 0
-    var hero by remember { mutableStateOf<HeroState?>(null) }
+    var hero by remember { mutableStateOf<HeroState?>(null) } // read only inside Hero: a focus move recomposes just the banner
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var menuItem by remember { mutableStateOf<ContentItem?>(null) }
-    var lastTile by remember { mutableStateOf<String?>(null) } // "row|item" of the tile that last had focus
+    // "row|item" of the tile that last had focus. Not state, so moving focus does not recompose Home.
+    val lastTile = remember { arrayOfNulls<String>(1) }
     var rescueRow by remember { mutableStateOf<String?>(null) }
     var rescueIdx by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -165,11 +168,11 @@ fun HomeScreen(
         }
     }
     val prevLayout = remember { arrayOf(layout) }
-    val lostSlot = lastTile?.takeIf { it !in layout }?.let { prevLayout[0][it] }
+    val lostSlot = lastTile[0]?.takeIf { it !in layout }?.let { prevLayout[0][it] }
     SideEffect {
         prevLayout[0] = layout
         if (lostSlot != null) scope.launch {
-            lastTile = null
+            lastTile[0] = null
             snapshotFlow { menuApp != null || menuItem != null }.first { !it }
             delay(300) // the window regains focus after the menu closes, and Compose then picks its own fallback
             rescueRow = lostSlot.first
@@ -194,11 +197,8 @@ fun HomeScreen(
         WallpaperBackground(wallpaper, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) // keeps text readable over a photo
         MusicBackdrop()
-        val heroHeight by animateDpAsState(
-            maxHeight * if (inContent) HERO_SMALL else HERO_LARGE,
-            spring(stiffness = 300f),
-            label = "heroHeight",
-        )
+        val heroFraction = animateFloatAsState(if (inContent) HERO_SMALL else HERO_LARGE, CrushMotion.snap(), label = "hero")
+        val screenHeight = constraints.maxHeight
         Column(Modifier.fillMaxSize()) {
             AnimatedVisibility(
                 visible = !inContent,
@@ -206,23 +206,28 @@ fun HomeScreen(
                 exit = fadeOut() + shrinkVertically(),
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = CrushDims.ScreenPadding, vertical = 8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.S),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (showLiveStrip) LiveStrip(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
                         UpdateBadge(onOpenUpdates)
-                        Button(onClick = onOpenAllApps, contentPadding = BarPadding) { Text("All apps", fontSize = 14.sp) }
-                        Button(onClick = onOpenSettings, contentPadding = BarPadding) { Text("Settings", fontSize = 14.sp) }
+                        CrushIconButton(CrushIcons.Apps, "All apps", onOpenAllApps)
+                        CrushIconButton(CrushIcons.Settings, "Settings", onOpenSettings)
                     }
                 }
             }
-            Hero(hero, Modifier.fillMaxWidth().height(heroHeight))
+            // The animated height is read in layout, so the animation never recomposes Home.
+            Hero({ hero }, Modifier.fillMaxWidth().layout { m, c ->
+                val h = (screenHeight * heroFraction.value).roundToInt()
+                val p = m.measure(Constraints.fixed(c.maxWidth, h))
+                layout(p.width, h) { p.place(0, 0) }
+            })
             CompositionLocalProvider(LocalBringIntoViewSpec provides NoFocusScroll) { LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap),
-                contentPadding = PaddingValues(vertical = 8.dp),
+                contentPadding = PaddingValues(vertical = CrushSpace.S),
             ) {
                 items(sections, key = { it.id }) { section ->
                     val top = section === sections.first()
@@ -230,8 +235,8 @@ fun HomeScreen(
                         RowTitle(section.title)
                         LazyRow(
                             modifier = Modifier.focusRestorer(),
-                            contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.S),
+                            horizontalArrangement = Arrangement.spacedBy(CrushSpace.M),
                         ) {
                             itemsIndexed(section.apps, key = { _, a -> a.packageName }) { i, app ->
                                 val id = "${section.id}|${app.packageName}"
@@ -245,7 +250,7 @@ fun HomeScreen(
                                     onClick = { onLaunch(app) },
                                     onLongClick = { menuApp = app },
                                     onFocused = {
-                                        lastTile = id
+                                        lastTile[0] = id
                                         hero = HeroState(title = app.label, appPackage = app.packageName)
                                     },
                                     modifier = mod,
@@ -262,8 +267,8 @@ fun HomeScreen(
                         RowTitle(row.title)
                         LazyRow(
                             modifier = Modifier.focusRestorer(),
-                            contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.S),
+                            horizontalArrangement = Arrangement.spacedBy(CrushSpace.M),
                         ) {
                             itemsIndexed(row.items, key = { _, it -> it.id }) { i, item ->
                                 val id = "${row.id}|${item.id}"
@@ -273,7 +278,7 @@ fun HomeScreen(
                                     if (isRescue) Modifier.focusRequester(rescue) else Modifier,
                                     onLongClick = { if (item.id.startsWith("tv:")) menuItem = item },
                                 ) {
-                                    lastTile = id
+                                    lastTile[0] = id
                                     hero = HeroState(item.title, item.subtitle, item.description, item.backdropUrl ?: item.imageUrl)
                                 }
                             }
@@ -296,40 +301,44 @@ fun HomeScreen(
 
 @Composable
 private fun RowTitle(text: String) {
-    Text(text, fontSize = 18.sp, modifier = Modifier.padding(start = CrushDims.ScreenPadding))
+    Text(text, fontSize = CrushType.Label, color = CrushColors.TextDim, modifier = Modifier.padding(start = CrushDims.ScreenPadding))
 }
 
+/** The image stays clean; the title sits below it (marquee only while focused). Art-less items get a quiet typographic tile. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContentCard(item: ContentItem, modifier: Modifier, onLongClick: () -> Unit, onFocused: () -> Unit) {
     val context = LocalContext.current
-    // No art: a stable solid colour per item id.
-    val placeholder = Color.hsv((item.id.hashCode().mod(360)).toFloat(), 0.45f, 0.4f)
-    Card(
-        onClick = { startIntent(context, item) },
-        onLongClick = onLongClick,
-        modifier = modifier.width(CrushDims.TileWidth).aspectRatio(16f / 9f)
-            .onFocusChanged { if (it.hasFocus) onFocused() },
-        scale = CardDefaults.scale(focusedScale = 1.08f),
-        border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White))),
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        Modifier.width(CrushDims.TileWidth).onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
+        verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs),
     ) {
-        Box(Modifier.fillMaxSize().background(placeholder)) {
-            item.imageUrl?.let {
-                AsyncImage(it, item.title, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-            }
-            Text(
-                item.title,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
-            )
-            item.progress?.let {
-                Box(
-                    Modifier.align(Alignment.BottomStart).fillMaxWidth(it.coerceIn(0f, 1f)).height(4.dp)
-                        .background(CrushColors.Accent),
-                )
+        CrushCard(
+            onClick = { startIntent(context, item) },
+            onLongClick = onLongClick,
+            modifier = modifier.fillMaxWidth().aspectRatio(16f / 9f),
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                if (item.imageUrl != null) {
+                    AsyncImage(item.imageUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                } else {
+                    Text(
+                        item.title, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.CenterStart).padding(CrushSpace.S),
+                    )
+                }
+                item.progress?.let {
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.2f))) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(it.coerceIn(0f, 1f)).background(CrushColors.Accent))
+                    }
+                }
             }
         }
+        val label = if (item.imageUrl != null) item.title else item.subtitle.orEmpty()
+        val pad = Modifier.padding(horizontal = 2.dp)
+        if (focused) Text(label, fontSize = CrushType.Caption, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, modifier = Modifier.basicMarquee(initialDelayMillis = 600).then(pad))
+        else Text(label, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = pad)
     }
 }
 
