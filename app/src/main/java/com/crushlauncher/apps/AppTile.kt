@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
+import com.crushlauncher.ui.theme.CrushFocus
 import com.crushlauncher.ui.theme.CrushMotion
 import com.crushlauncher.ui.theme.LocalSizes
 import androidx.compose.runtime.getValue
@@ -199,7 +200,7 @@ fun AppIconTile(
         onLongClick = onLongClick,
         modifier = modifier.width(PhoneTileDp * ratio).graphicsLayer { scaleX = scale; scaleY = scale }
             .onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        shape = ClickableSurfaceDefaults.shape(CrushFocus.TileShape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent, focusedContainerColor = Color.Transparent, pressedContainerColor = Color.Transparent,
             contentColor = CrushColors.Text, focusedContentColor = CrushColors.Text, pressedContentColor = CrushColors.Text,

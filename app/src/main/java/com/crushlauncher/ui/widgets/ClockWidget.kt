@@ -1,6 +1,8 @@
 package com.crushlauncher.ui.widgets
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -37,7 +39,9 @@ fun ClockWidget() {
     val time = DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm a", locale)
     val date = DateTimeFormatter.ofPattern(if (expanded) "EEEE, MMM d" else "EEE, MMM d", locale)
     Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-        Text(now.format(time), style = CrushType.Tabular, fontSize = if (expanded) CrushType.Title else CrushType.Heading, fontWeight = FontWeight.Medium, maxLines = 1)
-        Text(now.format(date), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
+        if (expanded) Spacer(Modifier.height(StripGrid.Top.height)) // no caption above the time
+        val main = if (expanded) StripGrid.Main else StripGrid.Line1
+        Text(now.format(time), Modifier.onLine(main), style = CrushType.Tabular, fontSize = if (expanded) CrushType.Title else CrushType.Heading, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(now.format(date), Modifier.onLine(if (expanded) StripGrid.Bottom else StripGrid.Line2), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
     }
 }

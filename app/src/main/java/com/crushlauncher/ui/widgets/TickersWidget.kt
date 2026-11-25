@@ -1,5 +1,6 @@
 package com.crushlauncher.ui.widgets
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -177,41 +178,36 @@ private fun Sparkline(line: List<Float>, color: Color, modifier: Modifier) {
     Spacer(modifier.then(draw))
 }
 
-/** Label and line above; price with its change below. Expanded: the label over a taller line, then price over change. */
+/**
+ * Compact: label (and line) on the first grid line, price and change on the second. Expanded: label, price and change on
+ * the top, main and bottom lines, the line beside them. The day's range is left out so four tickers fit beside weather and music.
+ */
 @Composable
 private fun TickerItem(label: String, q: Quote, expanded: Boolean) {
-    // Max intrinsic width keeps the label row from widening the item beyond the price row (plus the 28.dp minimum line).
-    Column(Modifier.width(IntrinsicSize.Max)) {
-        val color = when {
-            q.changePct == null -> CrushColors.TextDim
-            q.changePct >= 0 -> CrushColors.Up
-            else -> CrushColors.Down
+    val color = when {
+        q.changePct == null -> CrushColors.TextDim
+        q.changePct >= 0 -> CrushColors.Up
+        else -> CrushColors.Down
+    }
+    val labelText = @Composable { line: StripLine -> Text(label, Modifier.onLine(line), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, softWrap = false) }
+    val price = @Composable { line: StripLine ->
+        Text(formatPrice(q.price), Modifier.onLine(line), style = CrushType.Tabular, fontSize = if (expanded) CrushType.Body else CrushType.Label, maxLines = 1, softWrap = false)
+    }
+    val change = @Composable { line: StripLine ->
+        Text(q.changePct?.let(::formatPct) ?: "", Modifier.onLine(line), style = CrushType.Tabular, fontSize = CrushType.Caption, maxLines = 1, softWrap = false, color = color)
+    }
+    if (expanded) Row(verticalAlignment = Alignment.Bottom) {
+        Column {
+            labelText(StripGrid.Top)
+            price(StripGrid.Main)
+            change(StripGrid.Bottom)
         }
-        if (expanded) {
-            Text(label, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, softWrap = false)
-            if (q.line.size >= 2) Sparkline(q.line, color, Modifier.padding(vertical = 4.dp).fillMaxWidth().widthIn(min = 56.dp).height(26.dp))
-        } else Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, softWrap = false)
-            if (q.line.size >= 2) {
-                Spacer(Modifier.width(6.dp))
-                Sparkline(q.line, color, Modifier.weight(1f).widthIn(min = 28.dp).height(12.dp))
-            }
+        if (q.line.size >= 2) Sparkline(q.line, color, Modifier.padding(start = 8.dp, bottom = 6.dp).width(34.dp).height(36.dp))
+    } else Column(Modifier.width(IntrinsicSize.Max)) { // max intrinsic width keeps the label row from widening the item beyond the price row
+        Row {
+            labelText(StripGrid.Line1)
+            if (q.line.size >= 2) Sparkline(q.line, color, Modifier.weight(1f).padding(start = 6.dp, top = 7.dp).widthIn(min = 28.dp).height(12.dp)) // its bottom sits on the label's baseline
         }
-        // Expanded, price and change stack: the day's range is left out so four tickers fit beside weather and music.
-        val price = @Composable { Text(formatPrice(q.price), style = CrushType.Tabular, fontSize = CrushType.Label, maxLines = 1, softWrap = false) }
-        val change = @Composable {
-            q.changePct?.let {
-                Text(
-                    formatPct(it),
-                    style = CrushType.Tabular,
-                    fontSize = CrushType.Caption,
-                    maxLines = 1,
-                    softWrap = false,
-                    color = if (it >= 0) CrushColors.Up else CrushColors.Down,
-                )
-            }
-        }
-        if (expanded) Column { price(); change() }
-        else Row(verticalAlignment = Alignment.CenterVertically) { price(); Spacer(Modifier.width(4.dp)); change() }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { price(StripGrid.Line2); change(StripGrid.Line2) }
     }
 }

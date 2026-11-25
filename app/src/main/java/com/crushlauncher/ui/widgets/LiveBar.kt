@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.paddingFromBaseline
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -67,6 +70,28 @@ import com.crushlauncher.update.UpdateBadge
 private val CompactH = 64.dp
 private val ExpandedH = 128.dp
 
+/** One text line of the strip's shared grid: [baseline] is the distance from the line's top to its text baseline. */
+class StripLine(val height: Dp, val baseline: Dp)
+
+/**
+ * The line metrics every group in the bar shares, so baselines match across clock, weather, music and tickers.
+ * Compact: two lines. Expanded: a caption line, a main line and a bottom line. A group stacks exactly these lines,
+ * so its height (and with it the top and bottom inset in the bar) is the same everywhere.
+ */
+object StripGrid {
+    val Line1 = StripLine(24.dp, 19.dp)
+    val Line2 = StripLine(18.dp, 13.dp)
+    val Top = StripLine(20.dp, 14.dp)
+    val Main = StripLine(40.dp, 29.dp)
+    val Bottom = StripLine(28.dp, 18.dp)
+}
+
+/** Puts a text's baseline on [line]'s baseline and gives it the line's height. */
+fun Modifier.onLine(line: StripLine) = paddingFromBaseline(top = line.baseline, bottom = line.height - line.baseline)
+
+/** For a non-text item (icon, button) sharing [line]: centred on the line's height. */
+fun Modifier.onLineCentered(line: StripLine) = height(line.height).wrapContentHeight(Alignment.CenterVertically)
+
 /** The strip's shared state: expanded while focus is anywhere inside, and the last stop that had focus. */
 class StripState {
     var expanded by mutableStateOf(false)
@@ -93,7 +118,7 @@ fun StripStop(
     modifier: Modifier = Modifier,
     track: Boolean = true,
     padding: Dp = 8.dp,
-    content: @Composable BoxScope.() -> Unit,
+    content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     val strip = LocalStrip.current
     val source = remember { MutableInteractionSource() }
@@ -111,15 +136,16 @@ fun StripStop(
             .onFocusChanged { if (track && it.hasFocus) strip.last = id }
             .clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = padding, vertical = if (padding == 0.dp) 0.dp else 6.dp),
-        content = content,
+        content = { content(focused) },
     )
 }
 
-/** A round icon stop (All apps, Settings, the player buttons). */
+/** A round icon stop (the player buttons). [quiet] (All apps, Settings): a small dim glyph that only lights up on focus. */
 @Composable
-fun StripIcon(id: String, icon: ImageVector, description: String, onClick: () -> Unit, track: Boolean = true, size: Dp = 40.dp) {
-    StripStop(id, onClick, Modifier.size(size), track, padding = 0.dp) {
-        Icon(icon, description, Modifier.align(Alignment.Center).size(size * 0.55f))
+fun StripIcon(id: String, icon: ImageVector, description: String, onClick: () -> Unit, track: Boolean = true, size: Dp = 40.dp, quiet: Boolean = false) {
+    StripStop(id, onClick, Modifier.size(size), track, padding = 0.dp) { focused ->
+        val tint by animateColorAsState(if (!quiet || focused) CrushColors.Text else CrushColors.TextDim.copy(alpha = 0.55f), CrushMotion.fade(120), label = "icon-tint")
+        Icon(icon, description, Modifier.align(Alignment.Center).size(if (quiet) 18.dp else size * 0.55f), tint = tint)
     }
 }
 
@@ -183,8 +209,8 @@ fun LiveBar(
                 } else Spacer(Modifier.weight(1f))
                 Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
                     UpdateBadge(onOpenUpdates)
-                    StripIcon("apps", CrushIcons.Apps, "All apps", onOpenAllApps)
-                    StripIcon("settings", CrushIcons.Settings, "Settings", onOpenSettings)
+                    StripIcon("apps", CrushIcons.Apps, "All apps", onOpenAllApps, size = 36.dp, quiet = true)
+                    StripIcon("settings", CrushIcons.Settings, "Settings", onOpenSettings, size = 36.dp, quiet = true)
                 }
             }
         }

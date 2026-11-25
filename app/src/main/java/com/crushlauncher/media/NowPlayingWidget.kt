@@ -3,6 +3,17 @@ package com.crushlauncher.media
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import com.crushlauncher.ui.theme.CrushFocus
+import com.crushlauncher.ui.widgets.StripGrid
+import com.crushlauncher.ui.widgets.onLine
+import com.crushlauncher.ui.widgets.onLineCentered
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -75,19 +86,25 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
         if (e.type == KeyEventType.KeyDown && (k == Key.MediaPlayPause || k == Key.MediaPlay || k == Key.MediaPause)) { Music.toggle(); true } else false
     }
     val position by rememberPositionMs(s)
+    var groupFocused by remember { mutableStateOf(false) }
+    val hint by animateFloatAsState(if (groupFocused) 1f else 0f, tween(180), label = "setup-hint")
     // One stop in one place for every state, so expanding it while it has focus does not lose that focus.
     Column(
-        Modifier.widthIn(max = if (expanded) 230.dp else 180.dp).onFocusChanged { strip.inMusic = it.hasFocus }.focusGroup(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        Modifier.widthIn(max = if (expanded) 250.dp else 180.dp).onFocusChanged { strip.inMusic = it.hasFocus; groupFocused = it.hasFocus }.focusGroup(),
     ) {
         StripStop("music", if (setup) ({ strip.openSection("spotify") }) else onOpenPlayer, keys) {
             when {
-                setup || s == null -> Column {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(CrushIcons.Note, null, Modifier.size(20.dp), tint = CrushColors.TextDim)
-                        Text(if (setup) "Set up music" else "Nothing playing", fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1)
+                setup -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(20.dp)) {
+                        Icon(CrushIcons.Note, null, Modifier.fillMaxSize(), tint = CrushColors.TextDim)
+                        Box(Modifier.size(6.dp).align(Alignment.TopEnd).offset(x = 1.dp, y = (-1).dp).background(CrushColors.Accent, CircleShape))
                     }
-                    if (setup && expanded) Text("Choose a player", Modifier.stripExtra(strip), fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.7f), maxLines = 1)
+                    // Expanded, the words' width is reserved so they fade in on focus without moving the other groups.
+                    if (expanded) Text("Set up music", Modifier.padding(start = 8.dp).graphicsLayer { alpha = hint }, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1)
+                }
+                s == null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(CrushIcons.Note, null, Modifier.size(20.dp), tint = CrushColors.TextDim)
+                    Text("Nothing playing", fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1)
                 }
                 !expanded -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     s.artUrl?.let { AsyncImage(it, null, Modifier.size(28.dp).clip(RoundedCornerShape(50)), contentScale = ContentScale.Crop) }
@@ -99,22 +116,26 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
                     Bars(s.isPlaying)
                 }
                 else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(46.dp).clip(RoundedCornerShape(8.dp))) {
-                        s.artUrl?.let { AsyncImage(it, null, Modifier.size(46.dp), contentScale = ContentScale.Crop) }
+                    Box(Modifier.size(52.dp).clip(CrushFocus.TileShape)) {
+                        s.artUrl?.let { AsyncImage(it, null, Modifier.size(52.dp), contentScale = ContentScale.Crop) }
                             ?: Icon(CrushIcons.Note, null, Modifier.align(Alignment.Center).size(22.dp), tint = CrushColors.TextDim)
                     }
                     Column(Modifier.weight(1f, fill = false)) {
-                        Text(s.title, fontSize = CrushType.Label, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(s.artists, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s.artists, Modifier.onLine(StripGrid.Top), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(s.title, Modifier.weight(1f, fill = false).onLine(StripGrid.Main), fontSize = CrushType.Body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Box(Modifier.onLineCentered(StripGrid.Main)) { Bars(s.isPlaying) }
+                        }
                     }
-                    Bars(s.isPlaying)
                 }
             }
         }
-        if (!setup && s != null && expanded) Row(Modifier.stripExtra(strip), verticalAlignment = Alignment.CenterVertically) {
-            StripIcon("music.prev", CrushIcons.Previous, "Previous", Music::previous, track = false, size = 32.dp)
-            StripIcon("music.play", if (s.isPlaying) CrushIcons.Pause else CrushIcons.Play, if (s.isPlaying) "Pause" else "Play", Music::toggle, track = false, size = 32.dp)
-            StripIcon("music.next", CrushIcons.Next, "Next", Music::next, track = false, size = 32.dp)
+        // The stop above pads 6 dp below its two lines; pulling the buttons up by that puts them on the grid's bottom line.
+        if (!setup && s != null && expanded) Row(Modifier.stripExtra(strip).offset(y = (-6).dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val b = StripGrid.Bottom.height
+            StripIcon("music.prev", CrushIcons.Previous, "Previous", Music::previous, track = false, size = b)
+            StripIcon("music.play", if (s.isPlaying) CrushIcons.Pause else CrushIcons.Play, if (s.isPlaying) "Pause" else "Play", Music::toggle, track = false, size = b)
+            StripIcon("music.next", CrushIcons.Next, "Next", Music::next, track = false, size = b)
             if (s.durationMs > 0) {
                 Row(Modifier.weight(1f).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(formatTime(position), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)

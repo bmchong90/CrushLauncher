@@ -88,7 +88,7 @@ object CrushFocus {
     const val Scale = 1.06f
     const val CardScale = 1.3f
     private const val Pressed = 0.98f
-    val TileShape = RoundedCornerShape(10.dp)
+    val TileShape = RoundedCornerShape(5.dp)
     fun border(shape: Shape = TileShape) = Border(BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)), shape = shape)
     fun hairline(shape: Shape) = Border(BorderStroke(1.dp, CrushColors.Hairline), shape = shape)
     val Glow = Glow(Color.White.copy(alpha = 0.18f), 14.dp)
