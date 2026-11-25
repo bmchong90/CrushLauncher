@@ -106,6 +106,7 @@ import com.crushlauncher.ui.theme.LocalSizes
 import com.crushlauncher.ui.theme.glass
 import com.crushlauncher.ui.theme.grain
 import com.crushlauncher.ui.widgets.BarReserve
+import com.crushlauncher.ui.widgets.barScale
 import com.crushlauncher.ui.widgets.BarHeight
 import com.crushlauncher.ui.widgets.BarState
 import com.crushlauncher.ui.widgets.LiveBar
@@ -316,13 +317,14 @@ fun HomeScreen(
             // The open area: one quiet article, below the space the compact live bar (drawn over this, last) reserves.
             // Its height is read in layout, so collapsing never recomposes Home.
             val screenHeight = this@BoxWithConstraints.constraints.maxHeight
-            val reserve = with(LocalDensity.current) { BarReserve.roundToPx() }
+            val barReserve = BarReserve * barScale(LocalSizes.current.textScale) // the bar grows with the text size
+            val reserve = with(LocalDensity.current) { barReserve.roundToPx() }
             Box(Modifier.fillMaxWidth().clipToBounds().layout { m, c ->
                 val full = (screenHeight * OpenAreaFraction).roundToInt() + reserve
                 val p = m.measure(Constraints.fixed(c.maxWidth, full))
                 layout(p.width, (full * open.value).roundToInt()) { p.place(0, 0) }
             }.graphicsLayer { alpha = open.value }) {
-                Box(Modifier.padding(top = BarReserve)) {
+                Box(Modifier.padding(top = barReserve)) {
                     OpenArea(articles, { areaFocused.value = it }, { reading.value = it }, focusable = !inContent) {
                         scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } }
                     }
@@ -354,7 +356,7 @@ fun HomeScreen(
                                 if (section.id == rescueRow && i == rescueIdx.coerceAtMost(section.apps.lastIndex)) {
                                     mod = mod.focusRequester(rescue)
                                 }
-                                if (icons) AppIconTile(app, { onLaunch(app) }, { menuApp = app }, { lastTile[0] = id }, mod)
+                                if (icons) AppIconTile(app, { onLaunch(app) }, { menuApp = app }, { lastTile[0] = id }, mod, focusedRow == section.id)
                                 else AppTile(app, { onLaunch(app) }, { menuApp = app }, { lastTile[0] = id }, mod)
                             }
                         }

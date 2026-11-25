@@ -1,5 +1,7 @@
 package com.crushlauncher.ui.widgets
 
+import com.crushlauncher.ui.theme.LocalSizes
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -83,6 +85,9 @@ private val BarTop = CrushSpace.M
 
 /** What the open area reserves at the top of Home so the compact, floating bar never covers its content. */
 val BarReserve = BarTop + CompactH
+
+/** How much the bar grows with the text size: half as much, so four tickers still fit beside the weather. */
+fun barScale(textScale: Float) = (1f + textScale) / 2f
 
 /** The compact bar's height: a docked bar covers this much of the top. */
 val BarHeight = CompactH
@@ -200,10 +205,10 @@ fun StripIcon(id: String, icon: ImageVector, description: String, onClick: () ->
     }
 }
 
-private fun barShape(e: State<Float>, d: State<Float>) = object : Shape {
+private fun barShape(e: State<Float>, d: State<Float>, scale: Float) = object : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
         val r = minOf(size.height / 2, lerp(32.dp.toPx(), 24.dp.toPx(), e.value))
-        val inset = lerp(CrushDims.ScreenPadding.toPx(), 0f, d.value) // docked: full width
+        val inset = lerp(CrushDims.ScreenPadding.toPx() / scale, 0f, d.value) // docked: full width
         val top = CornerRadius(lerp(r, 0f, d.value))
         val bottom = CornerRadius(lerp(r, 14.dp.toPx(), d.value))
         Outline.Rounded(RoundRect(inset, 0f, size.width - inset, size.height, top, top, bottom, bottom))
@@ -244,9 +249,13 @@ fun LiveBar(
     strip.extra = animateFloatAsState(if (expanded) 1f else 0f, tween(160, delayMillis = if (expanded) 60 else 0, easing = CrushMotion.Ease), label = "bar-extra")
     val away by remember { derivedStateOf { hid.value >= 0.999f } }
     if (away && state == BarState.Hidden) return
-    val shape = remember { barShape(e, d) }
+    // The bar's lines are fixed heights tuned to its text, so with a larger text size the whole bar scales (and only once: the font scale is taken out).
+    val base = LocalDensity.current
+    val text = LocalSizes.current.textScale
+    val ts = barScale(text)
+    val shape = remember(ts) { barShape(e, d, ts) }
     val update = Updater.state.collectAsState().value.let { it is UpdateState.Available || it is UpdateState.Ready }
-    CompositionLocalProvider(LocalStrip provides strip) {
+    CompositionLocalProvider(LocalStrip provides strip, LocalDensity provides Density(base.density * ts, base.fontScale / text)) {
         Box(
             modifier.fillMaxWidth()
                 .layout { m, c ->
@@ -276,7 +285,7 @@ fun LiveBar(
                 .focusGroup(),
         ) {
             // The text sits CrushDims.ScreenPadding + L from the screen edge whatever the glass does (docked it spans the full width).
-            Row(Modifier.fillMaxSize().clipToBounds().padding(horizontal = CrushDims.ScreenPadding + CrushSpace.L, vertical = BarInset)) {
+            Row(Modifier.fillMaxSize().clipToBounds().padding(horizontal = (CrushDims.ScreenPadding + CrushSpace.L) / ts, vertical = BarInset)) {
                 if (showStrip) {
                     LiveStrip(Modifier.weight(1f).wrapContentHeight(Alignment.Top, unbounded = true)) // taller than the compact bar: the rest is clipped
                     Spacer(Modifier.width(12.dp))

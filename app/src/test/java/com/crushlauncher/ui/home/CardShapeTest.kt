@@ -28,6 +28,7 @@ class CardShapeTest {
     @Test fun fitOnlyWhenTheArtIsFarFromTheDeclaredShape() {
         assertFalse(needsFit(0f, wide)) // not loaded
         assertFalse(needsFit(1.5f, wide)) // 3:2 art on a 16:9 card: crop
+        assertFalse(needsFit(4f / 3f, wide)) // YouTube thumbnails
         assertTrue(needsFit(1f, wide)) // square art declared 16:9
         assertTrue(needsFit(wide, poster))
     }

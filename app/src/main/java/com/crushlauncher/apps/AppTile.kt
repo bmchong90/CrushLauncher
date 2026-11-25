@@ -1,10 +1,12 @@
 package com.crushlauncher.apps
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.graphics.Canvas
 import android.graphics.drawable.AdaptiveIconDrawable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Surface
@@ -29,7 +31,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -206,35 +207,22 @@ fun AppIconTile(
     val lift by animateFloatAsState(if (focused) 1f else 0f, CrushMotion.snap(), label = "label-lift")
     val iconAlpha by animateFloatAsState(if (rowActive && !focused) 0.6f else 1f, CrushMotion.fade(160), label = "icon-alpha")
     val labelAlpha by animateFloatAsState(if (focused || !rowActive) 1f else 0f, CrushMotion.fade(160), label = "label-alpha")
-    val glowDp by animateDpAsState(if (focused) 12.dp else 0.dp, CrushMotion.fade(160), label = "icon-glow")
     val ratio = LocalSizes.current.card / 144.dp // rows resized in the row menu scale their icons too
     val iconDp = PhoneIconDp * ratio
     val iconShape = RoundedCornerShape(12.dp * ratio)
     val labelDp = 20.dp // fixed, so focus never changes the row's height
     val glow = art?.glow ?: CrushColors.Accent
     LaunchedEffect(focused, glow) { if (focused) Ambient.color = glow }
-    Surface(
-        onClick = onClick,
-        onLongClick = onLongClick,
-        modifier = modifier.width(PhoneTileDp * ratio).zIndex(if (focused) 1f else 0f)
-            .onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
-        shape = ClickableSurfaceDefaults.shape(CrushFocus.TileShape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent, focusedContainerColor = Color.Transparent, pressedContainerColor = Color.Transparent,
-            contentColor = CrushColors.Text, focusedContentColor = CrushColors.Text, pressedContentColor = CrushColors.Text,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-    ) {
+    Box(Modifier.width(PhoneTileDp * ratio).zIndex(if (focused) 1f else 0f)) {
         // The icon grows 0.2 x its size past each edge of its slot: the top padding keeps that room, and the label moves down past the bottom.
         Column(
-            Modifier.fillMaxWidth().padding(top = CrushSpace.S + iconDp * 0.2f, bottom = CrushSpace.S),
+            Modifier.fillMaxWidth().padding(top = CrushSpace.S + iconDp * 0.2f, bottom = CrushSpace.S + iconDp * 0.1f),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(CrushSpace.S - 2.dp),
         ) {
             Box( // the space is kept while the icon loads
                 Modifier.size(iconDp)
                     .graphicsLayer { scaleX = scale; scaleY = scale; alpha = iconAlpha }
-                    .shadow(glowDp, iconShape, ambientColor = glow.copy(alpha = 0.1f), spotColor = glow.copy(alpha = 0.1f)) // the soft glow follows the icon's shape
                     .clip(iconShape),
             ) {
                 icon?.let { Image(it, null, Modifier.fillMaxSize()) }
@@ -244,10 +232,20 @@ fun AppIconTile(
                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                 color = if (focused) CrushColors.Text else CrushColors.TextDim,
                 // Unbounded so a focused name can spill past the item (centred, the row does not reflow); widthIn bounds it to 1.8x.
-                modifier = Modifier.height(labelDp).wrapContentWidth(unbounded = true)
+                modifier = Modifier.height(labelDp).clearAndSetSemantics { }.wrapContentWidth(unbounded = true)
                     .widthIn(max = if (focused) PhoneTileDp * 1.8f else PhoneTileDp - CrushSpace.Xs * 2)
                     .graphicsLayer { alpha = labelAlpha; translationY = (iconDp * 0.2f * lift).toPx() },
             )
         }
+        // The focus target lies over the drawing, not around it: a Surface clips to its bounds, and the grown icon and a long name go past them.
+        Surface(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = modifier.matchParentSize().semantics { contentDescription = app.label }
+                .onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() },
+            shape = ClickableSurfaceDefaults.shape(CrushFocus.TileShape),
+            colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent, pressedContainerColor = Color.Transparent),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        ) {}
     }
 }
