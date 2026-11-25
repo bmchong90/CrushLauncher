@@ -209,7 +209,7 @@ private fun startIntent(context: Context, item: ContentItem) {
     val intent = item.intent ?: return
     try {
         context.startActivity(intent)
-    } catch (e: Exception) // other apps' intents can be stale or non-exported {
+    } catch (e: Exception) { // other apps' intents can be stale or non-exported
         android.util.Log.w("HomeScreen", "No activity for ${item.id}", e)
     }
 }
