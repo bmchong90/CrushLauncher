@@ -99,8 +99,8 @@ val LocalSizes = compositionLocalOf { CrushSizes() }
 /** The density before the text scale (the overall size included), for screens that keep their own text size (player, screensavers). */
 val LocalBaseDensity = staticCompositionLocalOf<Density?> { null }
 
-internal val TITLE_SP = listOf(16, 20, 26)
-internal val TEXT_SCALE = listOf(0.9f, 1f, 1.15f)
+internal val TITLE_SP = listOf(18, 23, 29)
+internal val TEXT_SCALE = listOf(1f, 1.12f, 1.28f)
 internal val CARD_DP = listOf(120, 144, 176)
 internal val OVERALL = listOf(0.7f, 0.8f, 0.9f, 1f)
 
