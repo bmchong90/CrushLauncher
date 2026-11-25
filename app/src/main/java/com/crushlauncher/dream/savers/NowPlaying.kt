@@ -34,8 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
-import com.crushlauncher.media.Link
-import com.crushlauncher.media.Spotify
+import com.crushlauncher.media.Music
 import com.crushlauncher.media.Visualizer
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushMotion
@@ -63,11 +62,11 @@ private val Spots = listOf(
 @Composable
 fun NowPlayingSaver() {
     val levels = rememberAudioLevels() // also keeps Spotify polling while the saver runs
-    val link by Spotify.link.collectAsState()
-    val np by Spotify.nowPlaying.collectAsState()
-    val colors by Spotify.palette.collectAsState()
+    val ready by Music.ready.collectAsState()
+    val np by Music.nowPlaying.collectAsState()
+    val colors by Music.palette.collectAsState()
     val s = np
-    if (link != Link.Linked || s == null || !s.isPlaying) {
+    if (!ready || s == null || !s.isPlaying) {
         DriftingClock()
         return
     }

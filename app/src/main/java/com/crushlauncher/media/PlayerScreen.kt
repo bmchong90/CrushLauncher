@@ -63,23 +63,32 @@ fun PlayerScreen(onBack: () -> Unit) = NoTextScale { PlayerContent(onBack) }
 private fun PlayerContent(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val levels = rememberAudioLevels()
+    val source by Music.source.collectAsState()
+    val ready by Music.ready.collectAsState()
     val link by Spotify.link.collectAsState()
-    val np by Spotify.nowPlaying.collectAsState()
+    val np by Music.nowPlaying.collectAsState()
     val picker by Spotify.picker.collectAsState()
     val notice by Spotify.notice.collectAsState()
-    val colors by Spotify.palette.collectAsState()
+    val colors by Music.palette.collectAsState()
+    val spotify = source == MusicSource.Spotify // the playlist row, notices and link errors are Spotify's
     val playFocus = remember { FocusRequester() }
     val firstPick = remember { FocusRequester() }
 
     Box(Modifier.fillMaxSize().background(CrushColors.Background)) {
-        if (link != Link.NotLinked) {
+        if (ready) {
             Visualizer(Modifier.fillMaxSize().alpha(0.8f), levels, colors)
-        }
-        if (link == Link.NotLinked) {
+        } else {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
-                Text("Spotify is not linked", fontSize = CrushType.Title)
-                Text("On your PC, run scripts\\spotify-login.ps1 with your Spotify client id.", fontSize = CrushType.Body, color = CrushColors.TextDim)
-                Text("The steps are in the Spotify section of the setup guide. Press Back to return.", fontSize = CrushType.Body, color = CrushColors.TextDim)
+                Text("No music source yet", fontSize = CrushType.Title)
+                Text(
+                    when (source) {
+                        MusicSource.Spotify -> "Spotify is not linked. The steps are in the Spotify section of the setup guide."
+                        MusicSource.Device -> "Allow access to what is playing in Settings, Music."
+                        MusicSource.Off -> "Choose one in Settings, Music."
+                    },
+                    fontSize = CrushType.Body, color = CrushColors.TextDim,
+                )
+                Text("Press Back to return.", fontSize = CrushType.Body, color = CrushColors.TextDim)
             }
             return@Box
         }
@@ -98,21 +107,21 @@ private fun PlayerContent(onBack: () -> Unit) {
                     }
                     Progress(np)
                     Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.M), verticalAlignment = Alignment.CenterVertically) {
-                        CrushIconButton(CrushIcons.Previous, "Previous", { Spotify.previous() }, size = 48.dp)
+                        CrushIconButton(CrushIcons.Previous, "Previous", { Music.previous() }, size = 48.dp)
                         CrushIconButton(
                             if (np?.isPlaying == true) CrushIcons.Pause else CrushIcons.Play,
                             if (np?.isPlaying == true) "Pause" else "Play",
-                            { Spotify.toggle() },
+                            { Music.toggle() },
                             Modifier.focusRequester(playFocus),
                             size = 56.dp,
                         )
-                        CrushIconButton(CrushIcons.Next, "Next", { Spotify.next() }, size = 48.dp)
+                        CrushIconButton(CrushIcons.Next, "Next", { Music.next() }, size = 48.dp)
                     }
-                    val status = notice ?: (link as? Link.Error)?.message ?: np?.deviceName?.let { "Playing on $it" }
+                    val status = (if (spotify) notice ?: (link as? Link.Error)?.message else null) ?: np?.deviceName?.let { "Playing on $it" }
                     if (status != null) Text(status, style = style(CrushType.Label, dim = true), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (picker.isNotEmpty()) {
+            if (spotify && picker.isNotEmpty()) {
                 // Coming down from the transport lands on the first item (or the last one used), not whichever is under it.
                 LazyRow(Modifier.fillMaxWidth().focusRestorer { firstPick }, contentPadding = PaddingValues(start = CrushSpace.S, end = CrushDims.ScreenPadding, top = CrushSpace.S, bottom = CrushSpace.S), horizontalArrangement = Arrangement.spacedBy(CrushSpace.M)) {
                     itemsIndexed(picker, key = { _, it -> it.uri }) { i, item ->
@@ -133,7 +142,7 @@ private fun PlayerContent(onBack: () -> Unit) {
             }
         }
     }
-    LaunchedEffect(link == Link.NotLinked) { runCatching { playFocus.requestFocus() } } // the button only exists once linked
+    LaunchedEffect(ready) { runCatching { playFocus.requestFocus() } } // the button only exists once linked
 }
 
 @Composable

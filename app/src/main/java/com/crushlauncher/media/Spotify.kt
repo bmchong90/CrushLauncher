@@ -273,7 +273,7 @@ object Spotify {
         }
     }
 
-    private suspend fun loadPalette(url: String): List<Color>? {
+    internal suspend fun loadPalette(url: String): List<Color>? {
         val res = app.imageLoader.execute(ImageRequest.Builder(app).data(url).size(48).allowHardware(false).build())
         val bmp = ((res as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap ?: return null
         val px = IntArray(bmp.width * bmp.height)
