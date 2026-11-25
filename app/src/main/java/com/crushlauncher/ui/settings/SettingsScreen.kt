@@ -1,5 +1,8 @@
 package com.crushlauncher.ui.settings
 
+import com.crushlauncher.ui.theme.CrushType
+import com.crushlauncher.ui.theme.CrushListItem
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
@@ -31,7 +34,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.ListItem
 import androidx.tv.material3.Text
 import com.crushlauncher.apps.AppEntry
 import kotlinx.coroutines.android.awaitFrame
@@ -62,15 +64,15 @@ fun SettingsScreen(
     }
 
     Column(Modifier.fillMaxSize().padding(48.dp)) {
-        Text("Settings", fontSize = 32.sp)
+        Text("Settings", fontSize = CrushType.Title)
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxWidth(0.3f).fillMaxHeight().focusGroup()) {
                 sections.forEachIndexed { i, s ->
-                    ListItem(
+                    CrushListItem(
                         selected = i == index,
                         onClick = { runCatching { content.requestFocus() } },
-                        headlineContent = { Text(s.title, fontSize = 20.sp) },
+                        headlineContent = { Text(s.title, fontSize = CrushType.Body) },
                         modifier = Modifier
                             .focusRequester(titles[i])
                             .focusProperties { right = content }

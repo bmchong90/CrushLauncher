@@ -1,5 +1,8 @@
 package com.crushlauncher.apps
 
+import com.crushlauncher.ui.theme.CrushType
+import com.crushlauncher.ui.theme.CrushButton
+
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
@@ -34,19 +37,19 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.tv.material3.Button
 import androidx.tv.material3.Text
 import com.crushlauncher.data.AppRow
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.dpadLeavesField
 import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushSpace
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.UUID
 
 @Composable
 internal fun MenuButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Button(onClick, modifier.fillMaxWidth()) { Text(text, fontSize = 16.sp) }
+    CrushButton(onClick, modifier.fillMaxWidth()) { Text(text, fontSize = CrushType.Body) }
 }
 
 /** Dialog shell; [content] is laid out in a column. Back dismisses. */
@@ -54,10 +57,10 @@ internal fun MenuButton(text: String, modifier: Modifier = Modifier, onClick: ()
 internal fun MenuDialog(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.width(420.dp).background(CrushColors.Surface, RoundedCornerShape(12.dp)).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.width(420.dp).background(CrushColors.Dialog, RoundedCornerShape(16.dp)).padding(CrushSpace.L),
+            verticalArrangement = Arrangement.spacedBy(CrushSpace.S),
         ) {
-            Text(title, fontSize = 20.sp, maxLines = 1)
+            Text(title, fontSize = CrushType.Body, maxLines = 1)
             content()
         }
     }
@@ -86,8 +89,8 @@ internal fun NameDialog(title: String, initial: String, onName: (String) -> Unit
             text, { text = it }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { save() }), // the TV keyboard's check key saves
-            textStyle = TextStyle(color = Color.White, fontSize = 18.sp),
-            cursorBrush = SolidColor(Color.White),
+            textStyle = TextStyle(color = CrushColors.Text, fontSize = CrushType.Body),
+            cursorBrush = SolidColor(CrushColors.Text),
             modifier = Modifier.fillMaxWidth().background(CrushColors.Background, RoundedCornerShape(6.dp))
                 .padding(12.dp).focusRequester(field).dpadLeavesField(),
         )

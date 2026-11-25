@@ -1,5 +1,8 @@
 package com.crushlauncher.update
 
+import com.crushlauncher.ui.theme.CrushType
+import com.crushlauncher.ui.theme.CrushButton
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +23,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.tv.material3.Button
 import androidx.tv.material3.Text
 import com.crushlauncher.BuildConfig
 import kotlinx.coroutines.launch
@@ -45,29 +47,29 @@ fun UpdateSettings() {
     val busy = state is UpdateState.Checking || state is UpdateState.Downloading || state is UpdateState.Installing
 
     Column {
-        Text("Updates", fontSize = 24.sp)
+        Text("Updates", fontSize = CrushType.Heading)
         Spacer(Modifier.height(8.dp))
-        Text("Installed version ${BuildConfig.VERSION_NAME}", fontSize = 16.sp)
+        Text("Installed version ${BuildConfig.VERSION_NAME}", fontSize = CrushType.Body)
         Spacer(Modifier.height(4.dp))
-        Text(describe(state), fontSize = 16.sp)
+        Text(describe(state), fontSize = CrushType.Body)
         (state as? UpdateState.Available)?.takeIf { it.notes.isNotBlank() }?.let {
             Spacer(Modifier.height(8.dp))
-            Text(it.notes, fontSize = 14.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+            Text(it.notes, fontSize = CrushType.Label, maxLines = 6, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(12.dp))
-        Button(onClick = { scope.launch { Updater.check(context, force = true) } }, enabled = !busy) {
-            Text("Check for updates", fontSize = 16.sp)
+        CrushButton(onClick = { scope.launch { Updater.check(context, force = true) } }, enabled = !busy) {
+            Text("Check for updates", fontSize = CrushType.Body)
         }
         if (state is UpdateState.Available) {
             Spacer(Modifier.height(8.dp))
-            Button(onClick = { scope.launch { Updater.downloadAndInstall(context) } }, enabled = !busy && canInstall) {
-                Text("Download and install", fontSize = 16.sp)
+            CrushButton(onClick = { scope.launch { Updater.downloadAndInstall(context) } }, enabled = !busy && canInstall) {
+                Text("Download and install", fontSize = CrushType.Body)
             }
         }
         if (!canInstall) {
             Spacer(Modifier.height(8.dp))
-            if (state is UpdateState.Available) Text("Allow installs first, then download.", fontSize = 14.sp)
-            Button(onClick = { Updater.openInstallSettings(context) }) { Text("Allow installs", fontSize = 16.sp) }
+            if (state is UpdateState.Available) Text("Allow installs first, then download.", fontSize = CrushType.Label)
+            CrushButton(onClick = { Updater.openInstallSettings(context) }) { Text("Allow installs", fontSize = CrushType.Body) }
         }
     }
 }
@@ -77,8 +79,8 @@ fun UpdateSettings() {
 fun UpdateBadge(onClick: () -> Unit) {
     val state by Updater.state.collectAsState()
     if (state !is UpdateState.Available) return
-    Button(onClick = onClick, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-        Text("Update available", fontSize = 14.sp)
+    CrushButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+        Text("Update available", fontSize = CrushType.Label)
     }
 }
 

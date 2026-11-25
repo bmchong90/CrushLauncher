@@ -1,5 +1,11 @@
 package com.crushlauncher.ui.settings
 
+import com.crushlauncher.ui.theme.CrushField
+import com.crushlauncher.ui.theme.CrushType
+import com.crushlauncher.ui.theme.CrushButton
+import com.crushlauncher.ui.theme.CrushSwitch
+import com.crushlauncher.ui.theme.CrushListItem
+
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
@@ -34,9 +40,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Button
-import androidx.tv.material3.ListItem
-import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import com.crushlauncher.apps.AppEntry
 import com.crushlauncher.apps.ManageAppsSettings
@@ -70,12 +73,12 @@ private fun SwitchRow(key: String, title: String, detail: String) {
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
     val on = prefs.string(key, "true").collectAsState("true").value == "true"
-    ListItem(
+    CrushListItem(
         selected = false,
         onClick = { scope.launch { prefs.setString(key, (!on).toString()) } },
-        headlineContent = { Text(title, fontSize = 20.sp) },
-        supportingContent = { Text(detail, fontSize = 14.sp) },
-        trailingContent = { Switch(checked = on, onCheckedChange = null) },
+        headlineContent = { Text(title, fontSize = CrushType.Body) },
+        supportingContent = { Text(detail, fontSize = CrushType.Label) },
+        trailingContent = { CrushSwitch(checked = on, onCheckedChange = null) },
     )
 }
 
@@ -95,7 +98,6 @@ fun AppearanceSettings() {
     val current by prefs.string("wallpaper.value", DefaultWallpaper).collectAsState(DefaultWallpaper)
     var url by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var focused by remember { mutableStateOf(false) }
     fun save(v: String) = scope.launch { prefs.setString("wallpaper.value", v) }
     fun apply() {
         val ok = validateWallpaperUrl(url)
@@ -103,37 +105,25 @@ fun AppearanceSettings() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Home wallpaper (shown when there is no artwork)", fontSize = 20.sp)
+        Text("Home wallpaper (shown when there is no artwork)", fontSize = CrushType.Body)
         val active = (parseWallpaper(current) as? Wallpaper.Preset)?.preset
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             WallpaperPresets.forEach { p ->
-                ListItem(
+                CrushListItem(
                     selected = p == active,
                     onClick = { error = null; save("preset:${p.id}") },
                     leadingContent = {
                         Box(Modifier.width(64.dp).height(36.dp).background(Brush.linearGradient(p.colors)))
                     },
-                    headlineContent = { Text(p.name, fontSize = 18.sp) },
-                    trailingContent = { if (p == active) Text("Selected", fontSize = 14.sp) },
+                    headlineContent = { Text(p.name, fontSize = CrushType.Body) },
+                    trailingContent = { if (p == active) Text("Selected", fontSize = CrushType.Label) },
                 )
             }
         }
-        Text("Or a custom image URL (https only)", fontSize = 18.sp)
-        BasicTextField(
-            value = url,
-            onValueChange = { url = it; error = null },
-            singleLine = true,
-            textStyle = TextStyle(color = Color.White, fontSize = 18.sp),
-            cursorBrush = SolidColor(Color.White),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { apply() }), // the TV keyboard's check key applies it
-            modifier = Modifier.fillMaxWidth().dpadLeavesField().onFocusChanged { focused = it.isFocused }
-                .background(CrushColors.Surface)
-                .border(BorderStroke(if (focused) 3.dp else 1.dp, if (focused) Color.White else Color.Gray))
-                .padding(16.dp),
-        )
-        error?.let { Text(it, fontSize = 14.sp, color = Color(0xFFFF6B6B)) }
-        Button(onClick = ::apply) { Text("Use this URL") }
+        Text("Or a custom image URL (https only)", fontSize = CrushType.Body)
+        CrushField(url, { url = it; error = null }, "https://…", Modifier.fillMaxWidth(), KeyboardType.Uri, onDone = ::apply)
+        error?.let { Text(it, fontSize = CrushType.Label, color = CrushColors.Down) }
+        CrushButton(onClick = ::apply) { Text("Use this URL") }
     }
 }
 
@@ -153,9 +143,9 @@ fun SystemShortcuts() {
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         shortcuts.forEach { (label, intent) ->
-            Button(onClick = {
+            CrushButton(onClick = {
                 runCatching { context.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            }) { Text(label, fontSize = 18.sp) }
+            }) { Text(label, fontSize = CrushType.Body) }
         }
     }
 }

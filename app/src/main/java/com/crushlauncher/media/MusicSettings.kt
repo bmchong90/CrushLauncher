@@ -1,5 +1,10 @@
 package com.crushlauncher.media
 
+import com.crushlauncher.ui.theme.CrushType
+import com.crushlauncher.ui.theme.CrushButton
+import com.crushlauncher.ui.theme.CrushSwitch
+import com.crushlauncher.ui.theme.CrushListItem
+
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,9 +24,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Button
-import androidx.tv.material3.ListItem
-import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import com.crushlauncher.apps.ConfirmDialog
 import com.crushlauncher.data.Prefs
@@ -46,25 +48,25 @@ fun MusicSettings() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Spotify", fontSize = 22.sp)
+        Text("Spotify", fontSize = CrushType.Heading)
         Text(
             when (val l = link) {
                 Link.NotLinked -> "Not linked"
                 Link.Linked -> "Linked" + (account?.let { " as $it" } ?: "")
                 is Link.Error -> "Linked, but: ${l.message}"
             },
-            fontSize = 18.sp,
+            fontSize = CrushType.Body,
         )
-        np?.deviceName?.let { Text("Last device: $it", fontSize = 14.sp) }
+        np?.deviceName?.let { Text("Last device: $it", fontSize = CrushType.Label) }
         if (link == Link.NotLinked) {
-            Text("To link: on your PC run scripts\\spotify-login.ps1 with your Spotify client id and this device's address. The steps are in the Spotify section of the setup guide.", fontSize = 14.sp)
+            Text("To link: on your PC run scripts\\spotify-login.ps1 with your Spotify client id and this device's address. The steps are in the Spotify section of the setup guide.", fontSize = CrushType.Label)
         } else {
-            Button(onClick = { confirmUnlink = true }) { Text("Unlink", fontSize = 14.sp) }
+            CrushButton(onClick = { confirmUnlink = true }) { Text("Unlink", fontSize = CrushType.Label) }
         }
 
         Toggle("music.showWidget", "Show music in the live strip", "A small now-playing pill with play and pause.", Modifier.focusRequester(firstSwitch))
         Toggle("music.tintBackdrop", "Tint the home background", "A soft colour glow from the album art while music plays.")
-        ListItem(
+        CrushListItem(
             selected = false,
             onClick = {
                 val granted = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -74,11 +76,11 @@ fun MusicSettings() {
                     else -> permission.launch(Manifest.permission.RECORD_AUDIO)
                 }
             },
-            headlineContent = { Text("Sound-reactive visuals", fontSize = 20.sp) },
-            supportingContent = { Text("Uses the sound this device is playing. The microphone is never used.", fontSize = 14.sp) },
-            trailingContent = { Switch(checked = reactive, onCheckedChange = null) },
+            headlineContent = { Text("Sound-reactive visuals", fontSize = CrushType.Body) },
+            supportingContent = { Text("Uses the sound this device is playing. The microphone is never used.", fontSize = CrushType.Label) },
+            trailingContent = { CrushSwitch(checked = reactive, onCheckedChange = null) },
         )
-        if (reactive && fallback) Text("Sound data unavailable on this device, using tempo instead", fontSize = 14.sp)
+        if (reactive && fallback) Text("Sound data unavailable on this device, using tempo instead", fontSize = CrushType.Label)
     }
 
     if (confirmUnlink) {
@@ -96,12 +98,12 @@ private fun Toggle(key: String, title: String, detail: String, modifier: Modifie
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
     val on = prefs.string(key, "true").collectAsState("true").value == "true"
-    ListItem(
+    CrushListItem(
         selected = false,
         onClick = { scope.launch { prefs.setString(key, (!on).toString()) } },
-        headlineContent = { Text(title, fontSize = 20.sp) },
-        supportingContent = { Text(detail, fontSize = 14.sp) },
-        trailingContent = { Switch(checked = on, onCheckedChange = null) },
+        headlineContent = { Text(title, fontSize = CrushType.Body) },
+        supportingContent = { Text(detail, fontSize = CrushType.Label) },
+        trailingContent = { CrushSwitch(checked = on, onCheckedChange = null) },
         modifier = modifier,
     )
 }

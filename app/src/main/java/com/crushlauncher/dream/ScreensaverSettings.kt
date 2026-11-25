@@ -1,5 +1,8 @@
 package com.crushlauncher.dream
 
+import com.crushlauncher.ui.theme.CrushType
+import com.crushlauncher.ui.theme.CrushButton
+
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
@@ -29,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.tv.material3.Button
 import androidx.tv.material3.Text
 import com.crushlauncher.data.Prefs
 import kotlinx.coroutines.launch
@@ -45,22 +47,22 @@ fun ScreensaverSettings() {
     var previewing by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Screensaver", fontSize = 20.sp)
+        Text("Screensaver", fontSize = CrushType.Body)
         Screensavers.all.forEach { s ->
-            Button(onClick = { scope.launch { prefs.setString("screensaver.id", s.id) } }) {
-                Text(if (s.id == active.id) "✓ ${s.name}" else s.name, fontSize = 16.sp)
+            CrushButton(onClick = { scope.launch { prefs.setString("screensaver.id", s.id) } }) {
+                Text(if (s.id == active.id) "✓ ${s.name}" else s.name, fontSize = CrushType.Body)
             }
         }
-        Button(onClick = { previewing = true }) { Text("Preview", fontSize = 16.sp) }
-        Button(onClick = {
+        CrushButton(onClick = { previewing = true }) { Text("Preview", fontSize = CrushType.Body) }
+        CrushButton(onClick = {
             fun open(action: String) = context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             try {
                 open(Settings.ACTION_DREAM_SETTINGS)
             } catch (_: ActivityNotFoundException) {
                 runCatching { open(Settings.ACTION_SETTINGS) }
             }
-        }) { Text("Open system screensaver settings", fontSize = 16.sp) }
-        Text("Choose CrushLauncher there once as the system screen saver.", fontSize = 14.sp)
+        }) { Text("Open system screensaver settings", fontSize = CrushType.Body) }
+        Text("Choose CrushLauncher there once as the system screen saver.", fontSize = CrushType.Label)
     }
 
     if (previewing) {

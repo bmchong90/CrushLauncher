@@ -1,5 +1,9 @@
 package com.crushlauncher.content.tvprovider
 
+import com.crushlauncher.ui.theme.CrushType
+import com.crushlauncher.ui.theme.CrushButton
+import com.crushlauncher.ui.theme.CrushSwitch
+
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -25,8 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.tv.material3.Button
-import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import com.crushlauncher.data.Prefs
 import kotlinx.coroutines.Dispatchers
@@ -76,23 +78,26 @@ fun ChannelSettings() {
     val ids = shown.map { it.id }
     val perApp = shown.groupBy { it.pkg }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Channels from other apps", fontSize = 20.sp)
+        Text("Channels from other apps", fontSize = CrushType.Body)
         if (!granted) {
-            Text("Allow access to show Continue watching and app recommendations.", fontSize = 14.sp)
-            Button(onClick = {
+            Text("Allow access to show Continue watching and app recommendations.", fontSize = CrushType.Label)
+            CrushButton(onClick = {
                 clickedAt = System.currentTimeMillis()
                 runCatching { launcher.launch(READ_TV_LISTINGS) }.onFailure { openDetails(context) }
             }) { Text("Grant access") }
         } else if (shown.isEmpty()) {
-            Text("No channels found. Apps add them once you use them.", fontSize = 14.sp)
+            Text("No channels found. Apps add them once you use them.", fontSize = CrushType.Label)
+        }
+        if (settings.hiddenItems.isNotEmpty()) CrushButton(onClick = { scope.launch { prefs.setString(KEY_HIDDEN, "[]") } }) {
+            Text("Show hidden items again (${settings.hiddenItems.size})", fontSize = CrushType.Label)
         }
         shown.forEachIndexed { i, ch ->
             val on = isChannelEnabled(ch, perApp[ch.pkg]?.size ?: 1, settings)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Switch(checked = on, onCheckedChange = { scope.launch { saveChannelOverride(prefs, ch.id, it) } })
-                Text("${labels[ch.pkg] ?: ch.pkg} · ${ch.name}", fontSize = 16.sp, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                Button(onClick = { scope.launch { saveOrder(prefs, moved(ids, ch.id, -1)) } }, enabled = i > 0) { Text("Up") }
-                Button(onClick = { scope.launch { saveOrder(prefs, moved(ids, ch.id, 1)) } }, enabled = i < shown.lastIndex) { Text("Down") }
+                CrushSwitch(checked = on, onCheckedChange = { scope.launch { saveChannelOverride(prefs, ch.id, it) } })
+                Text("${labels[ch.pkg] ?: ch.pkg} · ${ch.name}", fontSize = CrushType.Body, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                CrushButton(onClick = { scope.launch { saveOrder(prefs, moved(ids, ch.id, -1)) } }, enabled = i > 0) { Text("Up") }
+                CrushButton(onClick = { scope.launch { saveOrder(prefs, moved(ids, ch.id, 1)) } }, enabled = i < shown.lastIndex) { Text("Down") }
             }
         }
     }

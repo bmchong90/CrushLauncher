@@ -1,5 +1,10 @@
 package com.crushlauncher.ui.widgets
 
+import com.crushlauncher.ui.theme.CrushField
+import com.crushlauncher.ui.theme.CrushType
+import com.crushlauncher.ui.theme.CrushButton
+import com.crushlauncher.ui.theme.CrushSwitch
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,8 +38,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Button
-import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.dpadLeavesField
@@ -70,13 +73,13 @@ fun LiveStripSettings() {
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Weather", fontSize = 22.sp)
-        Text(if (city.isBlank()) "No city set (weather hidden)" else "City: $city", fontSize = 16.sp)
+        Text("Weather", fontSize = CrushType.Heading)
+        Text(if (city.isBlank()) "No city set (weather hidden)" else "City: $city", fontSize = CrushType.Body)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Field(query, { query = it }, "City name", Modifier.width(320.dp))
-            Button(onClick = {
+            CrushButton(onClick = {
                 val q = query.trim()
-                if (q.isEmpty()) return@Button
+                if (q.isEmpty()) return@CrushButton
                 status = "Searching..."
                 scope.launch {
                     val found = runCatching { withContext(Dispatchers.IO) { parseGeocoding(httpGet(geocodeUrl(q))) } }
@@ -87,15 +90,15 @@ fun LiveStripSettings() {
                         else -> ""
                     }
                 }
-            }) { Text("Search", fontSize = 14.sp) }
-            if (city.isNotBlank()) Button(onClick = {
+            }) { Text("Search", fontSize = CrushType.Label) }
+            if (city.isNotBlank()) CrushButton(onClick = {
                 set("weather.city", ""); set("weather.lat", ""); set("weather.lon", "")
                 runCatching { unitFocus.requestFocus() } // this button is about to vanish
-            }) { Text("Clear city", fontSize = 14.sp) }
+            }) { Text("Clear city", fontSize = CrushType.Label) }
         }
-        if (status.isNotEmpty()) Text(status, fontSize = 14.sp)
+        if (status.isNotEmpty()) Text(status, fontSize = CrushType.Label)
         results.forEach { c ->
-            Button(onClick = {
+            CrushButton(onClick = {
                 scope.launch {
                     prefs.setString("weather.city", c.name)
                     prefs.setString("weather.lat", c.lat.toString())
@@ -103,68 +106,49 @@ fun LiveStripSettings() {
                 }
                 results = emptyList(); query = ""
                 runCatching { unitFocus.requestFocus() } // the result buttons are about to vanish; keep focus nearby
-            }) { Text(listOfNotNull(c.name, c.region, c.country).joinToString(", "), fontSize = 14.sp) }
+            }) { Text(listOfNotNull(c.name, c.region, c.country).joinToString(", "), fontSize = CrushType.Label) }
         }
-        Button(onClick = { set("weather.unit", if (unit == "F") "C" else "F") }, modifier = Modifier.focusRequester(unitFocus)) {
-            Text("Temperature unit: °$unit (press to change)", fontSize = 14.sp)
+        CrushButton(onClick = { set("weather.unit", if (unit == "F") "C" else "F") }, modifier = Modifier.focusRequester(unitFocus)) {
+            Text("Temperature unit: °$unit (press to change)", fontSize = CrushType.Label)
         }
 
         Spacer(Modifier.height(12.dp))
-        Text("Clock", fontSize = 22.sp)
+        Text("Clock", fontSize = CrushType.Heading)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Switch(checked = h24, onCheckedChange = { set("clock.24h", it.toString()) })
-            Text("24-hour clock", fontSize = 16.sp)
+            CrushSwitch(checked = h24, onCheckedChange = { set("clock.24h", it.toString()) })
+            Text("24-hour clock", fontSize = CrushType.Body)
         }
 
         Spacer(Modifier.height(12.dp))
-        Text("Tickers", fontSize = 22.sp)
+        Text("Tickers", fontSize = CrushType.Heading)
         // Up/Down stay on screen (no-ops at the ends) and rows are keyed, so focus follows a moved ticker.
         tickers.forEachIndexed { i, t ->
             key(t.symbol) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${t.label} (${t.symbol})", fontSize = 16.sp, modifier = Modifier.width(260.dp), maxLines = 1)
-                    Button(onClick = { move(i, -1) }) { Text("Up", fontSize = 14.sp) }
-                    Button(onClick = { move(i, 1) }) { Text("Down", fontSize = 14.sp) }
-                    Button(onClick = {
+                    Text("${t.label} (${t.symbol})", fontSize = CrushType.Body, modifier = Modifier.width(260.dp), maxLines = 1)
+                    CrushButton(onClick = { move(i, -1) }) { Text("Up", fontSize = CrushType.Label) }
+                    CrushButton(onClick = { move(i, 1) }) { Text("Down", fontSize = CrushType.Label) }
+                    CrushButton(onClick = {
                         saveTickers(tickers - t)
                         runCatching { addFocus.requestFocus() } // this row is about to vanish
-                    }) { Text("Remove", fontSize = 14.sp) }
+                    }) { Text("Remove", fontSize = CrushType.Label) }
                 }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Field(newSymbol, { newSymbol = it }, "Symbol, e.g. AAPL", Modifier.width(220.dp))
             Field(newLabel, { newLabel = it }, "Label", Modifier.width(180.dp))
-            Button(onClick = {
+            CrushButton(onClick = {
                 val s = newSymbol.trim()
-                if (s.isEmpty()) return@Button
+                if (s.isEmpty()) return@CrushButton
                 saveTickers(tickers + Ticker(s, newLabel.trim().ifEmpty { s }))
                 newSymbol = ""; newLabel = ""
-            }, modifier = Modifier.focusRequester(addFocus)) { Text("Add", fontSize = 14.sp) }
+            }, modifier = Modifier.focusRequester(addFocus)) { Text("Add", fontSize = CrushType.Label) }
         }
-        Button(onClick = { set("tickers.symbols", "") }) { Text("Reset to defaults", fontSize = 14.sp) }
+        CrushButton(onClick = { set("tickers.symbols", "") }) { Text("Reset to defaults", fontSize = CrushType.Label) }
     }
 }
 
 @Composable
-internal fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
-    var focused by remember { mutableStateOf(false) }
-    BasicTextField(
-        value = value,
-        onValueChange = onChange,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), // the TV keyboard's check key moves on to the next control
-        textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-        cursorBrush = SolidColor(Color.White),
-        modifier = modifier
-            .dpadLeavesField()
-            .onFocusChanged { focused = it.isFocused }
-            .background(CrushColors.Surface)
-            .border(BorderStroke(if (focused) 3.dp else 1.dp, if (focused) Color.White else Color.Gray))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        decorationBox = { inner ->
-            if (value.isEmpty()) Text(hint, fontSize = 16.sp, color = Color.Gray)
-            inner()
-        },
-    )
-}
+internal fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) =
+    CrushField(value, onChange, hint, modifier)
