@@ -1,29 +1,71 @@
 package com.crushlauncher.dream
 
-import android.graphics.Color
 import android.service.dreams.DreamService
-import android.util.TypedValue
-import android.view.Gravity
-import android.widget.FrameLayout
-import android.widget.TextClock
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.crushlauncher.data.Prefs
+import com.crushlauncher.ui.theme.CrushTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
-/** Stub: black screen with the time. Another agent replaces it. */
-class CrushDreamService : DreamService() {
+/** Hosts Compose in a DreamService; a Service is no LifecycleOwner, so it plays that role itself. */
+class CrushDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
+    private val registry = LifecycleRegistry(this)
+    private val savedState = SavedStateRegistryController.create(this)
+    private val store = ViewModelStore()
+
+    override val lifecycle: Lifecycle get() = registry
+    override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
+    override val viewModelStore: ViewModelStore get() = store
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         isInteractive = false
         isFullscreen = true
-        val clock = TextClock(this).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 72f)
-            format12Hour = "h:mm"
-            format24Hour = "HH:mm"
+        savedState.performRestore(null)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+
+        // shortcut: blocking read on the main thread (tiny DataStore file), upgrade if it ever shows up as jank.
+        val first = Screensavers.all.first().id
+        val id = runCatching { runBlocking { Prefs(this@CrushDreamService).string("screensaver.id", first).first() } }
+            .getOrDefault(first)
+        val view = ComposeView(this).apply {
+            setContent { CrushTheme { Screensavers.byId(id).content() } }
         }
-        setContentView(
-            FrameLayout(this).apply {
-                setBackgroundColor(Color.BLACK)
-                addView(clock, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-            },
-        )
+        // Compose finds the owners from the window root, so set them on the decor view too.
+        for (v in listOf(window.decorView, view)) {
+            v.setViewTreeLifecycleOwner(this)
+            v.setViewTreeSavedStateRegistryOwner(this)
+            v.setViewTreeViewModelStoreOwner(this)
+        }
+        setContentView(view)
+    }
+
+    override fun onDreamingStarted() {
+        super.onDreamingStarted()
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    }
+
+    override fun onDreamingStopped() {
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        super.onDreamingStopped()
+    }
+
+    override fun onDetachedFromWindow() {
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        store.clear()
+        super.onDetachedFromWindow()
     }
 }
