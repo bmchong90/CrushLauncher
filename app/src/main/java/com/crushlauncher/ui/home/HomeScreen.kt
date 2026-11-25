@@ -414,7 +414,8 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        RowDetails(on && details) { focused?.let { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description) } }
+                        val shape = remember(row.items) { detailLines(row.items.map { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description) }) }
+                        RowDetails(on && details, shape) { focused?.let { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description) } }
                     }
                 }
             } }
