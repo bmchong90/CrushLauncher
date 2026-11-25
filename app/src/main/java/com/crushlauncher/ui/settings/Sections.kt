@@ -45,6 +45,7 @@ import com.crushlauncher.apps.AppEntry
 import com.crushlauncher.apps.ManageAppsSettings
 import com.crushlauncher.content.feed.FeedSettings
 import com.crushlauncher.content.tvprovider.ContentRowSettings
+import com.crushlauncher.content.tvprovider.PreviewSettings
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.dream.ScreensaverSettings
 import com.crushlauncher.media.MusicSettings
@@ -58,6 +59,7 @@ import kotlinx.coroutines.launch
 fun defaultSections(allApps: List<AppEntry>) = listOf(
     SettingsSection("general", "General") { GeneralSettings() },
     SettingsSection("appearance", "Appearance") { AppearanceSettings() },
+    SettingsSection("preview", "Preview area") { PreviewSettings() },
     SettingsSection("rows", "Content rows") { ContentRowSettings() },
     SettingsSection("livestrip", "Live strip") { LiveStripSettings() },
     SettingsSection("spotify", "Spotify") { MusicSettings() },
@@ -69,11 +71,11 @@ fun defaultSections(allApps: List<AppEntry>) = listOf(
 )
 
 @Composable
-internal fun SwitchRow(key: String, title: String, detail: String, modifier: Modifier = Modifier) {
+internal fun SwitchRow(key: String, title: String, detail: String, modifier: Modifier = Modifier, default: Boolean = true) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
-    val on = prefs.string(key, "true").collectAsState("true").value == "true"
+    val on = prefs.string(key, default.toString()).collectAsState(default.toString()).value == "true"
     CrushListItem(
         selected = false,
         onClick = { scope.launch { prefs.setString(key, (!on).toString()) } },

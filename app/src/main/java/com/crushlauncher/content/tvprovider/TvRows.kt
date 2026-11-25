@@ -88,6 +88,7 @@ fun buildRows(
         backdropUrl = p.poster,
         progress = progressOf(p.position, p.duration),
         intent = intentOf(p),
+        appPackage = p.pkg,
     )
 
     val visible = programs.filter { it.browsable && it.itemId !in s.hiddenItems && it.pkg != GOOGLE_PROMO_PACKAGE && it.pkg !in s.disabledApps && it.title.isNotBlank() }

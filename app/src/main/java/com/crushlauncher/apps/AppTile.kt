@@ -53,12 +53,10 @@ internal val artCache = LruCache<String, AppArt>(60)
 
 private const val TILE_ART_PX = 352 // a tile is 176dp wide at 2x
 
-/**
- * Banner if the app has one, else its icon; banners are drawn [width] px wide. Blocking: call off the main thread.
- * [intent] null = resolve by package.
- */
-internal fun loadAppArt(context: Context, packageName: String, intent: Intent? = null, width: Int = TILE_ART_PX): AppArt? {
-    val key = "$packageName@$width"
+/** Banner if the app has one, else its icon. Blocking: call off the main thread. [intent] null = resolve by package. */
+internal fun loadAppArt(context: Context, packageName: String, intent: Intent? = null): AppArt? {
+    val width = TILE_ART_PX
+    val key = packageName
     artCache.get(key)?.let { return it }
     val pm = context.packageManager
     return runCatching {
@@ -85,7 +83,7 @@ fun AppTile(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val art by produceState<AppArt?>(artCache.get("${app.packageName}@$TILE_ART_PX"), app.packageName) {
+    val art by produceState<AppArt?>(artCache.get(app.packageName), app.packageName) {
         value = withContext(Dispatchers.IO) { loadAppArt(context, app.packageName, app.launchIntent) }
     }
     var focused by remember { mutableStateOf(false) }

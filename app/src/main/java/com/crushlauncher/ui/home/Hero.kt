@@ -2,29 +2,27 @@ package com.crushlauncher.ui.home
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.Image
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.tv.material3.LocalTextStyle
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -34,34 +32,24 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.crushlauncher.apps.AppArt
-import com.crushlauncher.apps.loadAppArt
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.lerp
-import com.crushlauncher.ui.theme.Bezel
 import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.theme.CrushMotion
 import com.crushlauncher.ui.theme.CrushSpace
-import com.crushlauncher.ui.theme.grain
-import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.theme.CrushType
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 
 data class HeroState(
     val title: String,
     val subtitle: String? = null,
     val description: String? = null,
     val backdropUrl: String? = null,
-    val appPackage: String? = null,
 )
 
 private val sideScrim = Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.8f), 0.65f to Color.Black.copy(alpha = 0.4f), 1f to Color.Black.copy(alpha = 0.15f))
@@ -78,9 +66,13 @@ private fun Modifier.dissolve() = graphicsLayer { compositingStrategy = Composit
         drawRect(leftMask, blendMode = BlendMode.DstIn)
     }
 
-/** The focused item's banner. Previews are debounced so a fast scroll never flickers or loads every image. */
+/**
+ * The preview banner: art on the right dissolving into the page, the text on the left. Previews are debounced so a
+ * fast scroll never flickers or loads every image. [dots] is (position, count) of the rotating highlights, and
+ * [overlay] sits above everything (the focus target of the highlights). A null state draws nothing.
+ */
 @Composable
-fun Hero(stateProvider: () -> HeroState?, modifier: Modifier) {
+fun Hero(stateProvider: () -> HeroState?, modifier: Modifier, dots: Pair<Int, Int>? = null, overlay: (@Composable BoxScope.() -> Unit)? = null) {
     val state = stateProvider()
     var shown by remember { mutableStateOf(state) }
     LaunchedEffect(state) {
@@ -90,23 +82,33 @@ fun Hero(stateProvider: () -> HeroState?, modifier: Modifier) {
     Box(modifier) {
         Crossfade(targetState = shown, animationSpec = CrushMotion.fade(260), label = "hero") { s ->
             if (s != null) Box(Modifier.fillMaxSize()) {
-                when {
-                    s.backdropUrl != null -> Box(Modifier.fillMaxSize().dissolve()) {
-                        AsyncImage(
-                            ImageRequest.Builder(LocalContext.current).data(s.backdropUrl).crossfade(false).build(),
-                            null,
-                            Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                            alignment = Alignment.CenterEnd,
-                        )
-                        // Darkens inside the dissolving layer, so bright art and text baked into it never fight the title.
-                        Box(Modifier.fillMaxSize().background(sideScrim))
-                        Box(Modifier.fillMaxSize().background(baseScrim))
-                    }
-                    s.appPackage != null -> AppArtHero(s.appPackage)
+                if (s.backdropUrl != null) Box(Modifier.fillMaxSize().dissolve()) {
+                    AsyncImage(
+                        ImageRequest.Builder(LocalContext.current).data(s.backdropUrl).crossfade(false).build(),
+                        null,
+                        Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.CenterEnd,
+                    )
+                    // Darkens inside the dissolving layer, so bright art and text baked into it never fight the title.
+                    Box(Modifier.fillMaxSize().background(sideScrim))
+                    Box(Modifier.fillMaxSize().background(baseScrim))
                 }
                 HeroText(s, Modifier.align(Alignment.BottomStart))
             }
+        }
+        if (dots != null && dots.second > 1) Dots(dots.first, dots.second, Modifier.align(Alignment.BottomEnd).padding(end = CrushDims.ScreenPadding, bottom = CrushSpace.M))
+        overlay?.invoke(this)
+    }
+}
+
+/** Quiet position marks: the current one is a short pill. */
+@Composable
+private fun Dots(at: Int, count: Int, modifier: Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(count) { i ->
+            val w by animateDpAsState(if (i == at) 16.dp else 5.dp, CrushMotion.snap(), label = "dot")
+            Box(Modifier.width(w).height(5.dp).background(Color.White.copy(alpha = if (i == at) 0.8f else 0.3f), CircleShape))
         }
     }
 }
@@ -125,33 +127,6 @@ private fun HeroText(s: HeroState, modifier: Modifier) {
         Text(s.title, style = CrushType.Hero.copy(shadow = textShadow), maxLines = 2, overflow = TextOverflow.Ellipsis)
         s.description?.let {
             Text(it, style = LocalTextStyle.current.copy(fontSize = CrushType.Label, color = CrushColors.TextDim, shadow = textShadow), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-/** A soft radial wash in the app's own colour behind a double-bezel with its banner or icon on the right. */
-@Composable
-private fun AppArtHero(pkg: String) {
-    val context = LocalContext.current
-    val art by produceState<AppArt?>(null, pkg) {
-        value = withContext(Dispatchers.IO) { loadAppArt(context, pkg, width = 480) }
-    }
-    val a = art
-    val color = a?.color ?: CrushColors.SurfaceHigh
-    Box(Modifier.fillMaxSize()) {
-        // Radial falloff plus a static noise tile: no visible bands.
-        Box(
-            Modifier.fillMaxSize().dissolve()
-                .drawBehind {
-                    drawRect(Brush.radialGradient(listOf(color.copy(alpha = 0.5f), color.copy(alpha = 0.16f), Color.Transparent), Offset(size.width * 0.8f, size.height * 0.55f), size.width * 0.7f))
-                }
-                .grain(0.06f),
-        )
-        if (a != null) {
-            Bezel(Modifier.align(Alignment.CenterEnd).padding(end = CrushDims.ScreenPadding).size(width = 252.dp, height = 147.dp), radius = 22.dp, core = lerp(CrushColors.Surface, color, 0.5f)) {
-                if (a.isBanner) Image(a.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else Image(a.image, null, Modifier.align(Alignment.Center).size(72.dp))
-            }
         }
     }
 }

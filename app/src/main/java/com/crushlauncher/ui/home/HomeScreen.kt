@@ -92,6 +92,25 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Surface
+import coil.imageLoader
+import coil.request.ImageRequest
+import com.crushlauncher.content.tvprovider.appLabels
+import com.crushlauncher.content.tvprovider.pickHighlights
+import com.crushlauncher.content.tvprovider.rememberHeroPrefs
 import androidx.compose.ui.unit.sp
 import com.crushlauncher.ui.widgets.LiveStrip
 import com.crushlauncher.update.UpdateBadge
@@ -153,7 +172,28 @@ fun HomeScreen(
     var focusedRow by remember { mutableStateOf<String?>(null) }
     val focusedIndex = rowKeys.indexOf(focusedRow).coerceAtLeast(0)
     val inContent = focusedIndex > 0
-    var hero by remember { mutableStateOf<HeroState?>(null) } // read only inside Hero: a focus move recomposes just the banner
+    var hero by remember { mutableStateOf<HeroState?>(null) } // read only inside Hero: a focus move recomposes just the banner; null = the highlights
+    val showingHighlights by remember { derivedStateOf { hero == null } }
+    val heroPrefs = rememberHeroPrefs()
+    val highlights = remember(rows, heroPrefs) { if (heroPrefs.on) pickHighlights(rows, heroPrefs.watchNext, heroPrefs.disabledApps) else emptyList() }
+    var highlightId by remember { mutableStateOf<String?>(null) } // kept while the item still exists, across row refreshes
+    var highlightFocused by remember { mutableStateOf(false) }
+    val highlightAt = highlights.indexOfFirst { it.id == highlightId }.coerceAtLeast(0)
+    val highlight = highlights.getOrNull(highlightAt)
+    val labels = remember(highlights) { appLabels(context, highlights.mapNotNull { it.appPackage }.toSet()) }
+    val resumed by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val rotating = showingHighlights && highlights.size > 1 && heroPrefs.seconds > 0 && !highlightFocused && resumed.isAtLeast(Lifecycle.State.RESUMED)
+    // Restarts only when the item, the timing or the conditions change; moving between app tiles changes none of them.
+    LaunchedEffect(rotating, heroPrefs.seconds, highlight?.id) {
+        if (!rotating) return@LaunchedEffect
+        delay(heroPrefs.seconds * 1000L)
+        highlightId = highlights[(highlightAt + 1) % highlights.size].id
+    }
+    val next = highlights.getOrNull((highlightAt + 1) % highlights.size.coerceAtLeast(1))
+    LaunchedEffect(next?.id) { // the next image is already loaded when its turn comes
+        (next?.backdropUrl ?: next?.imageUrl)?.let { context.imageLoader.enqueue(ImageRequest.Builder(context).data(it).build()) }
+    }
+    val highlightHero = highlight?.let { HeroState(it.title, it.appPackage?.let(labels::get), it.description, it.backdropUrl ?: it.imageUrl) }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var menuItem by remember { mutableStateOf<ContentItem?>(null) }
     // "row|item" of the tile that last had focus. Not state, so moving focus does not recompose Home.
@@ -244,11 +284,20 @@ fun HomeScreen(
                 }
             }
             // The animated height is read in layout, so the animation never recomposes Home.
-            Hero({ hero }, Modifier.fillMaxWidth().layout { m, c ->
+            Hero({ hero ?: highlightHero }, Modifier.fillMaxWidth().layout { m, c ->
                 val h = (screenHeight * heroFraction.value).roundToInt()
                 val p = m.measure(Constraints.fixed(c.maxWidth, h))
                 layout(p.width, h) { p.place(0, 0) }
-            })
+            }, dots = if (showingHighlights && highlight != null) highlightAt to highlights.size else null,
+            overlay = if (!inContent && highlight != null) ({
+                HighlightTarget(
+                    onOpen = { startIntent(context, highlight) },
+                    onHide = { menuItem = highlight },
+                    onStep = { d -> highlightId = highlights[(highlightAt + d + highlights.size) % highlights.size].id },
+                    onFocus = { highlightFocused = it },
+                    onLost = { scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } } },
+                )
+            }) else null)
             CompositionLocalProvider(LocalBringIntoViewSpec provides NoFocusScroll) { LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
@@ -277,7 +326,7 @@ fun HomeScreen(
                                     onLongClick = { menuApp = app },
                                     onFocused = {
                                         lastTile[0] = id
-                                        hero = HeroState(title = app.label, appPackage = app.packageName)
+                                        hero = null
                                     },
                                     modifier = mod,
                                 )
@@ -328,6 +377,37 @@ fun HomeScreen(
 @Composable
 private fun RowTitle(text: String) {
     Text(text.uppercase(), style = CrushType.Eyebrow, color = CrushColors.TextDim, maxLines = 1, modifier = Modifier.padding(start = CrushDims.ScreenPadding))
+}
+
+/**
+ * The highlights as one focus target in the large hero (between Favorites and the strip): CENTER opens the item,
+ * LEFT and RIGHT step through them, a long press offers Hide. Its mark is a hairline and an "Open" pill, not a ring.
+ */
+@Composable
+private fun BoxScope.HighlightTarget(onOpen: () -> Unit, onHide: () -> Unit, onStep: (Int) -> Unit, onFocus: (Boolean) -> Unit, onLost: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val had = remember { BooleanArray(1) }
+    DisposableEffect(Unit) { onDispose { onFocus(false); if (had[0]) onLost() } }
+    val shape = RoundedCornerShape(24.dp)
+    Surface(
+        onClick = onOpen,
+        onLongClick = onHide,
+        modifier = Modifier.matchParentSize().padding(horizontal = CrushSpace.L, vertical = CrushSpace.S)
+            .onPreviewKeyEvent { e ->
+                val d = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
+                if (d != 0 && e.type == KeyEventType.KeyDown) onStep(d)
+                d != 0
+            }
+            .onFocusChanged { focused = it.isFocused; had[0] = it.isFocused; onFocus(it.isFocused) },
+        shape = ClickableSurfaceDefaults.shape(shape),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent, pressedContainerColor = Color.Transparent),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)), shape = shape)),
+    ) {
+        if (focused) Row(
+            Modifier.align(Alignment.BottomEnd).padding(end = CrushSpace.L, bottom = CrushSpace.L + CrushSpace.S).glass(RoundedCornerShape(50)).padding(horizontal = CrushSpace.M, vertical = CrushSpace.Xs + 2.dp),
+        ) { Text("Open", fontSize = CrushType.Label, fontWeight = FontWeight.Medium) }
+    }
 }
 
 /** A soft pool of accent light in the top right, drawn once per size: the page is never flat black. */
