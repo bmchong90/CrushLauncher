@@ -39,6 +39,9 @@ data class ChannelPrefs(
     val enabled: Set<Long> = emptySet(),
     val order: List<Long> = emptyList(),
     val hiddenItems: Set<String> = emptySet(),
+    /** Packages switched off entirely: no rows, and nothing in Continue watching. */
+    val disabledApps: Set<String> = emptySet(),
+    val watchNext: Boolean = true,
 )
 
 /** User override wins; otherwise browsable, or the app's only channel. Google promos never. */
@@ -87,11 +90,11 @@ fun buildRows(
         intent = intentOf(p),
     )
 
-    val visible = programs.filter { it.browsable && it.itemId !in s.hiddenItems && it.pkg != GOOGLE_PROMO_PACKAGE && it.title.isNotBlank() }
+    val visible = programs.filter { it.browsable && it.itemId !in s.hiddenItems && it.pkg != GOOGLE_PROMO_PACKAGE && it.pkg !in s.disabledApps && it.title.isNotBlank() }
     val rows = mutableListOf<ContentRow>()
 
     val watchNext = visible.filter { it.table == TABLE_WATCH_NEXT }.sortedByDescending { it.lastEngagement }
-    if (watchNext.isNotEmpty()) rows += ContentRow("tv-watch-next", "Continue watching", watchNext.map(::item))
+    if (s.watchNext && watchNext.isNotEmpty()) rows += ContentRow("tv-watch-next", "Continue watching", watchNext.map(::item))
 
     val perApp = channels.groupBy { it.pkg }
     val enabled = perApp.mapValues { (_, list) -> list.filter { isChannelEnabled(it, list.size, s) } }

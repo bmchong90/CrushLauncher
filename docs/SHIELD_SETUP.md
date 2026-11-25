@@ -63,7 +63,7 @@ adb shell am start -n com.crushlauncher/.MainActivity
 
 1. On first start, the launcher asks for permission to read TV listings. Choose Allow.
 2. This is how it shows "continue watching" and recommendations from YouTube and other apps.
-3. If you dismissed the prompt, open the launcher's Settings > Channels and choose "Grant access". Or grant the permission from the PC:
+3. If you dismissed the prompt, open the launcher's Settings > Content rows and choose "Grant access". Or grant the permission from the PC:
 
 ```
 adb shell pm grant com.crushlauncher android.permission.READ_TV_LISTINGS

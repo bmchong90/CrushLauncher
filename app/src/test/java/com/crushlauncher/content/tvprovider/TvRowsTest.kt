@@ -73,6 +73,11 @@ class TvRowsTest {
         assertEquals("YouTube", subtitleOf(wn(1, 0), "YouTube"))
         assertEquals(listOf(2L, 1L, 3L), com.crushlauncher.apps.moveItem(listOf(1L, 2L, 3L), 2L, -1))
         assertEquals(listOf(1L, 2L, 3L), com.crushlauncher.apps.moveItem(listOf(1L, 2L, 3L), 1L, -1))
+        val one = listOf(wn(1, 0))
+        fun rowsWith(s: ChannelPrefs) = buildRows(emptyList(), one, emptyMap(), s) { null }.size
+        assertEquals(1, rowsWith(ChannelPrefs()))
+        assertEquals(0, rowsWith(ChannelPrefs(watchNext = false)))
+        assertEquals(0, rowsWith(ChannelPrefs(disabledApps = setOf(one[0].pkg))))
         assertEquals(emptyList<Any>(), buildRows(emptyList(), listOf(wn(1, 0).copy(browsable = false)), emptyMap(), ChannelPrefs()) { null })
         assertEquals(200, capHidden((1..250).map { "$it" }).size)
     }

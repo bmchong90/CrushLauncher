@@ -35,6 +35,8 @@ internal const val KEY_DISABLED = "channels.disabled"
 internal const val KEY_ENABLED = "channels.enabled"
 internal const val KEY_ORDER = "channels.order"
 internal const val KEY_HIDDEN = "channels.hiddenItems"
+internal const val KEY_DISABLED_APPS = "channels.disabledApps"
+internal const val KEY_WATCH_NEXT = "channels.watchNext"
 internal const val KEY_ASKED = "channels.asked"
 
 fun hasTvListings(context: Context) =
@@ -49,8 +51,19 @@ private fun <T> decode(s: String, ser: kotlinx.serialization.KSerializer<List<T>
 internal fun settingsFlow(prefs: Prefs): Flow<ChannelPrefs> = combine(
     prefs.string(KEY_DISABLED, "[]"), prefs.string(KEY_ENABLED, "[]"),
     prefs.string(KEY_ORDER, "[]"), prefs.string(KEY_HIDDEN, "[]"),
-) { d, e, o, h ->
-    ChannelPrefs(decode(d, longs).toSet(), decode(e, longs).toSet(), decode(o, longs), decode(h, strings).toSet())
+    prefs.string(KEY_DISABLED_APPS, "[]"), prefs.string(KEY_WATCH_NEXT, "true"),
+) { (d, e, o, h, a, w) ->
+    ChannelPrefs(
+        decode(d, longs).toSet(), decode(e, longs).toSet(), decode(o, longs), decode(h, strings).toSet(),
+        decode(a, strings).toSet(), w == "true",
+    )
+}
+
+private operator fun <T> Array<T>.component6() = this[5]
+
+internal suspend fun saveAppEnabled(prefs: Prefs, pkg: String, on: Boolean) {
+    val off = settingsFlow(prefs).first().disabledApps
+    prefs.setString(KEY_DISABLED_APPS, Json.encodeToString(strings, (if (on) off - pkg else off + pkg).toList()))
 }
 
 internal suspend fun saveChannelOverride(prefs: Prefs, channelId: Long, on: Boolean) {
@@ -69,6 +82,13 @@ internal fun readChannels(context: Context): List<TvChannel> {
         if (c.str("type") != TvContractCompat.Channels.TYPE_PREVIEW) return@query null
         TvChannel(c.long("_id"), c.str("package_name").orEmpty(), c.str("display_name").orEmpty(), c.long("browsable") == 1L)
     }
+}
+
+/** Every app that publishes something: channels, or entries in Continue watching. */
+internal fun readPublishers(context: Context, channels: List<TvChannel>): Set<String> {
+    if (!hasTvListings(context)) return emptySet()
+    val watching = query(context, TvContractCompat.WatchNextPrograms.CONTENT_URI) { it.str("package_name") }
+    return (channels.map { it.pkg } + watching).toSet() - GOOGLE_PROMO_PACKAGE
 }
 
 internal fun appLabels(context: Context, pkgs: Collection<String>): Map<String, String> {

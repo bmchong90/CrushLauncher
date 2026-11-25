@@ -44,7 +44,7 @@ import androidx.tv.material3.Text
 import com.crushlauncher.apps.AppEntry
 import com.crushlauncher.apps.ManageAppsSettings
 import com.crushlauncher.content.feed.FeedSettings
-import com.crushlauncher.content.tvprovider.ChannelSettings
+import com.crushlauncher.content.tvprovider.ContentRowSettings
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.dream.ScreensaverSettings
 import com.crushlauncher.media.MusicSettings
@@ -57,10 +57,10 @@ import kotlinx.coroutines.launch
 fun defaultSections(allApps: List<AppEntry>) = listOf(
     SettingsSection("general", "General") { GeneralSettings() },
     SettingsSection("appearance", "Appearance") { AppearanceSettings() },
+    SettingsSection("rows", "Content rows") { ContentRowSettings() },
     SettingsSection("livestrip", "Live strip") { LiveStripSettings() },
     SettingsSection("spotify", "Spotify") { MusicSettings() },
     SettingsSection("feed", "Feed") { FeedSettings() },
-    SettingsSection("channels", "Channels") { ChannelSettings() },
     SettingsSection("apps", "Apps") { ManageAppsSettings(allApps) },
     SettingsSection("screensaver", "Screensaver") { ScreensaverSettings() },
     SettingsSection("system", "System") { SystemShortcuts() },

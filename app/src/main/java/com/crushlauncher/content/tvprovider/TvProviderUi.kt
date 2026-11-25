@@ -1,5 +1,9 @@
 package com.crushlauncher.content.tvprovider
 
+import com.crushlauncher.ui.settings.SwitchRow
+import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushListItem
+import com.crushlauncher.ui.theme.CrushSpace
 import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.CrushButton
 import com.crushlauncher.ui.theme.CrushSwitch
@@ -17,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,7 +58,7 @@ fun TvListingsPermission(onGranted: () -> Unit = {}) {
 }
 
 @Composable
-fun ChannelSettings() {
+fun ContentRowSettings() {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
@@ -62,7 +67,7 @@ fun ChannelSettings() {
     var granted by remember { mutableStateOf(hasTvListings(context)) }
     var channels by remember { mutableStateOf(emptyList<TvChannel>()) }
     var clickedAt by remember { mutableStateOf(0L) }
-    var labels by remember { mutableStateOf(emptyMap<String, String>()) }
+    var labels by remember { mutableStateOf(emptyMap<String, String>()) } // one entry per publishing app
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         granted = it
         // The system skips the prompt silently once denied twice: fall back to app details.
@@ -74,23 +79,45 @@ fun ChannelSettings() {
     LaunchedEffect(granted) {
         withContext(Dispatchers.IO) {
             channels = readChannels(context)
-            labels = appLabels(context, channels.map { it.pkg }.toSet())
+            labels = appLabels(context, readPublishers(context, channels))
         }
     }
 
-    val shown = sortChannels(channels, labels, settings.order)
-    val ids = shown.map { it.id }
-    val perApp = shown.groupBy { it.pkg }
+    val all = sortChannels(channels, labels, settings.order)
+    val shown = all.filter { it.pkg !in settings.disabledApps }
+    fun move(id: Long, delta: Int) { // rows of switched-off apps keep their place at the end, so every press moves visibly
+        scope.launch { saveOrder(prefs, moveItem(shown.map { it.id }, id, delta) + (all - shown.toSet()).map { it.id }) }
+    }
+    val perApp = all.groupBy { it.pkg }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Channels from other apps", fontSize = CrushType.Body)
+        Text("Content rows on Home", fontSize = CrushType.Heading)
         if (!granted) {
             Text("Allow access to show Continue watching and app recommendations.", fontSize = CrushType.Label)
             CrushButton(onClick = {
                 clickedAt = System.currentTimeMillis()
                 runCatching { launcher.launch(READ_TV_LISTINGS) }.onFailure { openDetails(context) }
             }) { Text("Grant access") }
-        } else if (shown.isEmpty()) {
-            Text("No channels found. Apps add them once you use them.", fontSize = CrushType.Label)
+        } else if (labels.isEmpty()) {
+            Text("No apps publish rows yet. They appear here once you use them.", fontSize = CrushType.Label)
+        }
+        if (granted) {
+            SwitchRow(KEY_WATCH_NEXT, "Continue watching", "One row with what you started in any app.")
+        }
+        if (labels.isNotEmpty()) {
+            Text("Apps", fontSize = CrushType.Heading, modifier = Modifier.padding(top = CrushSpace.M))
+            Text("Off hides everything from that app.", fontSize = CrushType.Label, color = CrushColors.TextDim)
+        }
+        labels.entries.sortedBy { it.value.lowercase() }.forEach { (pkg, label) ->
+            val on = pkg !in settings.disabledApps
+            CrushListItem(
+                selected = false,
+                onClick = { scope.launch { saveAppEnabled(prefs, pkg, !on) } },
+                headlineContent = { Text(label, fontSize = CrushType.Body) },
+                trailingContent = { CrushSwitch(checked = on, onCheckedChange = null) },
+            )
+        }
+        if (shown.isNotEmpty()) {
+            Text("Rows and order", fontSize = CrushType.Heading, modifier = Modifier.padding(top = CrushSpace.M))
         }
         if (settings.hiddenItems.isNotEmpty()) CrushButton(onClick = {
             focus.moveFocus(FocusDirection.Down) // this button is about to vanish
@@ -98,15 +125,15 @@ fun ChannelSettings() {
         }) {
             Text("Show hidden items again (${settings.hiddenItems.size})", fontSize = CrushType.Label)
         }
-        shown.forEachIndexed { i, ch ->
+        shown.forEach { ch -> key(ch.id) {
             val on = isChannelEnabled(ch, perApp[ch.pkg]?.size ?: 1, settings)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CrushSwitch(checked = on, onCheckedChange = { scope.launch { saveChannelOverride(prefs, ch.id, it) } })
                 Text("${labels[ch.pkg] ?: ch.pkg} · ${ch.name}", fontSize = CrushType.Body, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                CrushButton(onClick = { scope.launch { saveOrder(prefs, moveItem(ids, ch.id, -1)) } }, enabled = i > 0) { Text("Up") }
-                CrushButton(onClick = { scope.launch { saveOrder(prefs, moveItem(ids, ch.id, 1)) } }, enabled = i < shown.lastIndex) { Text("Down") }
+                CrushButton(onClick = { move(ch.id, -1) }) { Text("Up", fontSize = CrushType.Label) }
+                CrushButton(onClick = { move(ch.id, 1) }) { Text("Down", fontSize = CrushType.Label) }
             }
-        }
+        } }
     }
 }
 

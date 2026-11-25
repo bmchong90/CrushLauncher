@@ -186,7 +186,7 @@ fun CrushSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifie
             checkedBorderColor = CrushColors.Accent,
             uncheckedThumbColor = CrushColors.TextDim,
             uncheckedTrackColor = CrushColors.SurfaceHigh,
-            uncheckedBorderColor = CrushColors.SurfaceHigh,
+            uncheckedBorderColor = CrushColors.TextDim, // SurfaceHigh would vanish on a focused row
         ),
     )
 }

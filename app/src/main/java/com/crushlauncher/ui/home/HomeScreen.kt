@@ -153,7 +153,9 @@ fun HomeScreen(
     val rescue = remember { FocusRequester() }
     val firstApps = sections.first().apps
 
-    LaunchedEffect(focusedIndex) { listState.animateScrollToItem(focusedIndex) }
+    // The last two rows share one page, so the end of the list never shows a sliver of a third.
+    val topIndex = focusedIndex.coerceAtMost((rowKeys.lastIndex - 1).coerceAtLeast(0))
+    LaunchedEffect(topIndex) { listState.animateScrollToItem(topIndex) }
     // Initial focus, and again whenever HOME is pressed.
     LaunchedEffect(firstApps.isNotEmpty(), resetSignal) {
         if (firstApps.isEmpty()) return@LaunchedEffect
@@ -229,7 +231,7 @@ fun HomeScreen(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap),
-                contentPadding = PaddingValues(vertical = CrushSpace.S),
+                contentPadding = PaddingValues(top = CrushSpace.S, bottom = 64.dp), // room to bring the last page to the top
             ) {
                 items(sections, key = { it.id }) { section ->
                     val top = section === sections.first()
