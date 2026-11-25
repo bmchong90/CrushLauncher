@@ -57,11 +57,12 @@ adb install -r CrushLauncher-<version>.apk
 adb shell am start -n com.crushlauncher/.MainActivity
 ```
 
-3. Confirm that it shows your apps and that you can move around with the remote.
+3. The first start shows a short setup (city, content permission, music, look). Every step can be skipped.
+4. Confirm that it shows your apps and that you can move around with the remote.
 
 ## 5. Allow content rows
 
-1. On first start, the launcher asks for permission to read TV listings. Choose Allow.
+1. During setup, or right after it, the launcher asks for permission to read TV listings. Choose Allow.
 2. This is how it shows "continue watching" and recommendations from YouTube and other apps.
 3. If you dismissed the prompt, open the launcher's Settings > Content rows and choose "Grant access". Or grant the permission from the PC:
 
@@ -113,8 +114,9 @@ This also fixes a black screen on Home. That can happen if CrushLauncher was uni
 
 **Installing an update:**
 
-1. When a new version is published, the launcher shows "Update available".
-2. Select it. This opens Settings > Updates. Choose "Download and install", and confirm the system prompt.
+1. When a new version is published, a dot appears on the Settings icon.
+2. Select the icon. This opens Settings > Updates. Choose "Download and install", and confirm the system prompt.
+3. Optional: "Automatic updates" on the same screen downloads new versions by itself. Android still asks you to confirm each install.
 
 **Publishing a new version (repo owner only):**
 
@@ -170,7 +172,7 @@ This adds a small now-playing pill to the live strip, a full-screen player with 
 
 Notes:
 - To start music without opening Spotify yourself, the launcher uses a Spotify Connect device. If none is active, it opens the Spotify app once, waits for it to appear, and then moves playback to it. If that fails, open Spotify once yourself and try again.
-- Settings > Spotify has the link status, Unlink, and the switches for the pill, the home tint and sound-reactive visuals. Sound-reactive visuals ask for the audio permission. They use the sound the Shield is playing, never the microphone. If the device does not provide sound data, the visuals pulse at the track's tempo instead.
+- Settings > Music has the link status, Unlink, and the switches for the pill, the home tint and sound-reactive visuals. Sound-reactive visuals ask for the audio permission. They use the sound the Shield is playing, never the microphone. If the device does not provide sound data, the visuals pulse at the track's tempo instead.
 - To link a different account, run the script again.
 - Pick "Now Playing" in Settings > Screensaver for a screensaver that shows the album art.
 - Settings > Music > Music source chooses between None, Spotify and any app on the Shield (next section). An already linked Spotify stays selected until you change it.
