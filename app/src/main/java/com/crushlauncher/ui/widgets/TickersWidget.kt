@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
@@ -158,7 +159,7 @@ fun TickersWidget() {
     // One stop for the whole group: OK opens its settings. Shows as many tickers as fit in the width left over by the widgets before it.
     StripStop("tickers", { strip.openSection("tickers") }) { Layout(content = { loaded.forEach { (t, q) -> TickerItem(t.label, q) } }) { items, c ->
         val placeables = items.map { it.measure(Constraints()) }
-        val gapPx = 16.dp.roundToPx() // tight enough that four fit beside the wider music card
+        val gapPx = 28.dp.roundToPx()
         var x = 0
         val placed = ArrayList<Pair<Placeable, Int>>()
         for (p in placeables.take(tickersThatFit(placeables.map { it.width }, gapPx, c.maxWidth))) {
@@ -208,6 +209,9 @@ private fun Sparkline(line: List<Float>, color: Color, modifier: Modifier) {
  * price (the same text, scaled and moved with the bar's expand progress in a layer, so nothing is laid out per frame) and
  * line 4 the day's range. All four lines are always laid out, so the width is the same in both states.
  */
+/** How much taller the sparkline is than its grid line; the price drops by this much and the range comes back up. */
+private val SparkExtra = 5.dp
+
 @Composable
 private fun TickerItem(label: String, q: Quote) {
     val color = when {
@@ -222,8 +226,9 @@ private fun TickerItem(label: String, q: Quote) {
             Text(label, Modifier.onLine(StripGrid.Line1), fontSize = 11.sp, color = CrushColors.TextDim, maxLines = 1, softWrap = false)
             Text(q.changePct?.let(::formatPct) ?: "", Modifier.onLine(StripGrid.Line1), style = CrushType.Tabular, fontSize = 11.sp, maxLines = 1, softWrap = false, color = color.copy(alpha = 0.85f))
         }
-        Box(Modifier.fillMaxWidth().height(StripGrid.Line2.height).stripExtra(strip)) {
-            if (q.line.size >= 2) Sparkline(q.line, color, Modifier.fillMaxSize().padding(top = 1.dp))
+        Box(Modifier.fillMaxWidth().height(StripGrid.Line2.height + SparkExtra).stripExtra(strip)) {
+            // Air above and below the line, so label, line and price don't crowd each other.
+            if (q.line.size >= 2) Sparkline(q.line, color, Modifier.fillMaxSize().padding(top = 4.dp, bottom = 2.dp))
         }
         // Laid out on line 3 at its expanded size; compact it is 0.8x, on the baseline of line 2.
         Text(
@@ -233,10 +238,11 @@ private fun TickerItem(label: String, q: Quote) {
                 transformOrigin = TransformOrigin(0f, l3.baseline / l3.height)
                 val s = lerp(0.8f, 1f, g)
                 scaleX = s; scaleY = s
-                translationY = -(1 - g) * (StripGrid.Line2.height + l3.baseline - 14.dp).toPx() // line 3's baseline up to 14 dp below line 2's top
+                translationY = -(1 - g) * (StripGrid.Line2.height + SparkExtra + l3.baseline - 14.dp).toPx() // line 3's baseline up to 14 dp below line 2's top
             },
             style = CrushType.Tabular, fontSize = 15.sp, fontWeight = FontWeight.Normal, color = CrushColors.Text.copy(alpha = 0.92f), maxLines = 1, softWrap = false,
         )
-        Text(rangeText(q), Modifier.stripExtra(strip).onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = 10.5.sp, color = CrushColors.TextDim.copy(alpha = 0.6f), maxLines = 1, softWrap = false)
+        // Pulled up under the price (the taller sparkline pushed it down), so price and range read as one pair.
+        Text(rangeText(q), Modifier.stripExtra(strip).offset(y = -(SparkExtra + 4.dp)).onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = 9.5.sp, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, softWrap = false)
     }
 }
