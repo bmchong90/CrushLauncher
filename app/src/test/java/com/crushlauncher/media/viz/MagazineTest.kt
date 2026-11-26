@@ -12,14 +12,48 @@ class MagazineTest {
     @Test fun listedPagesAreUsedInOrderAndCapped() {
         val html = "<p>x</p>" + (1..12).reversed().joinToString("") { img("a-v1", it.toString().padStart(4, '0')) } + img("a-v1", "0003")
         val urls = pageUrls(html)
-        assertEquals(MAX_PAGES, urls.size)
+        assertEquals(12, urls.size)
         assertEquals("https://driftmagarchive.com/media/issues/a-v1/pages/0001.webp?release=issues-a-v1", urls.first())
-        assertTrue(urls.last().contains("/0008.webp"))
+        assertTrue(urls.last().contains("/0012.webp"))
+        assertEquals(5, pageUrls(html, 5).size)
+        assertEquals(160, MAX_PAGES)
+    }
+
+    @Test fun driftCyclesDownRightUpLeft() {
+        assertEquals(listOf(0 to 1, 1 to 0, 0 to -1, -1 to 0, 0 to 1), (0..4).map { driftX(it) to driftY(it) })
+    }
+
+    @Test fun driftIsOneWayAndStartsSoft() {
+        var prev = -1f
+        for (i in 0..100) { val p = driftPos(i / 100f); assertTrue(p >= prev); prev = p }
+        assertEquals(0f, driftPos(0f), 0f)
+        assertEquals(1f, driftPos(1f), 1e-5f)
+        assertEquals(1f, driftPos(3f), 1e-5f) // holds at the end, never comes back
+        assertTrue(driftPos(0.02f) < 0.02f) // eased in
+        assertEquals(driftPos(0.6f) - driftPos(0.5f), driftPos(0.9f) - driftPos(0.8f), 1e-4f) // linear after the start
+        assertEquals(-50f, driftOffsetY(0, 0f, 100f), 1e-4f) // down: from -travel/2 ...
+        assertEquals(50f, driftOffsetY(0, 1f, 100f), 1e-4f)
+        assertEquals(0f, driftOffsetX(0, 0.5f, 100f), 0f) // ... and no sideways drift
+        assertEquals(50f, driftOffsetX(3, 0f, 100f), 1e-4f) // left: from +travel/2 to -travel/2
+    }
+
+    @Test fun issueInfoFromThePage() {
+        val html = """<html><head><title>Drift Tengoku, Nov 2006 | Drift Mag Archive</title>
+            <meta property="article:published_time" content="2006-10-27T00:00:00Z"></head>
+            <body><h1> Drift <span>Tengoku</span> &middot; November 2006 </h1></body></html>"""
+        assertEquals(IssueInfo("Drift Tengoku · November 2006", "2006-10-27"), issueInfo(html, DEFAULT_ISSUE))
+        assertEquals("Drift Tengoku, Nov 2006", issueInfo("<title>Drift Tengoku, Nov 2006 | Site</title>", DEFAULT_ISSUE).title)
+        assertEquals("2006-11-01", issueInfo("""<h1>X</h1><time datetime="2006-11-01">Nov</time>""", DEFAULT_ISSUE).published)
+    }
+
+    @Test fun issueInfoFallsBackToTheUrl() {
+        assertEquals(IssueInfo("Drift Tengoku · 2006-11", null), issueInfo("<p>no title</p>", "https://driftmagarchive.com/drift-tengoku/2006-11/"))
     }
 
     @Test fun coverOnlyDerivesThePages() {
         val urls = pageUrls("<div>${img("b-2006-11-v1", "0001")}</div>")
         assertEquals(MAX_PAGES, urls.size)
+        assertTrue(urls.last().contains("/0160.webp"))
         assertEquals("https://driftmagarchive.com/media/issues/b-2006-11-v1/pages/0005.webp?release=issues-b-2006-11-v1", urls[4])
     }
 

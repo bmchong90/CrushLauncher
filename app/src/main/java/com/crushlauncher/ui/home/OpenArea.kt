@@ -83,6 +83,12 @@ private const val MIN_IMAGE_PX = 600 // a smaller thumbnail would be blown up in
 // The expanded live bar's bottom edge (LiveBar's BarTop + ExpandedH, both private there): the picture starts below it.
 private val BarBottom = 118.dp
 
+/** The last 30% of a mask going from opaque to nothing along a smoothstep: a long, soft end instead of a visible edge. Follow it with `1f to Transparent`. */
+internal val SoftFade: Array<Pair<Float, Color>> = Array(5) { i ->
+    val x = i / 5f
+    (0.7f + 0.3f * x) to Color.Black.copy(alpha = 1f - x * x * (3f - 2f * x))
+}
+
 /**
  * Up to [count] articles mixed across the sources: only "rss" ones (social posts are not articles) unless there are
  * none; items with a summary first, then newest; each source's best taken in turn so no one source fills the pool.
@@ -149,7 +155,7 @@ fun ArticleImage(articles: Articles?, open: State<Float>, modifier: Modifier) {
                     .graphicsLayer { alpha = level * loaded * open.value; compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithCache {
                         val across = Brush.horizontalGradient(0f to Color.Transparent, 0.55f to Color.Black, startX = 0f, endX = size.width)
-                        val down = Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Black, 0.45f to Color.Black, 1f to Color.Transparent)
+                        val down = Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color.Black, *SoftFade, 1f to Color.Transparent)
                         onDrawWithContent { drawContent(); drawRect(across, blendMode = BlendMode.DstIn); drawRect(down, blendMode = BlendMode.DstIn) }
                     },
                 contentScale = ContentScale.Crop,
@@ -188,7 +194,7 @@ fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem
         .onFocusChanged { has[0] = it.isFocused; focused(it.isFocused) }
         .focusable()
     Box(Modifier.fillMaxSize().then(keys)) {
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.4f).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M)
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.4f).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M + RowsLap) // above where the first row starts
             .graphicsLayer { translationY = -12.dp.toPx() * lift }, verticalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
             // Lines are reserved, not sized to the text, and the hint is always laid out: otherwise focus or a shorter/longer
             // headline or excerpt would change the block's height and move the text and dots.

@@ -58,6 +58,7 @@ import com.crushlauncher.media.Music
 import com.crushlauncher.media.MusicActive
 import com.crushlauncher.media.rememberAudioLevels
 import com.crushlauncher.media.viz.DEFAULT_ISSUE
+import com.crushlauncher.media.viz.MagazineCaption
 import com.crushlauncher.media.viz.Visualizers
 import com.crushlauncher.media.viz.isIssueUrl
 import com.crushlauncher.ui.settings.SwitchRow
@@ -117,6 +118,20 @@ private fun SongLine(modifier: Modifier = Modifier) {
     Text(line, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
 }
 
+/** The caption: the magazine's name, edition and date (and its source, tiny) while the Magazine shows; the song otherwise. */
+@Composable
+private fun Caption(vizId: String, modifier: Modifier = Modifier) {
+    val info by MagazineCaption.info.collectAsState()
+    val i = info
+    if (vizId == "magazine" && i != null) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(i.title, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            i.published?.let { Text(it, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1) }
+            Text("driftmagarchive.com", fontSize = CrushType.Caption * 0.85f, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1)
+        }
+    } else SongLine(modifier)
+}
+
 @Composable
 private fun VizStage(id: String, modifier: Modifier = Modifier) {
     val palette by Music.palette.collectAsState()
@@ -165,17 +180,17 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit) {
     Box(Modifier.fillMaxSize().then(keys)) {
         if (!full) Box(Modifier.fillMaxSize().graphicsLayer { alpha = LOOK_ALPHA; compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
-                val fade = Brush.verticalGradient(0f to Color.Transparent, 0.12f to Color.Black, 0.72f to Color.Black, 1f to Color.Transparent)
+                val fade = Brush.verticalGradient(0f to Color.Black, *SoftFade, 1f to Color.Transparent) // edge to edge at the top; the last 30% melts into the page
                 onDrawWithContent { drawContent(); drawRect(fade, blendMode = BlendMode.DstIn) }
             }) { VizStage(vizId) }
         // Soft scrim, so the text never sits on bare art.
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.5f).graphicsLayer { alpha = overlay }
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))))
-        Column(Modifier.align(Alignment.BottomStart).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M).fillMaxWidth(0.5f)
+            .background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Color.Black.copy(alpha = 0.55f), 1f to Color.Transparent))) // no edge at the bottom
+        Column(Modifier.align(Alignment.BottomStart).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M + RowsLap).fillMaxWidth(0.5f)
             .graphicsLayer { alpha = overlay; translationY = (1f - overlay) * 8.dp.toPx() },
             verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
             Text("‹  ${viz.name}  ›", fontSize = CrushType.Heading, fontWeight = FontWeight.Medium)
-            SongLine()
+            Caption(vizId)
             Row(Modifier.padding(top = CrushSpace.S).onPreviewKeyEvent { e ->
                 if (e.key == Key.DirectionUp) { if (e.type == KeyEventType.KeyDown) runCatching { self.requestFocus() }; true } else false
             }, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
@@ -214,7 +229,7 @@ private fun ChannelFull(vizId: String, switch: (Int) -> Unit, onBack: () -> Unit
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.3f).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))))
             Column(Modifier.align(Alignment.BottomStart).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.L).fillMaxWidth(0.6f)) {
                 Text(Visualizers.byId(vizId).name, style = CrushType.Source, color = CrushColors.TextDim)
-                SongLine()
+                Caption(vizId)
             }
         }
     }

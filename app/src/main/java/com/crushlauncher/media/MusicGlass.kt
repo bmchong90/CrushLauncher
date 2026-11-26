@@ -17,7 +17,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.util.lerp
@@ -43,7 +45,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil.imageLoader
 import coil.request.ImageRequest
-import com.crushlauncher.ui.theme.grain
+import com.crushlauncher.ui.theme.drawDitheredCircle
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -231,12 +233,14 @@ private val BLOB_RATE = floatArrayOf(0.31f, 0.47f, 0.23f, 0.61f, 0.39f) // rad/s
 
 /**
  * Soft light bleeding out from behind the bar's outline: five blobs drift slowly along it and swell at their own rates;
- * only a strong bass hit lifts them (more alpha, more reach) for a moment. Draw only, drawn behind the glass. Put it on a
+ * only a strong bass hit lifts them (more alpha, more reach) for a moment. Draw only, drawn behind the glass and clipped
+ * out of the glass's own shape, so it is an edge glow and never shows through the fill. Put it on a
  * node with its own layer; [fade] (0..1, e.g. 0 while docked or hidden) and [yShift] (px) are read in the draw phase.
  */
 fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift: () -> Float): Modifier = drawWithCache {
     val o = shape.createOutline(size, layoutDirection, this) as Outline.Rounded
-    val measure = PathMeasure().apply { setPath(Path().apply { addRoundRect(o.roundRect) }, true) }
+    val body = Path().apply { addRoundRect(o.roundRect) }
+    val measure = PathMeasure().apply { setPath(body, true) }
     val len = measure.length
     val brushes = listOf(softBrush(glow.c1.value), softBrush(glow.c2.value))
     val rest = 24.dp.toPx(); val swell = 40.dp.toPx(); val peak = 60.dp.toPx()
@@ -247,14 +251,17 @@ fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift:
         val t = glow.time.value
         val hit = glow.hit()
         translate(0f, yShift()) {
-            for (i in 0 until BLOBS) {
-                val u = ((BLOB_PHASE[i] + t * BLOB_SPEED[i]) % 1f + 1f) % 1f
-                val s = 0.5f + 0.5f * sin(t * BLOB_RATE[i] + i * 2.1f)
-                val r = lerp(lerp(rest, swell, s), peak, hit) / 1000f
-                val a = (0.10f + 0.06f * s + 0.04f * l.bass.coerceIn(0f, 1f)).let { it + (0.35f - it) * hit } * f
-                val p = measure.getPosition(u * len)
-                translate(p.x, p.y) {
-                    scale(r * 1.5f, r, Offset.Zero) { drawCircle(brushes[i % 2], 1000f, Offset.Zero, alpha = a) }
+            // Only outside the glass: the body is cut out, so nothing shows through the see-through fill.
+            clipPath(body, ClipOp.Difference) {
+                for (i in 0 until BLOBS) {
+                    val u = ((BLOB_PHASE[i] + t * BLOB_SPEED[i]) % 1f + 1f) % 1f
+                    val s = 0.5f + 0.5f * sin(t * BLOB_RATE[i] + i * 2.1f)
+                    val r = lerp(lerp(rest, swell, s), peak, hit) / 1000f
+                    val a = (0.10f + 0.06f * s + 0.04f * l.bass.coerceIn(0f, 1f)).let { it + (0.35f - it) * hit } * f
+                    val p = measure.getPosition(u * len)
+                    translate(p.x, p.y) {
+                        scale(r * 1.5f, r, Offset.Zero) { drawDitheredCircle(brushes[i % 2], 1000f, Offset.Zero, alpha = a) }
+                    }
                 }
             }
         }
@@ -274,12 +281,11 @@ fun rememberTinyArt(url: String?): ImageBitmap? {
 
 /**
  * A frosted-glass card background, drawn behind the content: the tiny cover stretched with bilinear filtering, a dark tint,
- * two slow palette glows that swell with the eased bass and beat, a faint top highlight, grain and a hairline with one
+ * two slow palette glows that swell with the eased bass and beat, a faint top highlight and a hairline with one
  * brighter arc turning around it. Own layer, no offscreen pass; nothing is animated unless [MusicGlow.time] runs.
  */
 fun Modifier.musicGlass(glow: MusicGlow, art: ImageBitmap?, radius: Dp = 14.dp): Modifier = this
     .clip(RoundedCornerShape(radius))
-    .grain(0.04f)
     .drawWithCache {
         val r = radius.toPx()
         val hair = 1.dp.toPx()
@@ -301,7 +307,7 @@ fun Modifier.musicGlass(glow: MusicGlow, art: ImageBitmap?, radius: Dp = 14.dp):
             val a = (0.1f + 0.08f * (0.5f * l.bass + 0.5f * l.beat)) * live
             for ((i, b) in listOf(g1, g2).withIndex()) {
                 translate(size.width * (0.5f + 0.3f * sin(t * 0.21f + i * 2.4f)), size.height * (0.5f + 0.25f * cos(t * 0.17f + i * 2.4f))) {
-                    scale(k, k, Offset.Zero) { drawCircle(b, 1000f, Offset.Zero, alpha = a) }
+                    scale(k, k, Offset.Zero) { drawDitheredCircle(b, 1000f, Offset.Zero, alpha = a) }
                 }
             }
             rims()

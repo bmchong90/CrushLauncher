@@ -1,7 +1,6 @@
 package com.crushlauncher.media.viz
 
-// shortcut: only the first pages of an issue are used while this is a proof of concept; raise it (or page through) when it is not.
-internal const val MAX_PAGES = 8
+internal const val MAX_PAGES = 160
 
 internal const val DEFAULT_ISSUE = "https://driftmagarchive.com/drift-tengoku/2006-11/"
 private const val SITE = "https://driftmagarchive.com"
@@ -25,3 +24,44 @@ internal fun pageUrls(html: String, max: Int = MAX_PAGES): List<String> {
 /** Page indexes per spread: the cover alone, then facing pairs (a last odd page stands alone). */
 internal fun spreads(pages: Int): List<List<Int>> =
     if (pages <= 0) emptyList() else listOf(listOf(0)) + (1 until pages).chunked(2)
+
+internal const val SPREAD_MS = 30_000L
+internal const val SHEET_SCALE = 1.08f // the spread is a little larger than the screen: room to drift
+
+/** Drift direction of spread [n], cycling down, right, up, left: the sheet moves by this sign along each axis. */
+internal fun driftX(n: Int) = when (Math.floorMod(n, 4)) { 1 -> 1; 3 -> -1; else -> 0 }
+internal fun driftY(n: Int) = when (Math.floorMod(n, 4)) { 0 -> 1; 2 -> -1; else -> 0 }
+
+/** 0..1 over the spread's time [p] (0..1): linear, with a soft ease-in only over the first [ease] of it. */
+internal fun driftPos(p: Float, ease: Float = 0.08f): Float {
+    val x = p.coerceIn(0f, 1f)
+    return (if (x < ease) x * x / (2 * ease) else x - ease / 2) / (1f - ease / 2)
+}
+
+/** Sheet offset on one axis for spread [n] at progress [p]: from -travel/2 at the start to +travel/2 at the end, one way only. */
+internal fun driftOffsetX(n: Int, p: Float, travel: Float) = driftX(n) * (driftPos(p) - 0.5f) * travel
+internal fun driftOffsetY(n: Int, p: Float, travel: Float) = driftY(n) * (driftPos(p) - 0.5f) * travel
+
+/** Name and edition of the issue as the page says it, and its publish date (yyyy-mm-dd) when the page has one. */
+internal data class IssueInfo(val title: String, val published: String?)
+
+private fun clean(s: String) = s.replace(Regex("<[^>]*>"), " ").replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"").replace("&middot;", "·")
+    .replace(Regex("\\s+"), " ").trim()
+
+private val H1 = Regex("""<h1[^>]*>(.*?)</h1>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val OG = Regex("""<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']*)["']""", RegexOption.IGNORE_CASE)
+private val TITLE = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val DATE = Regex("""(?:published_time|datePublished)[^0-9]{1,20}(\d{4}-\d{2}-\d{2})|<time[^>]*datetime=["'](\d{4}-\d{2}-\d{2})""", RegexOption.IGNORE_CASE)
+
+/** Title from the first h1, else og:title, else the page title (cut at a " | " site suffix); else built from the URL: .../drift-tengoku/2006-11/ gives "Drift Tengoku · 2006-11". */
+internal fun issueInfo(html: String, url: String): IssueInfo {
+    val found = listOfNotNull(H1, OG, TITLE).mapNotNull { it.find(html)?.groupValues?.get(1) }
+        .map { clean(it).substringBefore(" | ").trim() }.firstOrNull { it.isNotEmpty() }
+    val slugs = url.substringAfter("//").substringBefore('?').split('/').drop(1).filter { it.isNotEmpty() }
+    val fromUrl = slugs.takeLast(2).let { s ->
+        val name = s.first().split('-').joinToString(" ") { w -> w.replaceFirstChar(Char::uppercase) }
+        if (s.size > 1) "$name · ${s[1]}" else name
+    }
+    val m = DATE.find(html)
+    return IssueInfo(found ?: if (slugs.isEmpty()) "Magazine" else fromUrl, m?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } })
+}

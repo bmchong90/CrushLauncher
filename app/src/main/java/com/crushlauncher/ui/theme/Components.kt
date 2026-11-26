@@ -159,18 +159,6 @@ fun ScaledDialog(onDismissRequest: () -> Unit, properties: DialogProperties = Di
     Dialog(onDismissRequest, properties) { CompositionLocalProvider(LocalDensity provides density, content = content) }
 }
 
-/** A tiny static noise tile: drawn over a soft gradient it dithers away the banding. */
-private val noise: ShaderBrush by lazy {
-    val r = Random(7)
-    val px = IntArray(64 * 64) { val l = (r.nextFloat() * r.nextFloat() * 255).toInt(); (0xFF shl 24) or (l shl 16) or (l shl 8) or l }
-    ShaderBrush(ImageShader(Bitmap.createBitmap(px, 64, 64, Bitmap.Config.ARGB_8888).asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
-}
-
-fun Modifier.grain(alpha: Float = 0.05f): Modifier = drawWithContent {
-    drawContent()
-    drawRect(noise, alpha = alpha)
-}
-
 /** Short staggered reveal for menu and dialog items: 30 ms apart, 200 ms at most. It never blocks focus or input. */
 @Composable
 fun Modifier.reveal(index: Int): Modifier {

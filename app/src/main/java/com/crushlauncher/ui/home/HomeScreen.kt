@@ -113,7 +113,8 @@ import com.crushlauncher.ui.theme.CrushSpace
 import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.LocalSizes
 import com.crushlauncher.ui.theme.glass
-import com.crushlauncher.ui.theme.grain
+import com.crushlauncher.ui.theme.drawDitheredRect
+import com.crushlauncher.ui.theme.ditheredBackground
 import com.crushlauncher.ui.widgets.BarReserve
 import com.crushlauncher.ui.widgets.barScale
 import com.crushlauncher.ui.widgets.BarHeight
@@ -143,7 +144,8 @@ private val Keyline = 132.dp
 private val DockShift = 16.dp
 private val BottomFade = 56.dp
 private const val OpenAreaFraction = 0.48f
-private const val ChannelFraction = 0.62f // the open area while the music channel is on: the apps row sits near the bottom edge
+/** The first row starts this far up inside the open area's faded bottom, on top of it. The area keeps its own text above this. */
+internal val RowsLap = 40.dp
 
 private class AppSection(val id: String, val title: String, val apps: List<AppEntry>)
 
@@ -321,8 +323,8 @@ fun HomeScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         WallpaperBackground(wallpaper, Modifier.fillMaxSize())
-        // Keeps dim text readable over a bright photo (darker where the rows are); the light and the grain stop the dark page banding.
-        Box(Modifier.fillMaxSize().softLight().background(wallpaperScrim).grain(0.045f))
+        // Keeps dim text readable over a bright photo (darker where the rows are); both gradients are drawn dithered, so the dark page does not band.
+        Box(Modifier.fillMaxSize().softLight().ditheredBackground(wallpaperScrim))
         RowsBackdrop(open)
         com.crushlauncher.media.MusicWash()
         MusicBackdrop()
@@ -336,11 +338,13 @@ fun HomeScreen(
             val barReserve = BarReserve * barScale(LocalSizes.current.textScale) // the bar grows with the text size
             val reserve = with(LocalDensity.current) { barReserve.roundToPx() }
             Box(Modifier.fillMaxWidth().clipToBounds().layout { m, c ->
-                val full = (screenHeight * (OpenAreaFraction + (ChannelFraction - OpenAreaFraction) * grow.value)).roundToInt() + reserve
+                // With the music channel the area is the whole screen and the rows wait below the fold.
+                val normal = screenHeight * OpenAreaFraction + reserve
+                val full = (normal + (screenHeight - normal) * grow.value).roundToInt()
                 val p = m.measure(Constraints.fixed(c.maxWidth, full))
                 layout(p.width, (full * open.value).roundToInt()) { p.place(0, 0) }
             }.graphicsLayer { alpha = open.value }) {
-                Box(Modifier.padding(top = barReserve)) {
+                Box(Modifier.padding(top = if (channelOn) 0.dp else barReserve)) { // the channel runs edge to edge, under the bar
                     val lost: () -> Unit = { scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } } }
                     if (channelOn) MusicChannel(focusable = !inContent, onLost = lost)
                     else OpenArea(articles, { areaFocused.value = it }, { reading.value = it }, focusable = !inContent, onLost = lost)
@@ -348,7 +352,14 @@ fun HomeScreen(
             }
             CompositionLocalProvider(LocalBringIntoViewSpec provides NoFocusScroll) { LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxWidth().weight(1f).fadeEdges({ 1f - open.value }, { docked.value }),
+                modifier = Modifier.fillMaxWidth().weight(1f).layout { m, c ->
+                    // Taller than the room left (the rows are composed and focusable even when the channel fills the screen),
+                    // and lifted by the lap while the area shows, so the first row sits on the area's faded bottom.
+                    val lap = RowsLap.roundToPx()
+                    val h = maxOf(c.maxHeight, screenHeight / 2) + lap
+                    val p = m.measure(c.copy(minHeight = h, maxHeight = h))
+                    layout(p.width, c.maxHeight) { p.place(0, -(lap * open.value).roundToInt()) }
+                }.fadeEdges({ 1f - open.value }, { docked.value }),
                 verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap - 8.dp), // the rows' own top padding grew by 8 dp (air under the title)
                 // The bottom padding lets even the last row reach the keyline.
                 contentPadding = PaddingValues(top = CrushSpace.L, bottom = this@BoxWithConstraints.maxHeight),
@@ -505,7 +516,7 @@ private fun Modifier.fadeEdges(peek: () -> Float, dock: () -> Float) = graphicsL
 /** A soft pool of accent light in the top right, drawn once per size: the page is never flat black. */
 private fun Modifier.softLight() = drawWithCache {
     val b = Brush.radialGradient(listOf(CrushColors.Accent.copy(alpha = 0.10f), Color.Transparent), Offset(size.width * 0.8f, size.height * 0.1f), size.width * 0.55f)
-    onDrawBehind { drawRect(b) }
+    onDrawBehind { drawDitheredRect(b) }
 }
 
 private val tileFill =Brush.linearGradient(listOf(CrushColors.SurfaceHigh, CrushColors.Surface))

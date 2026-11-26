@@ -34,6 +34,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.crushlauncher.data.Prefs
+import com.crushlauncher.ui.theme.drawDitheredCircle
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlin.math.PI
@@ -146,7 +148,7 @@ private fun DrawScope.ribbons(
         translate(size.width * (0.5f + 0.38f * sin(t * 0.10f + p)), size.height * (yMid + ySwing * cos(t * 0.08f + p * 0.8f))) {
             rotate(12f * sin(t * 0.07f + p), Offset.Zero) {
                 scale(unit * (1.5f + 0.25f * sin(t * 0.17f + p)), unit * thick, Offset.Zero) {
-                    drawCircle(brushes[i], ORB, Offset.Zero, alpha = a, blendMode = blend)
+                    drawDitheredCircle(brushes[i], ORB, Offset.Zero, alpha = a, blendMode = blend)
                 }
             }
         }
@@ -187,7 +189,7 @@ fun Visualizer(modifier: Modifier = Modifier, levels: () -> AudioLevels, colors:
             translate(size.width * (0.3f + 0.2f * j + 0.05f * sin(t * 0.3f + j)), size.height * (0.4f + 0.1f * j)) {
                 rotate(-18f + 14f * j, Offset.Zero) {
                     scale(unit * 0.5f, unit * 0.03f, Offset.Zero) {
-                        drawCircle(shimmer[j], ORB, Offset.Zero, alpha = 0.02f + 0.1f * l.treble * flicker, blendMode = BlendMode.Plus)
+                        drawDitheredCircle(shimmer[j], ORB, Offset.Zero, alpha = 0.02f + 0.1f * l.treble * flicker, blendMode = BlendMode.Plus)
                     }
                 }
             }
@@ -211,7 +213,7 @@ fun MusicBackdrop(modifier: Modifier = Modifier) {
     if (fade <= 0.01f) return // nothing composed below: no clock, no audio levels, no drawing
     val colors by Music.palette.collectAsState()
     val time = rememberClock(playing)
-    val levels = rememberEased(rememberAudioLevels(), time)
+    val levels = rememberAudioLevels() // raw: the wave does its own quick attack and slow release
     val band = remember { WaveBand() }
     val c0 = colors.firstOrNull() ?: Color.Gray
     val c1 = colors.getOrElse(1) { c0 }
@@ -219,8 +221,19 @@ fun MusicBackdrop(modifier: Modifier = Modifier) {
     Canvas(modifier.fillMaxSize()) { band.draw(this, levels(), time.value, fade, c0, c1, c2) }
 }
 
-private const val COLS = 48
+private const val COLS = 72
 private const val LAYERS = 3
+private const val WAVE_MAX = 0.35f // the crest never rises above this share of the screen height
+
+/** Crest height as a share of the screen height: at most [WAVE_MAX] (full loudness, layer 0, shape 1), low when quiet. */
+internal fun waveCrest(level: Float, layer: Int, shape: Float) =
+    (0.03f + (WAVE_MAX - 0.03f) * level.coerceIn(0f, 1f)) * (1f - 0.18f * layer) * shape.coerceIn(0f, 1f)
+
+/** One control point's level: jumps up fast, falls back slowly. */
+internal fun attackRelease(prev: Float, target: Float, dt: Float): Float {
+    val tau = if (target > prev) 0.06f else 0.9f
+    return prev + (target - prev) * (1f - exp(-dt.coerceIn(0f, 0.1f) / tau))
+}
 
 /**
  * The bottom glow: three overlapping liquid waves hugging the bottom edge, like a voice assistant listening. Each layer is a
@@ -229,19 +242,22 @@ private const val LAYERS = 3
  * along x); highs add a quick shimmer to the brightness. All arrays and the paint are reused: a frame allocates nothing.
  */
 private class WaveBand {
-    private val wl = FloatArray(COLS); private val wc = FloatArray(COLS); private val wr = FloatArray(COLS)
+    // Per column weights of the four bands: bass in the centre, low mids, high mids and treble further out to both sides.
+    private val wb = FloatArray(COLS); private val wlm = FloatArray(COLS); private val whm = FloatArray(COLS); private val wt = FloatArray(COLS)
+    private val own = FloatArray(COLS) // each control point's own attack/release level
+    private var last = -1f
     private val verts = FloatArray(COLS * 3 * 2)
     private val cols = IntArray(COLS * 3)
     private val idx = ShortArray((COLS - 1) * 12)
-    private val paint = android.graphics.Paint()
+    private val paint = android.graphics.Paint().apply { isDither = true }
 
     init {
-        fun g(u: Float, c: Float, s: Float) = exp(-((u - c) / s) * ((u - c) / s))
+        fun g(d: Float, c: Float, s: Float) = exp(-((d - c) / s) * ((d - c) / s))
         for (k in 0 until COLS) {
-            val u = k / (COLS - 1f)
-            val a = g(u, 0.15f, 0.22f); val b = g(u, 0.5f, 0.2f); val c = g(u, 0.85f, 0.22f)
-            val s = a + b + c
-            wl[k] = a / s; wc[k] = b / s; wr[k] = c / s
+            val d = abs(k / (COLS - 1f) - 0.5f) * 2f // 0 centre, 1 edge
+            val a = g(d, 0f, 0.28f); val b = g(d, 0.38f, 0.22f); val c = g(d, 0.7f, 0.22f); val e = g(d, 1f, 0.25f)
+            val s = a + b + c + e
+            wb[k] = a / s; wlm[k] = b / s; whm[k] = c / s; wt[k] = e / s
         }
         var n = 0
         for (k in 0 until COLS - 1) for (r in 0..1) {
@@ -259,14 +275,22 @@ private class WaveBand {
         val h = scope.size.height
         val canvas = scope.drawContext.canvas.nativeCanvas
         val twoPi = 2f * PI.toFloat()
+        val dt = if (last < 0f) 1f else t - last
+        last = t
+        for (k in 0 until COLS) { // raw levels, so the attack is quick; the release is slow
+            val target = wb[k] * l.bass + wlm[k] * l.lowMid + whm[k] * l.highMid + wt[k] * l.treble
+            own[k] = attackRelease(own[k], (target * 1.15f).coerceIn(0f, 1f), dt)
+        }
         for (j in 0 until LAYERS) {
             for (k in 0 until COLS) {
                 val u = k / (COLS - 1f)
-                val lvl = (wl[k] * l.lowMid + wc[k] * l.bass + wr[k] * l.highMid).coerceIn(0f, 1f)
+                // A slow wave runs along the width, so the shape moves even when the level holds.
+                val run = 0.22f * sin(twoPi * 1.6f * u - t * (0.9f + 0.25f * j) + j * 2.1f)
+                val lvl = (own[k] * (1f + run)).coerceIn(0f, 1f)
                 // Long wavelengths, each layer drifting sideways at its own speed and direction.
                 val shape = 0.72f + 0.18f * sin(twoPi * 1.1f * u + t * (0.35f + 0.1f * j) * (if (j == 1) -1f else 1f) + j * 2.1f) +
                     0.10f * sin(twoPi * 1.9f * u - t * (0.27f + 0.07f * j) + j * 1.3f)
-                val crest = h * (0.035f + 0.19f * lvl) * (1f - 0.18f * j) * shape
+                val crest = h * waveCrest(lvl, j, shape)
                 val shimmer = 1f + 0.25f * l.treble * (0.5f + 0.5f * sin(t * 3.1f + u * 9f + j * 1.7f))
                 val a = (fade * (0.14f + 0.12f * lvl) * (1f - 0.2f * j) * shimmer).coerceIn(0f, 1f)
                 val c = palette((u + 0.07f * sin(t * 0.12f + j * 2f)).coerceIn(0f, 1f), c0, c1, c2)
