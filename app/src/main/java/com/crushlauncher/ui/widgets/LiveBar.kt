@@ -156,12 +156,8 @@ class StripState {
 
 val LocalStrip = staticCompositionLocalOf { StripState() }
 
-/** Lines 3-4 of a group: fade in with a 6 dp slide. */
-fun Modifier.stripExtra(strip: StripState) = graphicsLayer {
-    val e = strip.extra.value
-    alpha = e
-    translationY = (1 - e) * 6.dp.toPx()
-}
+/** Lines 3-4 of a group: a plain fade, no movement (see [StripState.extra] for the timing). */
+fun Modifier.stripExtra(strip: StripState) = graphicsLayer { alpha = strip.extra.value }
 
 /**
  * One focus stop of the strip: a soft fill when focused, no stroke. [track] stops are what UP from the article lands on
@@ -253,7 +249,8 @@ fun LiveBar(
     val d = animateFloatAsState(if (docked) 1f else 0f, CrushMotion.snap(), label = "bar-dock")
     val hid = animateFloatAsState(if (state == BarState.Hidden) 1f else 0f, CrushMotion.snap(), label = "bar-hide")
     strip.grow = e
-    strip.extra = animateFloatAsState(if (expanded) 1f else 0f, tween(160, delayMillis = if (expanded) 60 else 0, easing = CrushMotion.Ease), label = "bar-extra")
+    // Opening: the extra lines fade in only once the bar has (nearly) finished growing. Closing: they are gone before it shrinks.
+    strip.extra = animateFloatAsState(if (expanded) 1f else 0f, if (expanded) tween(260, delayMillis = 180, easing = CrushMotion.Ease) else tween(90), label = "bar-extra")
     val away by remember { derivedStateOf { hid.value >= 0.999f } }
     if (away && state == BarState.Hidden) return
     // The bar's lines are fixed heights tuned to its text, so with a larger text size the whole bar scales (and only once: the font scale is taken out).
