@@ -46,4 +46,12 @@ class WaveTest {
         assertTrue(rampLevels(full, 0.5f).bass in 0.4f..0.6f)
         assertEquals(full, rampLevels(full, 1.2f))
     }
+
+    @Test
+    fun hitsAndSoftKnee() {
+        assertEquals(0f, bandHit(0.5f, 0.5f), 0f) // steady: no hit
+        assertTrue(bandHit(0.9f, 0.4f) > 0.8f)
+        assertEquals(0.5f, softKnee(0.5f), 0f)
+        assertTrue(softKnee(3f) < 1f && softKnee(3f) > softKnee(1f))
+    }
 }

@@ -263,6 +263,14 @@ internal fun glowGain(pref: String?) = when (pref) { "low" -> 0.9f; "high" -> 2.
 internal fun waveCrest(level: Float, layer: Int, shape: Float) =
     (0.03f + (WAVE_MAX - 0.03f) * level.coerceIn(0f, 1f)) * (1f - 0.18f * layer) * shape.coerceIn(0f, 1f)
 
+private val HIT_DECAY = floatArrayOf(0.18f, 0.15f, 0.12f, 0.1f)
+
+/** How hard a band hit is: its level's jump above its recent average, scaled to 0..1 (0 when it isn't rising). */
+internal fun bandHit(level: Float, avg: Float): Float = ((level - avg * 1.1f) * 2.5f).coerceIn(0f, 1f)
+
+/** Linear up to 0.75, then eases into 1 without ever reaching a hard edge (no flat clipped plateau). */
+internal fun softKnee(x: Float): Float = if (x <= 0.75f) max(0f, x) else 0.75f + 0.25f * (1f - exp(-(x - 0.75f) / 0.25f))
+
 /** One control point's level: jumps up fast, falls back over [release] seconds (shorter for the busy highs). */
 internal fun attackRelease(prev: Float, target: Float, dt: Float, release: Float = 0.45f, attack: Float = 0.035f): Float {
     val tau = if (target > prev) attack else release
@@ -284,7 +292,10 @@ private class WaveBand {
     private var env = 0f // eases in when sound starts (the per-band peaks would otherwise jump straight to full), out when it stops
     private var last = -1f
     var gain = 1.5f
-    private var kick = 0f // a quick bass punch that decays in about 0.2 s
+    // Quick hits per band (bass, low mids, high mids, treble): a jump above the band's own recent average punches its region up.
+    private val bandAvg = FloatArray(4)
+    private val kicks = FloatArray(4)
+    private val hits = FloatArray(COLS)
     private val verts = FloatArray(COLS * 3 * 2)
     private val cols = IntArray(COLS * 3)
     private val idx = ShortArray((COLS - 1) * 12)
@@ -332,16 +343,21 @@ private class WaveBand {
             val target = (wb[k] * nb + wlm[k] * nl + whm[k] * nh + wt[k] * nt) * flutter * 0.85f
             own[k] = attackRelease(own[k], (target * gain * ease).coerceIn(0f, 1f), dt, rel[k])
         }
-        // A bass hit: jumps at once, gone in ~0.15 s, so the centre punches up on the beat rather than swelling after it.
-        kick = max(kick * exp(-dt.coerceIn(0f, 0.1f) / 0.15f), (l.beat * gain * 0.6f).coerceIn(0f, 1f))
+        // A hit in any band jumps at once and is gone in ~0.1-0.18 s (highs quicker), so each region pulses on its own beats.
+        val d = dt.coerceIn(0f, 0.1f)
+        for (b in 0 until 4) {
+            val n = when (b) { 0 -> nb; 1 -> nl; 2 -> nh; else -> nt }
+            bandAvg[b] += (n - bandAvg[b]) * (1f - exp(-d / 0.35f))
+            kicks[b] = max(kicks[b] * exp(-d / HIT_DECAY[b]), bandHit(n, bandAvg[b]) * gain * ease)
+        }
+        for (k in 0 until COLS) hits[k] = wb[k] * kicks[0] + wlm[k] * kicks[1] + whm[k] * kicks[2] + wt[k] * kicks[3]
         for (j in 0 until LAYERS) {
             for (k in 0 until COLS) {
                 val u = k / (COLS - 1f)
                 // A slow wave runs along the width, so the shape moves even when the level holds.
                 val run = 0.32f * sin(twoPi * 1.6f * u - t * (1.3f + 0.35f * j) + j * 2.1f)
-                val centre = 1f - abs(u - 0.5f) * 2f
-                // The steady level leaves headroom (x0.7) so a hit can still lift the centre clearly above it.
-                val lvl = (own[k] * (1f + run) * 0.7f + kick * 0.6f * centre * centre).coerceIn(0f, 1f)
+                // The steady level leaves headroom (x0.7) for the hits; a soft knee rounds the top off instead of a flat clipped plateau.
+                val lvl = softKnee(own[k] * (1f + run) * 0.7f + hits[k] * 0.55f)
                 // Long wavelengths, each layer drifting sideways at its own speed and direction.
                 val shape = 0.66f + 0.22f * sin(twoPi * 1.1f * u + t * (0.55f + 0.15f * j) * (if (j == 1) -1f else 1f) + j * 2.1f) +
                     0.12f * sin(twoPi * 2.3f * u - t * (0.45f + 0.1f * j) + j * 1.3f)
