@@ -31,6 +31,7 @@ import com.crushlauncher.ui.settings.rememberPrefs
 import com.crushlauncher.ui.settings.ChoiceRow
 import com.crushlauncher.ui.settings.Link as LinkRow
 import com.crushlauncher.ui.settings.Note
+import com.crushlauncher.ui.settings.PrefChoice
 import com.crushlauncher.ui.settings.Screen
 import com.crushlauncher.ui.settings.SubHost
 import com.crushlauncher.ui.settings.SubNav
@@ -106,6 +107,7 @@ fun MusicSettings() {
             }, description = "Uses the sound this device is playing. The microphone is never used.")
             if (reactive && fallback) Note("Sound data unavailable on this device, using tempo instead")
             SwitchRow("music.tintBackdrop", "Glow at the bottom of Home", "A faint glow in the album colours that reacts to the sound.")
+            PrefChoice("Glow sensitivity", "music.glowSensitivity", GLOW_SENSITIVITY, indexOf = { s -> GLOW_SENSITIVITY.indexOfFirst { it.second == s }.takeIf { it >= 0 } ?: 1 })
             SwitchRow("music.channel", "Music channel on Home", "Show the visualizer instead of the news while music plays.")
             nav.LinkRow("magazine", "Magazine source", if (issue == DEFAULT_ISSUE) "Default" else "Custom", "The issue the Magazine page shows.")
         }

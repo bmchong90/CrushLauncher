@@ -215,6 +215,8 @@ fun MusicBackdrop(modifier: Modifier = Modifier) {
     val time = rememberClock(playing)
     val levels = rememberAudioLevels() // raw: the wave does its own quick attack and slow release
     val band = remember { WaveBand() }
+    val sens by remember { Prefs(context).string("music.glowSensitivity", "normal") }.collectAsState("normal")
+    band.gain = glowGain(sens)
     val c0 = colors.firstOrNull() ?: Color.Gray
     val c1 = colors.getOrElse(1) { c0 }
     val c2 = colors.getOrElse(2) { c1 }
@@ -225,13 +227,17 @@ private const val COLS = 72
 private const val LAYERS = 3
 private const val WAVE_MAX = 0.35f // the crest never rises above this share of the screen height
 
+/** Settings' "Glow sensitivity" (stored value) to the gain on the raw sound levels. */
+internal val GLOW_SENSITIVITY = listOf("Low" to "low", "Normal" to "normal", "High" to "high", "Max" to "max")
+internal fun glowGain(pref: String?) = when (pref) { "low" -> 0.9f; "high" -> 2.1f; "max" -> 3f; else -> 1.5f }
+
 /** Crest height as a share of the screen height: at most [WAVE_MAX] (full loudness, layer 0, shape 1), low when quiet. */
 internal fun waveCrest(level: Float, layer: Int, shape: Float) =
     (0.03f + (WAVE_MAX - 0.03f) * level.coerceIn(0f, 1f)) * (1f - 0.18f * layer) * shape.coerceIn(0f, 1f)
 
 /** One control point's level: jumps up fast, falls back slowly. */
 internal fun attackRelease(prev: Float, target: Float, dt: Float): Float {
-    val tau = if (target > prev) 0.06f else 0.9f
+    val tau = if (target > prev) 0.035f else 0.45f
     return prev + (target - prev) * (1f - exp(-dt.coerceIn(0f, 0.1f) / tau))
 }
 
@@ -246,6 +252,8 @@ private class WaveBand {
     private val wb = FloatArray(COLS); private val wlm = FloatArray(COLS); private val whm = FloatArray(COLS); private val wt = FloatArray(COLS)
     private val own = FloatArray(COLS) // each control point's own attack/release level
     private var last = -1f
+    var gain = 1.5f
+    private var kick = 0f // a quick bass punch that decays in about 0.2 s
     private val verts = FloatArray(COLS * 3 * 2)
     private val cols = IntArray(COLS * 3)
     private val idx = ShortArray((COLS - 1) * 12)
@@ -279,20 +287,22 @@ private class WaveBand {
         last = t
         for (k in 0 until COLS) { // raw levels, so the attack is quick; the release is slow
             val target = wb[k] * l.bass + wlm[k] * l.lowMid + whm[k] * l.highMid + wt[k] * l.treble
-            own[k] = attackRelease(own[k], (target * 1.15f).coerceIn(0f, 1f), dt)
+            own[k] = attackRelease(own[k], (target * gain).coerceIn(0f, 1f), dt)
         }
+        kick = max(kick * exp(-dt.coerceIn(0f, 0.1f) / 0.2f), (l.beat * gain * 0.5f).coerceIn(0f, 1f))
         for (j in 0 until LAYERS) {
             for (k in 0 until COLS) {
                 val u = k / (COLS - 1f)
                 // A slow wave runs along the width, so the shape moves even when the level holds.
-                val run = 0.22f * sin(twoPi * 1.6f * u - t * (0.9f + 0.25f * j) + j * 2.1f)
-                val lvl = (own[k] * (1f + run)).coerceIn(0f, 1f)
+                val run = 0.32f * sin(twoPi * 1.6f * u - t * (1.3f + 0.35f * j) + j * 2.1f)
+                val centre = 1f - abs(u - 0.5f) * 2f
+                val lvl = (own[k] * (1f + run) + kick * 0.35f * centre * centre).coerceIn(0f, 1f)
                 // Long wavelengths, each layer drifting sideways at its own speed and direction.
-                val shape = 0.72f + 0.18f * sin(twoPi * 1.1f * u + t * (0.35f + 0.1f * j) * (if (j == 1) -1f else 1f) + j * 2.1f) +
-                    0.10f * sin(twoPi * 1.9f * u - t * (0.27f + 0.07f * j) + j * 1.3f)
+                val shape = 0.66f + 0.22f * sin(twoPi * 1.1f * u + t * (0.55f + 0.15f * j) * (if (j == 1) -1f else 1f) + j * 2.1f) +
+                    0.12f * sin(twoPi * 2.3f * u - t * (0.45f + 0.1f * j) + j * 1.3f)
                 val crest = h * waveCrest(lvl, j, shape)
                 val shimmer = 1f + 0.25f * l.treble * (0.5f + 0.5f * sin(t * 3.1f + u * 9f + j * 1.7f))
-                val a = (fade * (0.14f + 0.12f * lvl) * (1f - 0.2f * j) * shimmer).coerceIn(0f, 1f)
+                val a = (fade * (0.12f + 0.2f * lvl) * (1f - 0.2f * j) * shimmer).coerceIn(0f, 1f)
                 val c = palette((u + 0.07f * sin(t * 0.12f + j * 2f)).coerceIn(0f, 1f), c0, c1, c2)
                 val x = u * w
                 verts[6 * k] = x; verts[6 * k + 1] = h

@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawscope.clipPath
+import com.crushlauncher.ui.theme.drawDitheredRect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.util.lerp
@@ -100,20 +101,29 @@ fun Modifier.liquidGlass(shape: Shape, docked: State<Float>, glow: MusicGlow?): 
     val d = docked.value
     val rr = (shape.createOutline(size, layoutDirection, this) as Outline.Rounded).roundRect
     val body = Path().apply { addRoundRect(rr) }
-    val top = lerp(Color(0xFF1B2029), c1, 0.16f * live).copy(alpha = 0.44f + 0.1f * d)
-    val bottom = lerp(Color(0xFF05060A), c1, 0.1f * live).copy(alpha = 0.38f + 0.1f * d)
+    // No backdrop blur before Android 12: a denser body plus a milky frost veil reads as heavily blurred glass.
+    val top = lerp(Color(0xFF1E232D), c1, 0.16f * live).copy(alpha = 0.66f + 0.08f * d)
+    val bottom = lerp(Color(0xFF07080C), c1, 0.1f * live).copy(alpha = 0.6f + 0.08f * d)
     val fill = Brush.verticalGradient(listOf(top, bottom), startY = rr.top, endY = rr.bottom)
+    val h = rr.bottom - rr.top
+    val frost = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.055f), 0.45f to Color.White.copy(alpha = 0.025f), 1f to Color.White.copy(alpha = 0.04f), startY = rr.top, endY = rr.bottom)
+    // Thick-glass lens: light pooled under the top edge, a darker refraction band low down, and a thin lit lip at the bottom.
+    val lens = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.09f), 0.32f to Color.Transparent, 0.72f to Color.Transparent, 0.9f to Color.Black.copy(alpha = 0.16f), 1f to Color.White.copy(alpha = 0.05f), startY = rr.top, endY = rr.bottom)
     fun sheen(x: Float, a: Float) = Brush.linearGradient(
         0f to Color.Transparent, 0.5f to Color.White.copy(alpha = a), 1f to Color.Transparent,
-        start = Offset(x - size.height * 0.5f, 0f), end = Offset(x + size.height * 0.5f, size.height),
+        start = Offset(x - h * 0.6f, rr.top), end = Offset(x + h * 0.6f, rr.bottom),
     )
-    val s1 = sheen(size.width * 0.18f, 0.06f)
-    val s2 = sheen(size.width * 0.7f, 0.03f)
-    val rims = glassRims(rr, lerp(Color.White, c1, 0.5f * live), 1f)
+    val s1 = sheen(size.width * 0.18f, 0.08f)
+    val s2 = sheen(size.width * 0.7f, 0.045f)
+    val rims = glassRims(rr, lerp(Color.White, c1, 0.5f * live), 1f, 1.4f)
     onDrawBehind {
-        drawPath(body, fill)
-        drawPath(body, s1)
-        drawPath(body, s2)
+        clipPath(body) {
+            drawDitheredRect(fill)
+            drawDitheredRect(frost)
+            drawDitheredRect(lens)
+            drawDitheredRect(s1)
+            drawDitheredRect(s2)
+        }
         rims()
     }
 }

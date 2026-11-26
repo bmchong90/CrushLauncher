@@ -17,4 +17,10 @@ class WaveTest {
         assertTrue(up > 3 * down)
         assertEquals(1f, attackRelease(1f, 1f, 0.033f), 0f)
     }
+
+    @Test
+    fun glowSensitivityRaisesTheGain() {
+        assertEquals(1.5f, glowGain(null), 0f) // unset: normal
+        assertTrue(glowGain("low") < glowGain("normal") && glowGain("normal") < glowGain("high") && glowGain("high") < glowGain("max"))
+    }
 }
