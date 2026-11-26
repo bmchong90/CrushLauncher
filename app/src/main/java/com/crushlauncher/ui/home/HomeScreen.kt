@@ -358,7 +358,8 @@ fun HomeScreen(
                     val lap = RowsLap.roundToPx()
                     val h = maxOf(c.maxHeight, screenHeight / 2) + lap
                     val p = m.measure(c.copy(minHeight = h, maxHeight = h))
-                    layout(p.width, c.maxHeight) { p.place(0, -(lap * open.value).roundToInt()) }
+                    // No lap with the music channel: the first row's title stays fully below the screen.
+                    layout(p.width, c.maxHeight) { p.place(0, -(lap * open.value * (1f - grow.value)).roundToInt()) }
                 }.fadeEdges({ 1f - open.value }, { docked.value }),
                 verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap - 8.dp), // the rows' own top padding grew by 8 dp (air under the title)
                 // The bottom padding lets even the last row reach the keyline.
