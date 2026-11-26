@@ -86,10 +86,13 @@ internal object MagazineCaption { val info = MutableStateFlow<IssueInfo?>(null) 
 internal const val ASPECT =2 * 1100f / 1600f // two pages side by side
 private val Paper = Color(0xFF14110F)
 
-/** "Dim pages" in the channel settings: how far the pages fade into the page background (stored value to overlay alpha). */
+/** "Dim wallpaper" in the channel settings: how far every wallpaper fades into the page background (stored value to overlay alpha). Applied by the channel's stage, not here; the key keeps its old name so saved choices survive. */
 internal const val K_DIM = "music.magazine.dim"
 internal val DIM_CHOICES = listOf("Off" to "off", "Low" to "low", "Medium" to "medium", "High" to "high")
 internal fun dimAlpha(pref: String?) = when (pref) { "off" -> 0f; "medium" -> 0.45f; "high" -> 0.65f; else -> 0.25f }
+/** The sun button's label for the level [pref] names. */
+internal fun dimLabel(pref: String?): String =
+    if (dimAlpha(pref) == 0f) "Wallpaper not dimmed" else "Wallpaper dim: ${DIM_CHOICES.firstOrNull { it.second == pref }?.first ?: "Low"}"
 private val Look = ColorFilter.colorMatrix(ColorMatrix().apply {
     setToSaturation(0.75f)
     timesAssign(ColorMatrix(floatArrayOf(.88f, 0f, 0f, 0f, 0f, 0f, .88f, 0f, 0f, 0f, 0f, 0f, .88f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
@@ -253,8 +256,6 @@ private fun Spreads(
                 })
             }
         }
-        // The pages fade into the background by the "Dim pages" setting, then the light leak on top.
-        if (dim > 0f) Box(Modifier.fillMaxSize().background(CrushColors.Background.copy(alpha = dim)))
         // An occasional faint warm light leak from the top right; the beat lifts it a little.
         Canvas(Modifier.fillMaxSize()) {
             val t = time.value

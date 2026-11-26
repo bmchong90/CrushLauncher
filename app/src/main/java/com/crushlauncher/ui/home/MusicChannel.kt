@@ -61,6 +61,15 @@ import com.crushlauncher.media.viz.DEFAULT_ISSUE
 import com.crushlauncher.media.viz.MagazineCaption
 import com.crushlauncher.media.viz.Visualizers
 import com.crushlauncher.media.viz.isIssueUrl
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.tv.material3.Icon
+import com.crushlauncher.media.viz.dimAlpha
+import com.crushlauncher.media.viz.dimLabel
+import com.crushlauncher.ui.settings.GroupLabel
+import com.crushlauncher.ui.settings.Note
 import com.crushlauncher.ui.settings.PrefChoice
 import com.crushlauncher.ui.settings.SwitchRow
 import com.crushlauncher.media.viz.DIM_CHOICES
@@ -84,6 +93,7 @@ private const val K_ON = "music.channel"
 private const val K_VIZ = "music.channel.viz"
 private const val K_ISSUE = "music.magazine.issue"
 private const val SWITCH_MS = 600
+private val CaptionHeight = 58.dp // title, date and source lines of the archive: the tallest case
 private const val LOOK_ALPHA = 0.85f // sits behind the UI in the channel; full screen shows it at full strength
 private val Fullscreen = icon("fullscreen", "M4,9V4h5 M20,9V4h-5 M4,15v5h5 M20,15v5h-5")
 private val Sun = icon("sun", "M12,8.5a3.5,3.5 0 1,0 0.01,0z", "M12,2.5v2 M12,19.5v2 M2.5,12h2 M19.5,12h2 M5.3,5.3l1.4,1.4 M17.3,17.3l1.4,1.4 M5.3,18.7l1.4,-1.4 M17.3,6.7l1.4,-1.4")
@@ -122,25 +132,37 @@ private fun SongLine(modifier: Modifier = Modifier) {
     Text(line, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
 }
 
-/** The caption: the magazine's name, edition and date (and its source, tiny) while the Magazine shows; the song otherwise. */
+/**
+ * The caption: the archive's name, edition and date (and its source, tiny) while Drift Mag Archive shows; the song otherwise.
+ * Always [CaptionHeight] tall (the tallest case) and crossfaded, so switching wallpapers moves nothing around it.
+ */
 @Composable
 private fun Caption(vizId: String, modifier: Modifier = Modifier) {
     val info by MagazineCaption.info.collectAsState()
-    val i = info
-    if (vizId == "magazine" && i != null) {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(i.title, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            i.published?.let { Text(it, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1) }
-            Text("driftmagarchive.com", fontSize = CrushType.Caption * 0.85f, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1)
-        }
-    } else SongLine(modifier)
+    Crossfade(vizId == "magazine" && info != null, modifier.height(CaptionHeight), animationSpec = tween(SWITCH_MS), label = "caption") { mag ->
+        val i = info
+        if (mag && i != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(i.title, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                i.published?.let { Text(it, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1) }
+                Text("driftmagarchive.com", fontSize = CrushType.Caption * 0.85f, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1)
+            }
+        } else SongLine()
+    }
 }
 
+/** The visualizer plus the "Dim wallpaper" overlay, the same for every wallpaper and for the channel and full screen alike. */
 @Composable
 private fun VizStage(id: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     val palette by Music.palette.collectAsState()
     val levels = rememberAudioLevels()
-    Crossfade(id, modifier, animationSpec = tween(SWITCH_MS), label = "viz") { v -> Visualizers.byId(v).content(levels, palette, Modifier.fillMaxSize()) }
+    val dimPref by remember { Prefs(context).string(K_DIM, "low") }.collectAsState("low")
+    val dim by animateFloatAsState(dimAlpha(dimPref), tween(300), label = "dim")
+    Box(modifier) {
+        Crossfade(id, Modifier.fillMaxSize(), animationSpec = tween(SWITCH_MS), label = "viz") { v -> Visualizers.byId(v).content(levels, palette, Modifier.fillMaxSize()) }
+        Box(Modifier.fillMaxSize().drawBehind { if (dim > 0f) drawRect(CrushColors.Background, alpha = dim) })
+    }
 }
 
 /**
@@ -159,6 +181,9 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
     val gear = remember { FocusRequester() }
     val has = remember { BooleanArray(2) } // [0] focus anywhere inside, [1] on the area itself
     var hasFocus by remember { mutableStateOf(false) }
+    var onArea by remember { mutableStateOf(false) } // focus on the area itself (LEFT/RIGHT switch), not on a button
+    var hint by remember { mutableStateOf<String?>(null) } // label of the focused button
+    val pill by animateFloatAsState(if (onArea) 1f else 0f, tween(200), label = "channel-pill")
     var full by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     val overlay by animateFloatAsState(if (hasFocus) 1f else 0f, tween(300), label = "channel-overlay")
@@ -167,7 +192,7 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
 
     var keys: Modifier = Modifier
     if (focusable) keys = keys.focusRequester(self)
-        .onFocusChanged { has[0] = it.hasFocus; has[1] = it.isFocused; hasFocus = it.hasFocus; onFocus(it.hasFocus) }
+        .onFocusChanged { has[0] = it.hasFocus; has[1] = it.isFocused; onArea = it.isFocused; hasFocus = it.hasFocus; onFocus(it.hasFocus) }
         .onKeyEvent { e -> // after the buttons have had their say, so only the area itself gets here with LEFT/RIGHT/OK
             val d = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
             val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
@@ -188,13 +213,25 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
                 onDrawWithContent { drawContent(); drawRect(fade, blendMode = BlendMode.DstIn) }
             }) { VizStage(vizId) }
         // Soft scrim, so the text never sits on bare art.
-        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.5f).graphicsLayer { alpha = overlay }
-            .background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Color.Black.copy(alpha = 0.55f), 1f to Color.Transparent))) // no edge at the bottom
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.55f).graphicsLayer { alpha = overlay }
+            .background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Color.Black.copy(alpha = 0.68f), 1f to Color.Transparent))) // no edge at the bottom
         Column(Modifier.align(Alignment.BottomStart).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M + RowsLap).fillMaxWidth(0.5f)
             .graphicsLayer { alpha = overlay; translationY = (1f - overlay) * 8.dp.toPx() },
             verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
-            Text("‹  ${viz.name}  ›", fontSize = CrushType.Heading, fontWeight = FontWeight.Medium)
-            Caption(vizId)
+            // The title is a soft pill while the area has focus (LEFT/RIGHT active); the padding is there either way, so nothing moves.
+            Row(Modifier.drawBehind { drawRoundRect(Color.White.copy(alpha = 0.16f * pill), cornerRadius = CornerRadius(size.height / 2)) }
+                .padding(horizontal = CrushSpace.M, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                val chevron = CrushColors.Text.copy(alpha = 0.35f + 0.65f * pill)
+                Text("‹", fontSize = CrushType.Heading, color = chevron)
+                Text(viz.name, fontSize = CrushType.Heading, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = CrushSpace.M))
+                Text("›", fontSize = CrushType.Heading, color = chevron)
+            }
+            Row(Modifier.padding(start = CrushSpace.M, bottom = CrushSpace.Xs), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Visualizers.all.forEach { v ->
+                    Box(Modifier.size(6.dp).drawBehind { drawCircle(CrushColors.Text, alpha = if (v.id == viz.id) 0.95f else 0.3f) })
+                }
+            }
+            Caption(vizId, Modifier.padding(start = CrushSpace.M))
             Row(Modifier.padding(top = CrushSpace.S).onPreviewKeyEvent { e ->
                 when (e.key) { // UP back to the area, DOWN on to the apps row (below the fold until focus gets there)
                     Key.DirectionUp -> { if (e.type == KeyEventType.KeyDown) runCatching { self.requestFocus() }; true }
@@ -203,14 +240,20 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
                 }
             }, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
                 val reachable = Modifier.focusProperties { canFocus = overlay > 0.5f } // hidden buttons are not stops
-                LabeledIcon(CrushIcons.Settings, "Settings", { settings = true }, reachable.focusRequester(gear))
-                LabeledIcon(Fullscreen, "Full screen", { full = true }, reachable)
-                // OK steps through the dim levels; the label beside the focused button names the new one at once.
+                val seen = { label: String, on: Boolean -> if (on) hint = label else if (hint == label) hint = null }
+                LabeledIcon(CrushIcons.Settings, "Settings", { settings = true }, reachable.focusRequester(gear), seen)
+                LabeledIcon(Fullscreen, "Full screen", { full = true }, reachable, seen)
+                // OK steps through the dim levels; the line under the buttons names the new one at once.
                 val dimPref by remember { prefs.string(K_DIM, "low") }.collectAsState("low")
                 val at = DIM_CHOICES.indexOfFirst { it.second == dimPref }.takeIf { it >= 0 } ?: 1
-                LabeledIcon(Sun, if (at == 0) "Pages not dimmed" else "Pages dimmed: ${DIM_CHOICES[at].first}", {
+                LabeledIcon(Sun, dimLabel(dimPref), {
                     scope.launch { prefs.setString(K_DIM, DIM_CHOICES[(at + 1) % DIM_CHOICES.size].second) }
-                }, reachable)
+                }, reachable, { _, on -> if (on) hint = SUN else if (hint == SUN) hint = null })
+            }
+            // One fixed line for the focused button's name: it never changes the size of anything.
+            val sunPref by remember { prefs.string(K_DIM, "low") }.collectAsState("low")
+            Crossfade(hint, Modifier.height(18.dp).padding(start = CrushSpace.S), animationSpec = tween(150), label = "hint") { h ->
+                if (h != null) Text(if (h == SUN) dimLabel(sunPref) else h, fontSize = CrushType.Caption, color = CrushColors.Text, maxLines = 1)
             }
         }
     }
@@ -218,14 +261,15 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
     if (full) ChannelFull(vizId, ::switch) { full = false; scope.launch { delay(300); runCatching { self.requestFocus() } } }
 }
 
-/** A small icon button whose short [label] shows beside it while it has focus. */
+private const val SUN = "\u0000sun" // marks the dim button, whose label follows the pref
+
+/** A small icon button: a dark disc for readability, a clearly filled one while focused. Its label is reported through [seen] and shown on the channel's one fixed line. */
 @Composable
-private fun LabeledIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier) {
+private fun LabeledIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier, seen: (String, Boolean) -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    Row(Modifier.onFocusChanged { focused = it.hasFocus }, verticalAlignment = Alignment.CenterVertically) {
-        CrushIconButton(icon, label, onClick, modifier, size = 32.dp)
-        if (focused) Text(label, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, modifier = Modifier.padding(start = CrushSpace.Xs))
-    }
+    val fill by animateFloatAsState(if (focused) 1f else 0f, tween(150), label = "button-fill")
+    CrushIconButton(icon, label, onClick, modifier.onFocusChanged { focused = it.hasFocus; seen(label, it.hasFocus) }
+        .drawBehind { drawCircle(Color.Black.copy(alpha = 0.35f)); drawCircle(Color.White, alpha = 0.3f * fill) }, size = 32.dp)
 }
 
 /** The visualizer alone, with the song line; LEFT/RIGHT still switch, BACK returns. */
@@ -256,16 +300,31 @@ private fun ChannelSettings(vizId: String, onDismiss: () -> Unit, pick: (String)
     val scope = rememberCoroutineScope()
     val saved by remember { prefs.string(K_ISSUE, DEFAULT_ISSUE) }.collectAsState(DEFAULT_ISSUE)
     var issue by remember { mutableStateOf(saved) }
+    var editing by remember { mutableStateOf(false) }
+    val custom = saved != DEFAULT_ISSUE
+    val customRow = remember { FocusRequester() }
     CrushDialog("Music channel", onDismiss, width = 380.dp) {
-        Text("Visualizer", fontSize = CrushType.Label, color = CrushColors.TextDim, modifier = Modifier.padding(start = CrushSpace.S, top = CrushSpace.S))
+        GroupLabel("Wallpaper")
         Visualizers.all.forEach { v ->
-            CrushListItem(v.id == vizId, { pick(v.id) }, { Text(v.name, fontSize = CrushType.Body) }, Modifier.then(if (v.id == vizId) Modifier.dialogEntry() else Modifier), trailingContent = { if (v.id == vizId) Text("Selected", fontSize = CrushType.Label) })
+            CrushListItem(v.id == vizId, { pick(v.id) }, { Text(v.name, fontSize = CrushType.Body) }, Modifier.then(if (v.id == vizId) Modifier.dialogEntry() else Modifier),
+                trailingContent = { if (v.id == vizId) Icon(Check, "Current", Modifier.size(18.dp), tint = CrushColors.Accent) })
         }
-        SwitchRow(K_ON, "Music channel on Home", "Show the visualizer instead of the news while music plays.")
-        PrefChoice("Dim pages", K_DIM, DIM_CHOICES, indexOf = { s -> DIM_CHOICES.indexOfFirst { it.second == s }.takeIf { it >= 0 } ?: 1 })
-        Text("Magazine issue page", fontSize = CrushType.Label, color = CrushColors.TextDim)
-        CrushField(issue, { issue = it }, DEFAULT_ISSUE, Modifier.fillMaxWidth())
-        DialogRow("Use") { if (isIssueUrl(issue)) scope.launch { prefs.setString(K_ISSUE, issue.trim()) } }
-        Text("Pages from driftmagarchive.com", fontSize = CrushType.Label, color = CrushColors.TextDim)
+        GroupLabel("Look")
+        PrefChoice("Dim wallpaper", K_DIM, DIM_CHOICES, indexOf = { s -> DIM_CHOICES.indexOfFirst { it.second == s }.takeIf { it >= 0 } ?: 1 })
+        GroupLabel("Drift Mag Archive")
+        Note(if (custom) "Playing: custom issue" else "Playing: 5 issues (default)")
+        DialogRow("Custom issue…", Modifier.focusRequester(customRow)) { editing = !editing }
+        if (editing) {
+            CrushField(issue, { issue = it }, DEFAULT_ISSUE, Modifier.fillMaxWidth().padding(horizontal = CrushSpace.S))
+            DialogRow("Use this issue") { if (isIssueUrl(issue)) { scope.launch { prefs.setString(K_ISSUE, issue.trim()) }; editing = false } }
+        }
+        if (custom) DialogRow("Use default issues") {
+            issue = DEFAULT_ISSUE; editing = false
+            scope.launch { prefs.setString(K_ISSUE, DEFAULT_ISSUE); delay(100); runCatching { customRow.requestFocus() } } // this row goes away
+        }
+        GroupLabel("Music channel on Home")
+        SwitchRow(K_ON, "Show wallpaper while music plays", "Instead of the news.")
     }
 }
+
+private val Check = icon("check", "M5,12.5l4.5,4.5l9.5,-10")

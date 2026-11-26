@@ -109,7 +109,7 @@ fun MusicSettings() {
             SwitchRow("music.tintBackdrop", "Glow at the bottom of Home", "A faint glow in the album colours that reacts to the sound.")
             PrefChoice("Glow sensitivity", "music.glowSensitivity", GLOW_SENSITIVITY, indexOf = { s -> GLOW_SENSITIVITY.indexOfFirst { it.second == s }.takeIf { it >= 0 } ?: 1 })
             SwitchRow("music.channel", "Music channel on Home", "Show the visualizer instead of the news while music plays.")
-            nav.LinkRow("magazine", "Magazine source", if (issue == DEFAULT_ISSUE) "Default" else "Custom", "The issue the Magazine page shows.")
+            nav.LinkRow("magazine", "Drift Mag Archive source", if (issue == DEFAULT_ISSUE) "Default" else "Custom", "The issue the Drift Mag Archive wallpaper shows.")
         }
     }
 
@@ -128,7 +128,7 @@ private fun MagazineScreen(nav: SubNav, saved: String) {
     val scope = rememberCoroutineScope()
     var url by remember { mutableStateOf(saved) }
     var status by remember { mutableStateOf("") }
-    nav.Screen("Magazine source") {
+    nav.Screen("Drift Mag Archive source") {
         Note("A page of the Drift magazine archive (driftmagarchive.com).")
         CrushField(url, { url = it; status = "" }, DEFAULT_ISSUE, Modifier.fillMaxWidth())
         ActionRow("Use", {

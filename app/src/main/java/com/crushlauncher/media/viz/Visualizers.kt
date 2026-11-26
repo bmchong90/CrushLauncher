@@ -16,7 +16,7 @@ class Viz(val id: String, val name: String, val content: @Composable (levels: ()
 
 object Visualizers {
     val all: List<Viz> = listOf(
-        Viz("magazine", "Magazine") { l, p, m -> MagazineViz(l, p, m) },
+        Viz("magazine", "Drift Mag Archive") { l, p, m -> MagazineViz(l, p, m) },
         Viz("aurora", "Aurora") { l, p, m -> Visualizer(m.fillMaxSize(), l, p) },
     )
 
