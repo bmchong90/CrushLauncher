@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -65,7 +66,6 @@ import com.crushlauncher.ui.widgets.StripGrid
 import com.crushlauncher.ui.widgets.StripIcon
 import com.crushlauncher.ui.widgets.StripStop
 import com.crushlauncher.ui.widgets.onLine
-import com.crushlauncher.ui.widgets.onLineCentered
 import com.crushlauncher.ui.widgets.stripExtra
 
 /**
@@ -129,16 +129,18 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
                         Text(s?.title ?: "Nothing playing", Modifier.onLine(StripGrid.Line1), fontSize = CrushType.Label, fontWeight = FontWeight.Medium, color = if (s == null) CrushColors.TextDim else CrushColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(s?.artists.orEmpty(), Modifier.onLine(StripGrid.Line2), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (s != null) Column(Modifier.fillMaxHeight()) { Box(Modifier.onLineCentered(StripGrid.Line1).offset(y = 2.dp)) { Bars(s.isPlaying, barColor) } }
                 }
             }
             // The stop above pads 6 dp below its two lines; pulling this up by that puts lines 3-4 on the grid.
             if (s != null) Column(Modifier.stripExtra(strip).offset(y = (-6).dp)) {
                 val b = StripGrid.Line3.height
-                Row(Modifier.padding(start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The equalizer sits at the end of the controls' row, so the title above gets the full width.
+                Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     StripIcon("music.prev", CrushIcons.Previous, "Previous", Music::previous, track = false, size = b)
                     StripIcon("music.play", if (s.isPlaying) CrushIcons.Pause else CrushIcons.Play, if (s.isPlaying) "Pause" else "Play", Music::toggle, track = false, size = b)
                     StripIcon("music.next", CrushIcons.Next, "Next", Music::next, track = false, size = b)
+                    Spacer(Modifier.weight(1f))
+                    Bars(s.isPlaying, barColor)
                 }
                 // Lifted 4 dp so the times keep 12 dp to the card's bottom edge.
                 Row(Modifier.offset(y = (-4).dp).padding(horizontal = 8.dp).fillMaxWidth().height(StripGrid.Line4.height), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -156,7 +158,7 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
     }
 }
 
-private val GroupWidth = 190.dp
+private val GroupWidth = 238.dp
 private val TimeSize = 10.5.sp // caption minus a step
 private const val BARS = 4
 
