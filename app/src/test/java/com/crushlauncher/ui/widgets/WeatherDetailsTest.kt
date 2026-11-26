@@ -38,13 +38,14 @@ class WeatherDetailsTest {
 
     @Test fun hoursStartAtCurrentHourAndCrossMidnight() {
         val h = parseWeatherDetails(json(), h24 = true)!!.hours
-        assertEquals(12, h.size)
+        assertEquals(6, h.size)
         assertEquals("14:00", h.first().hour)
         assertEquals("2025-03-01T14:00", h.first().time)
-        assertEquals("2025-03-02T01:00", h.last().time) // boundary: the next local date follows 23:00
-        assertEquals("00:00", h[10].hour)
+        assertEquals("2025-03-01T19:00", h.last().time)
         assertTrue(h[0].day) // 14:00 is between sunrise and sunset
         assertFalse(h[5].day) // 19:00 is after sunset
+        val late = parseWeatherDetails(json(current = """"time":"2025-03-01T22:15","temperature_2m":5.0,"weather_code":2"""), h24 = true)!!.hours
+        assertEquals("2025-03-02T03:00", late.last().time) // crosses midnight into the next local date
     }
 
     @Test fun twelveHourLabels() {

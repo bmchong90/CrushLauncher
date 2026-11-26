@@ -87,8 +87,9 @@ import com.crushlauncher.apps.AppEntry
 import com.crushlauncher.apps.AppMenu
 import com.crushlauncher.apps.AppIconTile
 import com.crushlauncher.apps.AppTile
-import com.crushlauncher.apps.MenuButton
-import com.crushlauncher.apps.MenuDialog
+import com.crushlauncher.ui.theme.CrushDialog
+import com.crushlauncher.ui.theme.DialogGap
+import com.crushlauncher.ui.theme.DialogRow
 import com.crushlauncher.apps.rememberAppIcon
 import androidx.compose.ui.unit.Dp
 import com.crushlauncher.content.ContentItem
@@ -381,7 +382,7 @@ fun HomeScreen(
                 }
                 if (feedOn) item(key = "feed", contentType = "feed") {
                     val active = rowActive(focusedRowState, "feed")
-                    HomeRow(RowInfo("feed", RowKind.Feed, "Feed")) { start ->
+                    HomeRow(RowInfo("feed", RowKind.Feed, "News")) { start ->
                         val details = prefs.pref("row.details.feed", "true") == "true"
                         FeedSection(active = active.value, details = details, firstChip = Modifier.rowStart(start), firstCard = Modifier.rowStart(start, start.card))
                     }
@@ -445,10 +446,9 @@ fun HomeScreen(
 
     menuApp?.let { AppMenu(it) { menuApp = null } }
     menuItem?.let { item ->
-        val first = remember { FocusRequester() }
-        LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-        MenuDialog(item.title, { menuItem = null }) {
-            MenuButton("Hide", Modifier.focusRequester(first), primary = true) { onHideItem(item.id); menuItem = null }
+        CrushDialog(item.title, { menuItem = null }) {
+            DialogGap()
+            DialogRow("Hide", destructive = true) { onHideItem(item.id); menuItem = null }
         }
     }
 }
@@ -537,7 +537,7 @@ private fun ContentCard(item: ContentItem, height: Dp, focusScale: Float, images
             Box(Modifier.fillMaxSize().background(tileFill))
             // The card's description is the title: the tile text is not announced again.
             item.subtitle?.let {
-                Text(it.uppercase(), style = CrushType.Eyebrow, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopStart).padding(CrushSpace.S + 2.dp).clearAndSetSemantics { })
+                Text(it, style = CrushType.Source, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopStart).padding(CrushSpace.S + 2.dp).clearAndSetSemantics { })
             }
             Text(
                 item.title, fontSize = if (small) CrushType.Caption else CrushType.Label, fontWeight = FontWeight.Medium, maxLines = if (small) 2 else 3, overflow = TextOverflow.Ellipsis,

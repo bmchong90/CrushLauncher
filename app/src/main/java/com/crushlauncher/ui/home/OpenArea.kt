@@ -196,7 +196,7 @@ fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem
                 // Room for two headline and three excerpt lines; a shorter headline pulls the excerpt up instead of leaving a hole.
                 val room = with(LocalDensity.current) { ((CrushType.Caption.value + LocalSizes.current.title.value * 0.9f * 2 + CrushType.Label.value * 3) * 1.25f).sp.toDp() } + CrushSpace.Xs * 2
                 Column(Modifier.height(room), verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
-                    Text(age(a).uppercase(), style = CrushType.Eyebrow, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(age(a), style = CrushType.Source, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(a.title, fontSize = LocalSizes.current.title * 0.9f, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(a.summary, fontSize = CrushType.Label, color = CrushColors.TextDim.copy(alpha = 0.75f), maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }

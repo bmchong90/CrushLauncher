@@ -72,6 +72,8 @@ object CrushType {
 
     /** Small uppercase label above a title; pass the text uppercased. */
     val Eyebrow = TextStyle(fontFamily = CrushFont, fontSize = Caption, fontWeight = FontWeight.Medium, letterSpacing = 1.6.sp)
+    /** A small source or status line in sentence case: the Eyebrow size without the wide tracking. */
+    val Source = TextStyle(fontFamily = CrushFont, fontSize = Caption, fontWeight = FontWeight.Medium)
 
     /** Fixed-width digits so clocks, prices and times do not jitter. */
     val Tabular = TextStyle(fontFamily = CrushFont, fontFeatureSettings = "tnum", letterSpacing = 0.sp, lineHeight = 1.25.em)

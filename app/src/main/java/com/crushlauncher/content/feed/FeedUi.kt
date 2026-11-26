@@ -213,10 +213,10 @@ internal fun Reader(item: FeedItem, onDismiss: () -> Unit) {
                     item.imageUrl?.let {
                         AsyncImage(it, null, Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
                     }
-                    Text(age(item).uppercase(), style = CrushType.Eyebrow, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(age(item), style = CrushType.Source, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(item.title, style = CrushType.Hero.copy(fontSize = CrushType.Title, letterSpacing = (-0.4).sp), maxLines = 4, overflow = TextOverflow.Ellipsis)
                     if (item.summary.isNotEmpty()) Text(item.summary, fontSize = CrushType.Body, color = CrushColors.TextDim, maxLines = 8, overflow = TextOverflow.Ellipsis)
-                    CrushButton(onClick = onDismiss, primary = true, modifier = Modifier.focusRequester(close)) { Text("Close", fontSize = CrushType.Label, fontWeight = FontWeight.Medium) }
+                    CrushButton(onClick = onDismiss, primary = true, modifier = Modifier.focusRequester(close)) { Text("‹  Back", fontSize = CrushType.Label, fontWeight = FontWeight.Medium) }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(CrushSpace.S + 2.dp)) {
                     QrCode(item.url, Modifier.size(280.dp).clip(RoundedCornerShape(12.dp)))

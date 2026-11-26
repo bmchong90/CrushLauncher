@@ -49,8 +49,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Text
-import com.crushlauncher.apps.MenuButton
-import com.crushlauncher.apps.MenuDialog
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.crushlauncher.ui.theme.CrushDialog
+import com.crushlauncher.ui.theme.DialogRow
+import com.crushlauncher.ui.theme.dialogEntry
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.media.Music
 import com.crushlauncher.media.MusicActive
@@ -178,13 +180,23 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit) {
                 if (e.key == Key.DirectionUp) { if (e.type == KeyEventType.KeyDown) runCatching { self.requestFocus() }; true } else false
             }, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
                 val reachable = Modifier.focusProperties { canFocus = overlay > 0.5f } // hidden buttons are not stops
-                CrushIconButton(CrushIcons.Settings, "Music channel settings", { settings = true }, reachable.focusRequester(gear), size = 32.dp)
-                CrushIconButton(Fullscreen, "Full screen", { full = true }, reachable, size = 32.dp)
+                LabeledIcon(CrushIcons.Settings, "Settings", { settings = true }, reachable.focusRequester(gear))
+                LabeledIcon(Fullscreen, "Full screen", { full = true }, reachable)
             }
         }
     }
     if (settings) ChannelSettings(vizId, { settings = false; scope.launch { delay(300); runCatching { gear.requestFocus() } } }) { scope.launch { prefs.setString(K_VIZ, it) } }
     if (full) ChannelFull(vizId, ::switch) { full = false; scope.launch { delay(300); runCatching { self.requestFocus() } } }
+}
+
+/** A small icon button whose short [label] shows beside it while it has focus. */
+@Composable
+private fun LabeledIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    Row(Modifier.onFocusChanged { focused = it.hasFocus }, verticalAlignment = Alignment.CenterVertically) {
+        CrushIconButton(icon, label, onClick, modifier, size = 32.dp)
+        if (focused) Text(label, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, modifier = Modifier.padding(start = CrushSpace.Xs))
+    }
 }
 
 /** The visualizer alone, with the song line; LEFT/RIGHT still switch, BACK returns. */
@@ -201,7 +213,7 @@ private fun ChannelFull(vizId: String, switch: (Int) -> Unit, onBack: () -> Unit
             VizStage(vizId, Modifier.fillMaxSize())
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.3f).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))))
             Column(Modifier.align(Alignment.BottomStart).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.L).fillMaxWidth(0.6f)) {
-                Text(Visualizers.byId(vizId).name.uppercase(), style = CrushType.Eyebrow, color = CrushColors.TextDim)
+                Text(Visualizers.byId(vizId).name, style = CrushType.Source, color = CrushColors.TextDim)
                 SongLine()
             }
         }
@@ -215,16 +227,15 @@ private fun ChannelSettings(vizId: String, onDismiss: () -> Unit, pick: (String)
     val scope = rememberCoroutineScope()
     val saved by remember { prefs.string(K_ISSUE, DEFAULT_ISSUE) }.collectAsState(DEFAULT_ISSUE)
     var issue by remember { mutableStateOf(saved) }
-    MenuDialog("Music channel", onDismiss) {
-        MenuButton("Back", onClick = onDismiss)
-        Text("Visualizer", fontSize = CrushType.Label, color = CrushColors.TextDim)
+    CrushDialog("Music channel", onDismiss, width = 380.dp) {
+        Text("Visualizer", fontSize = CrushType.Label, color = CrushColors.TextDim, modifier = Modifier.padding(start = CrushSpace.S, top = CrushSpace.S))
         Visualizers.all.forEach { v ->
-            CrushListItem(v.id == vizId, { pick(v.id) }, { Text(v.name, fontSize = CrushType.Body) }, trailingContent = { if (v.id == vizId) Text("Selected", fontSize = CrushType.Label) })
+            CrushListItem(v.id == vizId, { pick(v.id) }, { Text(v.name, fontSize = CrushType.Body) }, Modifier.then(if (v.id == vizId) Modifier.dialogEntry() else Modifier), trailingContent = { if (v.id == vizId) Text("Selected", fontSize = CrushType.Label) })
         }
         SwitchRow(K_ON, "Music channel on Home", "Show the visualizer instead of the news while music plays.")
         Text("Magazine issue page", fontSize = CrushType.Label, color = CrushColors.TextDim)
         CrushField(issue, { issue = it }, DEFAULT_ISSUE, Modifier.fillMaxWidth())
-        MenuButton("Use") { if (isIssueUrl(issue)) scope.launch { prefs.setString(K_ISSUE, issue.trim()) } }
+        DialogRow("Use") { if (isIssueUrl(issue)) scope.launch { prefs.setString(K_ISSUE, issue.trim()) } }
         Text("Pages from driftmagarchive.com", fontSize = CrushType.Label, color = CrushColors.TextDim)
     }
 }

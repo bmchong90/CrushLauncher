@@ -40,6 +40,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.tv.material3.Text
 import com.crushlauncher.content.tvprovider.KEY_ASKED
 import com.crushlauncher.content.tvprovider.READ_TV_LISTINGS
@@ -74,35 +76,39 @@ fun SetupScreen(onDone: () -> Unit) {
     Box(Modifier.fillMaxSize().background(CrushColors.Background), contentAlignment = Alignment.Center) {
         Bezel(Modifier.width(680.dp)) {
             Column(Modifier.padding(CrushSpace.L), verticalArrangement = Arrangement.spacedBy(CrushSpace.M)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
-                    SETUP_STEPS.forEach {
-                        Box(Modifier.size(8.dp).background(if (it == step) CrushColors.Accent else CrushColors.Hairline, CircleShape))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CrushSpace.M)) {
+                    if (!first) CrushButton(onClick = { step = stepBefore(SETUP_STEPS, step) }) { Text("‹  Back", fontSize = CrushType.Label) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
+                        SETUP_STEPS.forEach {
+                            Box(Modifier.size(8.dp).background(if (it == step) CrushColors.Accent else CrushColors.Hairline, CircleShape))
+                        }
                     }
                 }
+                val nextButton = remember { FocusRequester() }
                 AnimatedContent(
                     step,
                     transitionSpec = { fadeIn(tween(CrushMotion.ScreenMs)) togetherWith fadeOut(tween(CrushMotion.ScreenMs / 2)) },
                     label = "setupStep",
                 ) { s ->
                     val start = remember { FocusRequester() }
-                    LaunchedEffect(Unit) { runCatching { start.requestFocus() } } // lands on the step's first control
+                    // Step 1 starts on Next, so the TV keyboard does not pop up; the music step starts on the chosen source.
+                    LaunchedEffect(Unit) { runCatching { (if (s == SetupStep.Location) nextButton else start).requestFocus() } }
                     Column(
-                        Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()).focusRequester(start).focusGroup(),
+                        Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())
+                            .then(if (s == SetupStep.Music) Modifier else Modifier.focusRequester(start)).focusGroup(),
                         verticalArrangement = Arrangement.spacedBy(CrushSpace.S),
                     ) {
                         when (s) {
                             SetupStep.Location -> LocationStep()
                             SetupStep.Listings -> ListingsStep()
-                            SetupStep.Music -> MusicStep()
+                            SetupStep.Music -> MusicStep(start)
                             SetupStep.Look -> LookStep()
                         }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
-                    if (first) CrushButton(onClick = ::finish) { Text("Skip setup", fontSize = CrushType.Label) }
-                    else CrushButton(onClick = { step = stepBefore(SETUP_STEPS, step) }) { Text("Back", fontSize = CrushType.Label) }
-                    if (!first && !last) CrushButton(onClick = ::next) { Text("Skip", fontSize = CrushType.Label) }
-                    CrushButton(onClick = ::next, primary = true) { Text(if (last) "Done" else "Next", fontSize = CrushType.Label) }
+                    CrushButton(onClick = ::next, Modifier.focusRequester(nextButton), primary = true) { Text(if (last) "Done" else "Next", fontSize = CrushType.Label) }
+                    if (!last) CrushButton(onClick = ::next) { Text("Skip", fontSize = CrushType.Label) }
                 }
             }
         }
@@ -162,9 +168,12 @@ private fun ListingsStep() {
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
     var granted by remember { mutableStateOf(hasTvListings(context)) }
+    var denied by remember { mutableStateOf(false) }
     var clickedAt by remember { mutableStateOf(0L) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { granted = hasTvListings(context) } // back from system Settings
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         granted = it
+        denied = !it
         // The system skips the prompt silently once denied twice: fall back to app details, as Settings does.
         if (!it && System.currentTimeMillis() - clickedAt < 600) runCatching {
             context.startActivity(
@@ -174,29 +183,33 @@ private fun ListingsStep() {
         }
     }
     Heading("Shows and videos", "Lets Home list what you were watching and what your apps recommend.")
-    if (granted) Text("Done", fontSize = CrushType.Body, color = CrushColors.Up)
-    else CrushButton(onClick = {
-        clickedAt = System.currentTimeMillis()
-        scope.launch { prefs.setString(KEY_ASKED, "1") } // so Home does not ask a second time
-        runCatching { launcher.launch(READ_TV_LISTINGS) }
-    }) { Text("Allow access", fontSize = CrushType.Label) }
+    if (granted) Text("Access allowed ✓", fontSize = CrushType.Body, color = CrushColors.Up)
+    else {
+        if (denied) Text("Access was not allowed. Try again, or skip this step.", fontSize = CrushType.Label, color = CrushColors.TextDim)
+        CrushButton(onClick = {
+            clickedAt = System.currentTimeMillis()
+            scope.launch { prefs.setString(KEY_ASKED, "1") } // so Home does not ask a second time
+            runCatching { launcher.launch(READ_TV_LISTINGS) }
+        }) { Text("Allow access", fontSize = CrushType.Label) }
+    }
 }
 
 @Composable
-private fun MusicStep() {
+private fun MusicStep(start: FocusRequester) {
     val (source, setSource) = pref("music.source", "")
     Heading("Music", "Home can show what is playing.")
-    listOf("Spotify" to "spotify", "Any app on this TV" to "device", "Not now" to "").forEach { (label, value) ->
+    listOf("Spotify" to "spotify", "Any app" to "device", "Not now" to "").forEach { (label, value) ->
         CrushListItem(
             selected = source == value,
             onClick = { setSource(value) },
             headlineContent = { Text(label, fontSize = CrushType.Body) },
+            modifier = if (source == value) Modifier.focusRequester(start) else Modifier, // focus starts on the chosen source
             trailingContent = { if (source == value) Text("Selected", fontSize = CrushType.Label) },
         )
     }
     when (source) {
-        "spotify" -> "Still needed: run the login script from your PC once."
-        "device" -> "Still needed: allow access in Settings > Spotify of this launcher."
+        "spotify" -> "Link from your PC once (see the guide)"
+        "device" -> "Allow notification access in Settings > Music"
         else -> null
     }?.let { Text(it, fontSize = CrushType.Label, color = CrushColors.TextDim) }
 }
@@ -207,6 +220,6 @@ private fun LookStep() {
     val (overall, setOverall) = pref("size.overall", "")
     Heading("Look", "Both apply right away and can be changed later.")
     PillChoice("App rows", listOf("Cards" to "cards", "Icons" to "icons"), style, setStyle)
-    val sizes = listOf("70" to "70", "80" to "80", "90" to "90", "100" to "100")
-    PillChoice("Size %", sizes, sizes[overallIndex(overall)].second, setOverall)
+    val sizes = listOf("Small" to "70", "Medium" to "80", "Large" to "90", "Largest" to "100")
+    PillChoice("Size", sizes, sizes[overallIndex(overall)].second, setOverall)
 }
