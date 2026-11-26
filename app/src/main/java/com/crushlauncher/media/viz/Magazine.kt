@@ -195,8 +195,10 @@ private fun Spreads(
 ) {
     val time = rememberClock()
     val eased = rememberEased(levels, time)
+    // While the next issue loads, the fading-out view is recomposed with its empty spread list: show bare paper, never index it.
+    if (shown !in all.indices) { Box(modifier.background(Paper)); return }
     val cur = sides(all[shown], shown)
-    val nxt = if (turnTo >= 0) sides(all[turnTo], turnTo) else cur
+    val nxt = if (turnTo in all.indices) sides(all[turnTo], turnTo) else cur
     fun bm(p: Int?) = p?.let { bitmaps[it] }
     val leak = remember { softBrush(Color(0xFFFF9A4D)) }
     val context = LocalContext.current
