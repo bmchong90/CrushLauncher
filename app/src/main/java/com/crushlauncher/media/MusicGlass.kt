@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
@@ -49,6 +50,7 @@ import coil.request.ImageRequest
 import com.crushlauncher.ui.theme.drawDitheredCircle
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -92,8 +94,9 @@ internal fun CacheDrawScope.glassRims(rr: RoundRect, tint: Color, k: Float, stre
 private fun White(tint: Color) = lerp(tint, Color.White, 0.6f)
 
 /**
- * The top bar's material: a translucent, very dark body (lighter at the top) with a hint of the music palette while it plays,
- * two faint diagonal sheens and [glassRims]. [docked] (0..1) makes it a little more opaque. Drawn once per size and colour.
+ * The top bar's material, after Apple's liquid glass: a neutral smoky body with a milky frost (no backdrop blur before Android
+ * 12), edges that pool light inwards like a lens, a thin specular rim lit at the top-left and bottom-right corners, and a soft
+ * shadow outside. A hint of the music palette tints it while it plays; [docked] (0..1) makes it a little more opaque.
  */
 fun Modifier.liquidGlass(shape: Shape, docked: State<Float>, glow: MusicGlow?): Modifier = drawWithCache {
     val live = glow?.live?.value ?: 0f
@@ -101,32 +104,52 @@ fun Modifier.liquidGlass(shape: Shape, docked: State<Float>, glow: MusicGlow?): 
     val d = docked.value
     val rr = (shape.createOutline(size, layoutDirection, this) as Outline.Rounded).roundRect
     val body = Path().apply { addRoundRect(rr) }
-    // No backdrop blur before Android 12: a denser body plus a milky frost veil reads as heavily blurred glass.
-    val top = lerp(Color(0xFF1E232D), c1, 0.16f * live).copy(alpha = 0.66f + 0.08f * d)
-    val bottom = lerp(Color(0xFF07080C), c1, 0.1f * live).copy(alpha = 0.6f + 0.08f * d)
-    val fill = Brush.verticalGradient(listOf(top, bottom), startY = rr.top, endY = rr.bottom)
-    val h = rr.bottom - rr.top
-    val frost = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.055f), 0.45f to Color.White.copy(alpha = 0.025f), 1f to Color.White.copy(alpha = 0.04f), startY = rr.top, endY = rr.bottom)
-    // Thick-glass lens: light pooled under the top edge, a darker refraction band low down, and a thin lit lip at the bottom.
-    val lens = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.09f), 0.32f to Color.Transparent, 0.72f to Color.Transparent, 0.9f to Color.Black.copy(alpha = 0.16f), 1f to Color.White.copy(alpha = 0.05f), startY = rr.top, endY = rr.bottom)
-    fun sheen(x: Float, a: Float) = Brush.linearGradient(
-        0f to Color.Transparent, 0.5f to Color.White.copy(alpha = a), 1f to Color.Transparent,
-        start = Offset(x - h * 0.6f, rr.top), end = Offset(x + h * 0.6f, rr.bottom),
+    val fill = Brush.verticalGradient(
+        0f to lerp(Color(0xFF2A2C31), c1, 0.14f * live).copy(alpha = 0.7f + 0.08f * d),
+        1f to lerp(Color(0xFF16171A), c1, 0.1f * live).copy(alpha = 0.66f + 0.08f * d),
+        startY = rr.top, endY = rr.bottom,
     )
-    val s1 = sheen(size.width * 0.18f, 0.08f)
-    val s2 = sheen(size.width * 0.7f, 0.045f)
-    val rims = glassRims(rr, lerp(Color.White, c1, 0.5f * live), 1f, 1.4f)
+    val frost = SolidColor(Color.White.copy(alpha = 0.045f))
+    // Lens: light gathered just inside the edge, in rings that fade inwards (brighter along the top).
+    val ringW = 2.dp.toPx()
+    val rings = List(LENS_RINGS) { i -> Path().apply { addRoundRect(rr.shrink(ringW * (i + 0.5f))) } to 0.075f * (1f - i / LENS_RINGS.toFloat()).let { it * it } }
+    val lensTint = Brush.verticalGradient(0f to Color.White, 1f to Color.White.copy(alpha = 0.55f), startY = rr.top, endY = rr.bottom)
+    // Specular rim: brightest where light would catch the corners (top-left, then bottom-right), a faint line elsewhere.
+    val rimColor = lerp(Color.White, c1, 0.35f * live)
+    val cx = (rr.left + rr.right) / 2; val cy = (rr.top + rr.bottom) / 2
+    fun frac(x: Float, y: Float) = ((atan2(y - cy, x - cx) / (2 * PI.toFloat())) + 1f) % 1f
+    val fTL = frac(rr.left, rr.top); val fBR = frac(rr.right, rr.bottom)
+    val rim = Brush.sweepGradient(*Array(RIM_STOPS + 1) { k ->
+        val f = k / RIM_STOPS.toFloat()
+        f to rimColor.copy(alpha = 0.1f + 0.55f * max(rimBump(f - fTL), 0.6f * rimBump(f - fBR)))
+    }, center = Offset(cx, cy))
+    val hair = 1.2.dp.toPx()
+    val edge = Path().apply { addRoundRect(rr.shrink(hair / 2)) }
+    // Soft shadow under the glass, outside only.
+    val shadowW = 3.dp.toPx()
+    val shadows = List(SHADOW_RINGS) { i -> Path().apply { addRoundRect(rr.grow(shadowW * (i + 0.5f)).let { RoundRect(it.left, it.top + shadowW * 2, it.right, it.bottom + shadowW * 2, it.topLeftCornerRadius, it.topRightCornerRadius, it.bottomRightCornerRadius, it.bottomLeftCornerRadius) }) } to 0.07f * (1f - i / SHADOW_RINGS.toFloat()) }
     onDrawBehind {
+        clipPath(body, ClipOp.Difference) { for ((p, a) in shadows) drawPath(p, Color.Black.copy(alpha = a * (1f - d)), style = Stroke(shadowW)) }
         clipPath(body) {
             drawDitheredRect(fill)
-            drawDitheredRect(frost)
-            drawDitheredRect(lens)
-            drawDitheredRect(s1)
-            drawDitheredRect(s2)
+            drawRect(frost)
+            for ((p, a) in rings) drawPath(p, lensTint, alpha = a, style = Stroke(ringW))
         }
-        rims()
+        drawPath(edge, rim, style = Stroke(hair))
     }
 }
+
+private const val LENS_RINGS = 7
+private const val SHADOW_RINGS = 5
+private const val RIM_STOPS = 48
+
+/** The rim's highlight around one corner, [df] turns away (wraps): 1 at the corner, 0 beyond 0.12 turns, a raised cosine between. */
+internal fun rimBump(df: Float): Float {
+    val x = abs(((df + 0.5f) % 1f + 1f) % 1f - 0.5f)
+    return if (x >= 0.12f) 0f else 0.5f * (1f + cos(PI.toFloat() * x / 0.12f))
+}
+
+private fun RoundRect.grow(d: Float): RoundRect = shrink(-d)
 
 private const val TURN_SEC = 10f
 private const val ARC = 0.17f // half-width of the bright arc, in turns

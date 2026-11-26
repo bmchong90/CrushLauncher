@@ -31,4 +31,11 @@ class MusicGlassTest {
         assertEquals(-100f, pageShift(0.5f, 200f), 1e-4f)
         assertEquals(-200f, pageShift(2f, 200f), 0f)
     }
+
+    @Test
+    fun rimHighlightPeaksAtTheCornerAndWraps() {
+        assertEquals(1f, rimBump(0f), 1e-6f)
+        assertEquals(0f, rimBump(0.2f), 0f)
+        assertEquals(rimBump(0.05f), rimBump(-0.95f), 1e-5f) // a full turn away is the same place
+    }
 }
