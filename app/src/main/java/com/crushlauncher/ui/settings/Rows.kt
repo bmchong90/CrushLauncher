@@ -39,11 +39,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
-import com.crushlauncher.apps.MenuButton
-import com.crushlauncher.apps.MenuDialog
 import com.crushlauncher.apps.moveItem
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushDialog
+import com.crushlauncher.ui.theme.DialogRow
 import com.crushlauncher.ui.theme.CrushSpace
 import com.crushlauncher.ui.theme.CrushSwitch
 import com.crushlauncher.ui.theme.CrushType
@@ -234,9 +234,9 @@ internal fun <T : Any> ReorderList(
     }
     menuFor?.let { item ->
         val at = items.indexOf(item)
-        MenuDialog(title(item), { menuFor = null }) {
+        CrushDialog(title(item), { menuFor = null }) {
             menu(item).forEach { (label, act) ->
-                MenuButton(label) {
+                DialogRow(label) {
                     menuFor = null
                     act()
                     scope.launch { // the dialog hands focus back late, and the row may be gone: take the one that slid into its place
@@ -247,7 +247,6 @@ internal fun <T : Any> ReorderList(
                     }
                 }
             }
-            MenuButton("Cancel", primary = true) { menuFor = null }
         }
     }
 }
