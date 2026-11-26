@@ -494,7 +494,7 @@ object CrushIcons {
  * Text wider than its box drifts slowly to its end and back, pausing at each end; text that fits stays still. Only the
  * draw layer moves (no recomposition while it runs). Put it on a single-line Text that has a bounded width.
  */
-fun Modifier.pingPongMarquee(speed: Dp = 16.dp, pauseMs: Long = 2_000): Modifier = composed {
+fun Modifier.pingPongMarquee(speed: Dp = 8.dp, pauseMs: Long = 2_500): Modifier = composed {
     val overflow = remember { mutableIntStateOf(0) }
     val shift = remember { Animatable(0f) }
     val pxPerSec = with(LocalDensity.current) { speed.toPx() }
@@ -502,7 +502,7 @@ fun Modifier.pingPongMarquee(speed: Dp = 16.dp, pauseMs: Long = 2_000): Modifier
         shift.snapTo(0f)
         val o = overflow.intValue.toFloat()
         if (o <= 0f) return@LaunchedEffect
-        val ms = (o / pxPerSec * 1000).toInt().coerceAtLeast(800)
+        val ms = (o / pxPerSec * 1000).toInt().coerceAtLeast(4_000) // a few letters still glide, never snap
         while (true) {
             delay(pauseMs); shift.animateTo(-o, tween(ms, easing = CrushMotion.Ease))
             delay(pauseMs); shift.animateTo(0f, tween(ms, easing = CrushMotion.Ease))
