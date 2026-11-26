@@ -50,6 +50,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
@@ -395,7 +396,7 @@ fun HomeScreen(
                         ) {
                             itemsIndexed(section.apps, key = { _, a -> a.packageName }, contentType = { _, _ -> "app" }) { i, app ->
                                 val id = "${section.id}|${app.packageName}"
-                                var mod: Modifier = Modifier
+                                var mod: Modifier = Modifier.zIndex(-i.toFloat()) // tiles grow to the right: each sits above its right neighbour
                                 if (top && i == 0) mod = mod.focusRequester(firstFavorite)
                                 if (i == 0) mod = mod.rowStart(start)
                                 if (section.id == rescueRow && i == rescueIdx.coerceAtMost(section.apps.lastIndex)) {
@@ -438,7 +439,8 @@ fun HomeScreen(
                                     focusScale,
                                     images,
                                     context,
-                                    (if (i == 0) Modifier.rowStart(start) else Modifier).let { if (isRescue) it.focusRequester(rescue) else it },
+                                    // Cards grow to the right: each sits above its right neighbour, so one shrinking back is never covered.
+                                    (if (i == 0) Modifier.rowStart(start) else Modifier).zIndex(-i.toFloat()).let { if (isRescue) it.focusRequester(rescue) else it },
                                     onLongClick = { if (item.id.startsWith("tv:")) menuItem = item },
                                 ) {
                                     lastTile[0] = id

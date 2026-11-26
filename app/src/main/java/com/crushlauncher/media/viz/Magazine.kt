@@ -38,6 +38,8 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
@@ -208,6 +210,7 @@ private fun Spreads(
     val box = remember { arrayOfNulls<LayoutCoordinates>(1) }
     // The top bar blurs a copy of this: the same sheet in tiny bitmaps, same pose, drawn into the bar's own draw pass.
     DisposableEffect(shown, turnTo, dim) {
+        val sheets = HashMap<Long, ImageBitmap>(4)
         val mine: DrawScope.(Offset) -> Unit = { origin ->
             val c = box[0]
             if (c != null && c.isAttached) {
@@ -223,8 +226,13 @@ private fun Spreads(
                         translate(bpose[1], bpose[2]) {
                             scale(bpose[0], bpose[0], Offset(w / 2, h / 2)) {
                                 val late = turnTo >= 0 && turn.value >= 0.5f // the swinging left page has crossed the spine
-                                (if (turnTo >= 0) nxt.first else cur.first)?.let { tiny[it] }?.let { drawTiny(it, 0f, top, w / 2, sh.toFloat(), true) }
-                                (if (late) nxt.second else cur.second)?.let { tiny[it] }?.let { drawTiny(it, w / 2, top, w / 2, sh.toFloat(), false) }
+                                val l = if (turnTo >= 0) nxt.first else cur.first
+                                val r = if (late) nxt.second else cur.second
+                                val lt = l?.let { tiny[it] }; val rt = r?.let { tiny[it] }
+                                val key = (l ?: -1) * 100_000L + (r ?: -1)
+                                // Cached only once every page it needs is there (a missing one may still be loading).
+                                val sheet = sheets[key] ?: tinySheet(lt, rt).also { if ((l == null || lt != null) && (r == null || rt != null)) { if (sheets.size > 3) sheets.clear(); sheets[key] = it } }
+                                drawSheet(sheet, top, w, sh.toFloat())
                             }
                         }
                         if (dim > 0f) drawRect(CrushColors.Background, size = GSize(w, h), alpha = dim)
@@ -285,15 +293,33 @@ private fun Spreads(
 /** A page cut to about 1/24 (software bitmap) for the bar's blur, with the full page's aspect ratio. */
 internal class Tiny(val bmp: ImageBitmap, val aspect: Float)
 
-/** [t] fitted into the box at [left],[top] ([bw] x [bh]), end- or start-aligned like the sharp pages; twice, offset by a few px, so bilinear texels blend into a smooth blur. */
-private fun DrawScope.drawTiny(t: Tiny, left: Float, top: Float, bw: Float, bh: Float, end: Boolean) {
-    val dw = min(bw, bh * t.aspect)
-    val dh = dw / t.aspect
-    val x = if (end) left + bw - dw else left
-    val y = top + (bh - dh) / 2
+/**
+ * Both tiny pages on one small sheet (spine-aligned, paper behind), so the bar's bilinear blur runs across the fold instead of
+ * stopping in a hard line at it. Built only when the pair of pages changes.
+ */
+private fun tinySheet(left: Tiny?, right: Tiny?): ImageBitmap {
+    val th = maxOf(left?.bmp?.height ?: 0, right?.bmp?.height ?: 0).coerceAtLeast(8)
+    val tw = (th * ASPECT).roundToInt()
+    val b = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
+    val cv = android.graphics.Canvas(b)
+    cv.drawColor(Paper.toArgb())
+    val p = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    fun put(t: Tiny, end: Boolean) {
+        val dw = min(tw / 2f, th * t.aspect); val dh = dw / t.aspect
+        val x = if (end) tw / 2f - dw else tw / 2f
+        val y = (th - dh) / 2f
+        cv.drawBitmap(t.bmp.asAndroidBitmap(), null, android.graphics.RectF(x, y, x + dw, y + dh), p)
+    }
+    left?.let { put(it, true) }
+    right?.let { put(it, false) }
+    return b.asImageBitmap()
+}
+
+/** The sheet stretched over the full spread; twice, offset by a few px, so bilinear texels blend into a smooth blur. */
+private fun DrawScope.drawSheet(sheet: ImageBitmap, top: Float, w: Float, h: Float) {
     for (k in 0..1) {
         val d = if (k == 0) -3f else 3f
-        drawImage(t.bmp, dstOffset = IntOffset((x + d).roundToInt(), (y + d).roundToInt()), dstSize = IntSize(dw.roundToInt(), dh.roundToInt()),
+        drawImage(sheet, dstOffset = IntOffset(d.roundToInt(), (top + d).roundToInt()), dstSize = IntSize(w.roundToInt(), h.roundToInt()),
             alpha = if (k == 0) 1f else 0.5f, colorFilter = Look, filterQuality = FilterQuality.Low)
     }
 }
