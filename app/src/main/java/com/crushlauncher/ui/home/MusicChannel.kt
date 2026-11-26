@@ -432,6 +432,8 @@ private fun ChannelFull(vizId: String, switch: (Int) -> Unit, onBack: () -> Unit
         Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(focus).onPreviewKeyEvent { e ->
             keys++
             when {
+                // Handled here: left to Compose, BACK first moves focus out ("Exit") and never reaches the dialog's dismiss.
+                e.key == Key.Back -> { if (e.type == KeyEventType.KeyUp) { if (active) rest() else onBack() }; true }
                 !active && e.type == KeyEventType.KeyDown && wakeSwallows(e.key) -> { active = true; swallowUp[0] = true; true } // only wakes
                 swallowUp[0] && e.type == KeyEventType.KeyUp -> { swallowUp[0] = false; true }
                 else -> false
