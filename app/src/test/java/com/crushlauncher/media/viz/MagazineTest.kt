@@ -37,6 +37,19 @@ class MagazineTest {
         assertEquals(50f, driftOffsetX(3, 0f, 100f), 1e-4f) // left: from +travel/2 to -travel/2
     }
 
+    @Test fun sheetPoseStartsAtDriftAndEndsAtTheTargetsStart() {
+        val o = FloatArray(3)
+        sheetPose(o, 0, -1, 0f, 0f, 0f, 1000f, 600f)
+        assertEquals(SHEET_SCALE, o[0], 1e-5f)
+        assertEquals(0f, o[1], 1e-4f)
+        assertEquals(-0.5f * 0.9f * (1000f / ASPECT * SHEET_SCALE - 600f), o[2], 1e-3f)
+        sheetPose(o, 0, 1, 1f, 0.5f, 0f, 1000f, 600f) // turn finished: the sheet sits at spread 1's start (drifting right)
+        assertEquals(-0.5f * 72f, o[1], 1e-3f)
+        assertEquals(0f, o[2], 1e-3f)
+        sheetPose(o, 0, -1, 0f, 0f, 1f, 1000f, 600f)
+        assertEquals(SHEET_SCALE * 1.004f, o[0], 1e-5f)
+    }
+
     @Test fun issueInfoFromThePage() {
         val html = """<html><head><title>Drift Tengoku, Nov 2006 | Drift Mag Archive</title>
             <meta property="article:published_time" content="2006-10-27T00:00:00Z"></head>

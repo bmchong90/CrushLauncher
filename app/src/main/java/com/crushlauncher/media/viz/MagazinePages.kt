@@ -42,6 +42,20 @@ internal fun driftPos(p: Float, ease: Float = 0.08f): Float {
 internal fun driftOffsetX(n: Int, p: Float, travel: Float) = driftX(n) * (driftPos(p) - 0.5f) * travel
 internal fun driftOffsetY(n: Int, p: Float, travel: Float) = driftY(n) * (driftPos(p) - 0.5f) * travel
 
+/**
+ * Pose of the whole sheet in a [w] x [h] container, written to [out] as scale, translationX, translationY (about the container's
+ * centre): the drift of spread [shown] at progress [p], gliding to the start of [turnTo] while a turn ([turn] 0..1) runs, [bass] swelling it.
+ * The sharp view and the top bar's blurred copy both use this, so they cannot drift apart.
+ */
+internal fun sheetPose(out: FloatArray, shown: Int, turnTo: Int, turn: Float, p: Float, bass: Float, w: Float, h: Float) {
+    val travelX = w * (SHEET_SCALE - 1f) * 0.9f
+    val travelY = kotlin.math.max(0f, w / ASPECT * SHEET_SCALE - h) * 0.9f
+    val b = if (turnTo >= 0) turn * turn * (3f - 2f * turn) else 0f
+    out[0] = SHEET_SCALE * (1f + 0.004f * bass)
+    out[1] = driftOffsetX(shown, p, travelX) * (1f - b) + (if (b > 0f) driftOffsetX(turnTo, 0f, travelX) * b else 0f)
+    out[2] = driftOffsetY(shown, p, travelY) * (1f - b) + (if (b > 0f) driftOffsetY(turnTo, 0f, travelY) * b else 0f)
+}
+
 /** Name and edition of the issue as the page says it, and its publish date (yyyy-mm-dd) when the page has one. */
 internal data class IssueInfo(val title: String, val published: String?)
 

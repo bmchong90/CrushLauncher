@@ -9,6 +9,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.composed
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -98,7 +104,9 @@ private fun White(tint: Color) = lerp(tint, Color.White, 0.6f)
  * 12), edges that pool light inwards like a lens, a thin specular rim lit at the top-left and bottom-right corners, and a soft
  * shadow outside. A hint of the music palette tints it while it plays; [docked] (0..1) makes it a little more opaque.
  */
-fun Modifier.liquidGlass(shape: Shape, docked: State<Float>, glow: MusicGlow?): Modifier = drawWithCache {
+fun Modifier.liquidGlass(shape: Shape, docked: State<Float>, glow: MusicGlow?): Modifier = composed {
+    val at = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    Modifier.onGloballyPositioned { at[0] = it }.drawWithCache {
     val live = glow?.live?.value ?: 0f
     val c1 = glow?.c1?.value ?: Color.White
     val d = docked.value
@@ -107,6 +115,12 @@ fun Modifier.liquidGlass(shape: Shape, docked: State<Float>, glow: MusicGlow?): 
     val fill = Brush.verticalGradient(
         0f to lerp(Color(0xFF2A2C31), c1, 0.14f * live).copy(alpha = 0.7f + 0.08f * d),
         1f to lerp(Color(0xFF16171A), c1, 0.1f * live).copy(alpha = 0.66f + 0.08f * d),
+        startY = rr.top, endY = rr.bottom,
+    )
+    // Thinner fill over a backdrop, so its blurred colours show through.
+    val clearFill = Brush.verticalGradient(
+        0f to lerp(Color(0xFF2A2C31), c1, 0.14f * live).copy(alpha = 0.45f + 0.08f * d),
+        1f to lerp(Color(0xFF16171A), c1, 0.1f * live).copy(alpha = 0.40f + 0.08f * d),
         startY = rr.top, endY = rr.bottom,
     )
     val frost = SolidColor(Color.White.copy(alpha = 0.045f))
@@ -130,14 +144,21 @@ fun Modifier.liquidGlass(shape: Shape, docked: State<Float>, glow: MusicGlow?): 
     val shadows = List(SHADOW_RINGS) { i -> Path().apply { addRoundRect(rr.grow(shadowW * (i + 0.5f)).let { RoundRect(it.left, it.top + shadowW * 2, it.right, it.bottom + shadowW * 2, it.topLeftCornerRadius, it.topRightCornerRadius, it.bottomRightCornerRadius, it.bottomLeftCornerRadius) }) } to 0.07f * (1f - i / SHADOW_RINGS.toFloat()) }
     onDrawBehind {
         clipPath(body, ClipOp.Difference) { for ((p, a) in shadows) drawPath(p, Color.Black.copy(alpha = a * (1f - d)), style = Stroke(shadowW)) }
+        val c = at[0]
+        val backdrop = GlassBackdrop.draw.takeIf { c != null && c.isAttached }
         clipPath(body) {
-            drawDitheredRect(fill)
+            if (backdrop != null) backdrop(this, c!!.positionInWindow())
+            drawDitheredRect(if (backdrop != null) clearFill else fill)
             drawRect(frost)
             for ((p, a) in rings) drawPath(p, lensTint, alpha = a, style = Stroke(ringW))
         }
         drawPath(edge, rim, style = Stroke(hair))
     }
+    }
 }
+
+/** What runs under the top bar (the magazine) sets this to draw a blurred copy of itself; the bar paints it first. It gets the bar's top-left in window px. */
+object GlassBackdrop { var draw by mutableStateOf<(DrawScope.(Offset) -> Unit)?>(null) }
 
 private const val LENS_RINGS = 7
 private const val SHADOW_RINGS = 5

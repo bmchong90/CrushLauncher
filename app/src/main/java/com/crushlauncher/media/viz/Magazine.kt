@@ -1,5 +1,6 @@
 package com.crushlauncher.media.viz
 
+import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,16 +34,27 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import com.crushlauncher.media.GlassBackdrop
+import androidx.compose.ui.geometry.Size as GSize
+import kotlin.math.min
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.size.Dimension
@@ -69,7 +82,7 @@ private const val TURN_MS = 900
 
 /** Name and edition of the issue on screen, for the channel's caption; null until an issue has loaded. */
 internal object MagazineCaption { val info = MutableStateFlow<IssueInfo?>(null) }
-private const val ASPECT = 2 * 1100f / 1600f // two pages side by side
+internal const val ASPECT =2 * 1100f / 1600f // two pages side by side
 private val Paper = Color(0xFF14110F)
 private val Look = ColorFilter.colorMatrix(ColorMatrix().apply {
     setToSaturation(0.75f)
@@ -99,6 +112,7 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
     LaunchedEffect(loaded) { if (loaded != null) MagazineCaption.info.value = loaded.second.takeIf { loaded.first.isNotEmpty() } }
     val spreadList = remember(list) { spreads(list.size) }
     val bitmaps = remember(list) { mutableStateMapOf<Int, ImageBitmap>() }
+    val tiny = remember(list) { mutableStateMapOf<Int, Tiny>() }
     var ready by remember(list) { mutableStateOf(false) }
     var shown by remember(list) { mutableIntStateOf(0) }
     var turnTo by remember(list) { mutableIntStateOf(-1) }
@@ -109,8 +123,11 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
         if (list.isEmpty()) return@LaunchedEffect
         suspend fun ensure(s: Int) = spreadList[s].all { p ->
             bitmaps[p] != null || withContext(Dispatchers.IO) {
-                val r = context.imageLoader.execute(ImageRequest.Builder(context).data(list[p]).size(Size(Dimension.Undefined, Dimension(height))).build())
-                ((r.drawable as? BitmapDrawable)?.bitmap)?.asImageBitmap()
+                // Software bitmaps (no hardware): the tiny copy for the top bar's blur is cut from them.
+                val r = context.imageLoader.execute(ImageRequest.Builder(context).data(list[p]).size(Size(Dimension.Undefined, Dimension(height))).allowHardware(false).build())
+                ((r.drawable as? BitmapDrawable)?.bitmap)?.also { b ->
+                    tiny[p] = Tiny(Bitmap.createScaledBitmap(b, (b.width / 24).coerceAtLeast(1), (b.height / 24).coerceAtLeast(1), true).asImageBitmap(), b.width / b.height.toFloat())
+                }?.asImageBitmap()
             }?.also { bitmaps[p] = it } != null
         }
         if (!ensure(0)) return@LaunchedEffect // stays on the aurora
@@ -129,19 +146,20 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
             turnTo = -1
             val keep = spreadList[next] + spreadList[(next + 1) % count]
             bitmaps.keys.removeAll { it !in keep }
+            tiny.keys.removeAll { it !in keep }
             ensure((next + 1) % count)
         }
     }
 
     Crossfade(ready, modifier, animationSpec = tween(1200), label = "magazine") { on ->
         if (!on) Visualizer(Modifier.fillMaxSize(), levels, palette)
-        else Spreads(spreadList, bitmaps, shown, turnTo, turn, levels, Modifier.fillMaxSize())
+        else Spreads(spreadList, bitmaps, tiny, shown, turnTo, turn, levels, Modifier.fillMaxSize())
     }
 }
 
 @Composable
 private fun Spreads(
-    all: List<List<Int>>, bitmaps: Map<Int, ImageBitmap>, shown: Int, turnTo: Int, turn: Animatable<Float, *>,
+    all: List<List<Int>>, bitmaps: Map<Int, ImageBitmap>, tiny: Map<Int, Tiny>, shown: Int, turnTo: Int, turn: Animatable<Float, *>,
     levels: () -> AudioLevels, modifier: Modifier,
 ) {
     val time = rememberClock()
@@ -153,19 +171,44 @@ private fun Spreads(
 
     // Each spread drifts one way for its whole time (down, right, up, left in turn). The clock time its drift began is noted in draw.
     val began = remember(shown) { floatArrayOf(-1f) }
-    Box(modifier.clipToBounds().background(Paper)) {
+    val pose = remember { FloatArray(3) }
+    val bpose = remember { FloatArray(3) }
+    val box = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    // The top bar blurs a copy of this: the same sheet in tiny bitmaps, same pose, drawn into the bar's own draw pass.
+    DisposableEffect(shown, turnTo) {
+        val mine: DrawScope.(Offset) -> Unit = { origin ->
+            val c = box[0]
+            if (c != null && c.isAttached) {
+                val w = c.size.width.toFloat(); val h = c.size.height.toFloat()
+                val t = time.value
+                sheetPose(bpose, shown, turnTo, turn.value, if (began[0] < 0f) 0f else (t - began[0]) * 1000f / SPREAD_MS, eased().bass, w, h)
+                val sh = (w / ASPECT).roundToInt()
+                val top = ((c.size.height - sh) / 2).toFloat()
+                val o = c.positionInWindow() - origin
+                translate(o.x, o.y) {
+                    clipRect(0f, 0f, w, h) {
+                        drawRect(Paper, size = GSize(w, h))
+                        translate(bpose[1], bpose[2]) {
+                            scale(bpose[0], bpose[0], Offset(w / 2, h / 2)) {
+                                cur.first?.let { tiny[it] }?.let { drawTiny(it, 0f, top, w / 2, sh.toFloat(), true) }
+                                (if (turnTo >= 0) nxt.second else cur.second)?.let { tiny[it] }?.let { drawTiny(it, w / 2, top, w / 2, sh.toFloat(), false) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        GlassBackdrop.draw = mine
+        onDispose { if (GlassBackdrop.draw === mine) GlassBackdrop.draw = null }
+    }
+    Box(modifier.clipToBounds().background(Paper).onGloballyPositioned { box[0] = it }) {
         // One drift and scale for the whole sheet. During a turn it glides from the old spread's end to the new spread's start. Layer transform only.
         Box(Modifier.fillMaxSize().graphicsLayer {
             val t = time.value
             if (began[0] < 0f) began[0] = t
-            val s = SHEET_SCALE * (1f + 0.004f * eased().bass)
-            scaleX = s; scaleY = s
-            val travelX = size.width * (SHEET_SCALE - 1f) * 0.9f
-            val travelY = max(0f, size.width / ASPECT * SHEET_SCALE - size.height) * 0.9f
-            val p = (t - began[0]) * 1000f / SPREAD_MS
-            val b = if (turnTo >= 0) turn.value * turn.value * (3f - 2f * turn.value) else 0f
-            translationX = driftOffsetX(shown, p, travelX) * (1f - b) + (if (b > 0f) driftOffsetX(turnTo, 0f, travelX) * b else 0f)
-            translationY = driftOffsetY(shown, p, travelY) * (1f - b) + (if (b > 0f) driftOffsetY(turnTo, 0f, travelY) * b else 0f)
+            sheetPose(pose, shown, turnTo, turn.value, (t - began[0]) * 1000f / SPREAD_MS, eased().bass, size.width, size.height)
+            scaleX = pose[0]; scaleY = pose[0]
+            translationX = pose[1]; translationY = pose[2]
         }.layout { m, c ->
             val w = c.maxWidth
             val h = (w / ASPECT).roundToInt()
@@ -201,6 +244,22 @@ private fun Spreads(
                 }
             }
         }
+    }
+}
+
+/** A page cut to about 1/24 (software bitmap) for the bar's blur, with the full page's aspect ratio. */
+internal class Tiny(val bmp: ImageBitmap, val aspect: Float)
+
+/** [t] fitted into the box at [left],[top] ([bw] x [bh]), end- or start-aligned like the sharp pages; twice, offset by a few px, so bilinear texels blend into a smooth blur. */
+private fun DrawScope.drawTiny(t: Tiny, left: Float, top: Float, bw: Float, bh: Float, end: Boolean) {
+    val dw = min(bw, bh * t.aspect)
+    val dh = dw / t.aspect
+    val x = if (end) left + bw - dw else left
+    val y = top + (bh - dh) / 2
+    for (k in 0..1) {
+        val d = if (k == 0) -3f else 3f
+        drawImage(t.bmp, dstOffset = IntOffset((x + d).roundToInt(), (y + d).roundToInt()), dstSize = IntSize(dw.roundToInt(), dh.roundToInt()),
+            alpha = if (k == 0) 1f else 0.5f, colorFilter = Look, filterQuality = FilterQuality.Low)
     }
 }
 
