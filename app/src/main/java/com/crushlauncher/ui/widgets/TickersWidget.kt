@@ -178,7 +178,7 @@ private fun Sparkline(line: List<Float>, color: Color, modifier: Modifier) {
     val fractions = remember(line) { sparkFractions(line) }
     val draw = remember(fractions, color) {
         Modifier.drawWithCache {
-            val stroke = 1.25.dp.toPx()
+            val stroke = 1.dp.toPx()
             val w = size.width - stroke
             val h = size.height - stroke
             val path = Path()
@@ -193,10 +193,10 @@ private fun Sparkline(line: List<Float>, color: Color, modifier: Modifier) {
                 lineTo(stroke / 2, size.height)
                 close()
             }
-            val brush = Brush.verticalGradient(listOf(color.copy(alpha = 0.18f), Color.Transparent))
+            val brush = Brush.verticalGradient(listOf(color.copy(alpha = 0.12f), Color.Transparent))
             onDrawBehind {
                 drawPath(fill, brush)
-                drawPath(path, color.copy(alpha = 0.85f), style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(path, color.copy(alpha = 0.7f), style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
     }
@@ -217,10 +217,10 @@ private fun TickerItem(label: String, q: Quote) {
     }
     val strip = LocalStrip.current
     val l3 = StripGrid.Line3
-    Column(Modifier.widthIn(min = 96.dp).width(IntrinsicSize.Max)) { // max intrinsic width keeps the label row from widening the item beyond the widest line
+    Column(Modifier.widthIn(min = 84.dp).width(IntrinsicSize.Max)) { // max intrinsic width keeps the label row from widening the item beyond the widest line
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(label, Modifier.onLine(StripGrid.Line1), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, softWrap = false)
-            Text(q.changePct?.let(::formatPct) ?: "", Modifier.onLine(StripGrid.Line1), style = CrushType.Tabular, fontSize = CrushType.Caption, maxLines = 1, softWrap = false, color = color)
+            Text(label, Modifier.onLine(StripGrid.Line1), fontSize = 11.sp, color = CrushColors.TextDim, maxLines = 1, softWrap = false)
+            Text(q.changePct?.let(::formatPct) ?: "", Modifier.onLine(StripGrid.Line1), style = CrushType.Tabular, fontSize = 11.sp, maxLines = 1, softWrap = false, color = color.copy(alpha = 0.85f))
         }
         Box(Modifier.fillMaxWidth().height(StripGrid.Line2.height).stripExtra(strip)) {
             if (q.line.size >= 2) Sparkline(q.line, color, Modifier.fillMaxSize().padding(top = 1.dp))
@@ -235,8 +235,8 @@ private fun TickerItem(label: String, q: Quote) {
                 scaleX = s; scaleY = s
                 translationY = -(1 - g) * (StripGrid.Line2.height + l3.baseline - 14.dp).toPx() // line 3's baseline up to 14 dp below line 2's top
             },
-            style = CrushType.Tabular, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
+            style = CrushType.Tabular, fontSize = 15.sp, fontWeight = FontWeight.Normal, color = CrushColors.Text.copy(alpha = 0.92f), maxLines = 1, softWrap = false,
         )
-        Text(rangeText(q), Modifier.stripExtra(strip).onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.7f), maxLines = 1, softWrap = false)
+        Text(rangeText(q), Modifier.stripExtra(strip).onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = 10.5.sp, color = CrushColors.TextDim.copy(alpha = 0.6f), maxLines = 1, softWrap = false)
     }
 }
