@@ -58,15 +58,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.crushlauncher.ui.theme.pingPongMarquee
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -134,7 +131,6 @@ private const val K_ISSUE = "music.magazine.issue"
 private const val SWITCH_MS = 600
 private val ButtonH = 32.dp // the control row's chip and buttons
 private val HintH = 26.dp // the name line under them
-private const val LOOK_ALPHA = 0.85f // sits behind the UI in the channel; full screen shows it at full strength
 private val NextIssue = icon("next-issue", "M6,6l6,6l-6,6 M13,6l6,6l-6,6")
 private val Cycle = icon("cycle", "M19,12a7,7 0 0,0 -12,-4.9 M6.5,3.5v3.8h3.8", "M5,12a7,7 0 0,0 12,4.9 M17.5,20.5v-3.8h-3.8")
 // A low wave on a baseline: the bottom glow; struck through while it is off.
@@ -285,14 +281,11 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
     // While faded the controls are not stops (a focused one keeps focus); with focusable off none is.
     val hidden = !focusable || faded
     Box(Modifier.fillMaxSize().then(keys)) {
-        if (!full) Box(Modifier.fillMaxSize().graphicsLayer { alpha = LOOK_ALPHA; compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithCache {
-                val fade = Brush.verticalGradient(0f to Color.Black, *SoftFade, 1f to Color.Transparent) // edge to edge at the top; the last 30% melts into the page
-                onDrawWithContent { drawContent(); drawRect(fade, blendMode = BlendMode.DstIn) }
-            }) { VizStage(vizId) }
+        // The wallpaper as it is, edge to edge: no fade into the page, no dimming (the Dimmer control does that, when asked).
+        if (!full) VizStage(vizId, Modifier.fillMaxSize())
         // Soft scrim, so the text never sits on bare art.
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.55f).graphicsLayer { alpha = overlay }
-            .background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Color.Black.copy(alpha = 0.68f), 1f to Color.Transparent))) // no edge at the bottom
+            .background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Black.copy(alpha = 0.5f), 1f to Color.Black.copy(alpha = 0.7f)))) // to the bottom edge: a band that faded out again read as a dark spot
         Column(Modifier.align(Alignment.BottomStart).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M + RowsLap).fillMaxWidth(0.5f)
             .graphicsLayer { alpha = overlay; translationY = (1f - overlay) * 8.dp.toPx() },
             verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {

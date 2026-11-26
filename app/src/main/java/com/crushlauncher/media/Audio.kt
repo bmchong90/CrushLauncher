@@ -54,6 +54,7 @@ object Audio {
                 if (!p) { _levels.value = AudioLevels.Zero; return@collectLatest }
                 rampStart = System.currentTimeMillis()
                 val granted = app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                Log.i(TAG, if (r && granted) "levels: capturing the output mix" else "levels: tempo (reactive=$r, permission=$granted)")
                 if (r && granted) real() // returns only on failure; a cancel ends the whole block
                 _fallback.value = r
                 synthetic()
@@ -111,6 +112,7 @@ object Audio {
                     }
                     // Silent from the start may mean capture is blocked on this device: fall back to the tempo. Once it has
                     // worked, silence is genuine and the visuals rest.
+                    Log.w(TAG, "capture stayed silent for ${SILENT_MS / 1000} s: falling back to the tempo")
                     return false
                 }
                 publish(l.copy(bands = l.bands.ifEmpty { SILENT_BANDS }))

@@ -282,6 +282,10 @@ fun HomeScreen(
         rows.firstOrNull()?.let { r ->
             if (runCatching { startOf(r.id).requester.requestFocus() }.isSuccess) {
                 delay(WARM_MS)
+                // Back to the top first: the apps row scrolled out of the list meanwhile, and a request to a row that is not there
+                // does nothing (focus stayed on the content card, and OK then opened it).
+                for (n in 0 until 60) { try { listState.scrollToItem(0); break } catch (e: CancellationException) { ensureActive(); awaitFrame() } }
+                awaitFrame()
                 runCatching { firstFavorite.requestFocus() }
                 if (channelOn) { awaitFrame(); awaitFrame(); runCatching { channelReq.requestFocus() } }
                 delay(WARM_BACK_MS)

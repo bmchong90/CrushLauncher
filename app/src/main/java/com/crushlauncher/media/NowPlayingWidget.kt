@@ -91,6 +91,8 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit, width: Dp = NowPlayingWidth, titl
     val ready by Music.ready.collectAsState()
     val s = Music.nowPlaying.collectAsState().value
     val setup = source == MusicSource.Off || !ready
+    // Spotify linked but silent: the full card in an empty form, so play is one press away (Music.toggle starts Connect playback).
+    val idle = s == null && !setup && source == MusicSource.Spotify
     // On the whole group, so play/pause also works while focus is on the prev/play/next buttons.
     val keys = Modifier.onKeyEvent { e ->
         val k = e.key
@@ -100,7 +102,7 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit, width: Dp = NowPlayingWidth, titl
     var groupFocused by remember { mutableStateOf(false) }
     val hint by animateFloatAsState(if (groupFocused && !strip.asleep) 1f else 0f, CrushMotion.fade(), label = "setup-hint")
     val glow = LocalMusicGlow.current
-    val glass = glow != null && !setup && s != null
+    val glass = glow != null && !setup && (s != null || idle)
     val palette by Music.palette.collectAsState()
     val barColor = remember(palette) { palette.maxByOrNull { it.luminance() }?.takeIf { it.luminance() > 0.3f } ?: Color.White.copy(alpha = 0.9f) } // brightest palette colour, white if the palette is dark
     val art = rememberTinyArt(if (glass) s?.artUrl else null)
@@ -137,25 +139,27 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit, width: Dp = NowPlayingWidth, titl
                             ?: Icon(CrushIcons.Note, null, Modifier.align(Alignment.Center).size(18.dp), tint = CrushColors.TextDim)
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(s?.title ?: "Nothing playing", Modifier.onLine(StripGrid.Line1).padding(end = 16.dp).pingPongMarquee(), fontSize = titleSize, fontWeight = FontWeight.Medium, color = if (s == null) CrushColors.TextDim else CrushColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(s?.artists.orEmpty(), Modifier.onLine(StripGrid.Line2).pingPongMarquee(), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s?.title ?: if (idle) "Spotify" else "Nothing playing", Modifier.onLine(StripGrid.Line1).padding(end = 16.dp).pingPongMarquee(), fontSize = titleSize, fontWeight = FontWeight.Medium, color = if (s == null) CrushColors.TextDim else CrushColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s?.artists ?: if (idle) "Press play to start" else "", Modifier.onLine(StripGrid.Line2).pingPongMarquee(), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
             // The stop above pads 6 dp below its two lines; pulling this up by that puts lines 3-4 on the grid.
-            if (s != null) Column(Modifier.stripExtra(strip).offset(y = (-6).dp)) {
+            if (s != null || idle) Column(Modifier.stripExtra(strip).offset(y = (-6).dp)) {
                 val b = StripGrid.Line3.height
                 // The equalizer sits at the end of the controls' row, so the title above gets the full width.
                 Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    StripIcon("music.prev", CrushIcons.Previous, "Previous", Music::previous, track = false, size = b)
-                    StripIcon("music.play", if (s.isPlaying) CrushIcons.Pause else CrushIcons.Play, if (s.isPlaying) "Pause" else "Play", Music::toggle, track = false, size = b)
-                    StripIcon("music.next", CrushIcons.Next, "Next", Music::next, track = false, size = b)
+                    val playing = s?.isPlaying == true
+                    // Previous and next need an active device, so the idle card has play only.
+                    if (s != null) StripIcon("music.prev", CrushIcons.Previous, "Previous", Music::previous, track = false, size = b)
+                    StripIcon("music.play", if (playing) CrushIcons.Pause else CrushIcons.Play, if (playing) "Pause" else "Play", Music::toggle, track = false, size = b)
+                    if (s != null) StripIcon("music.next", CrushIcons.Next, "Next", Music::next, track = false, size = b)
                     Spacer(Modifier.weight(1f))
-                    Bars(s.isPlaying, barColor)
+                    if (s != null) Bars(playing, barColor)
                 }
                 // Lifted 4 dp so the times keep 12 dp to the card's bottom edge.
                 Row(Modifier.offset(y = (-4).dp).padding(horizontal = 8.dp).fillMaxWidth().height(StripGrid.Line4.height), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (s.durationMs > 0) {
+                    if (s != null && s.durationMs > 0) {
                         Text(formatTime(position), style = CrushType.Tabular, fontSize = TimeSize, color = CrushColors.TextDim, maxLines = 1)
                         Box(Modifier.weight(1f).height(2.dp).background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(1.dp))) {
                             Box(Modifier.fillMaxHeight().fillMaxWidth((position.toFloat() / s.durationMs).coerceIn(0f, 1f)).background(CrushColors.Accent, RoundedCornerShape(1.dp)))
