@@ -61,13 +61,15 @@ import kotlin.math.roundToInt
 /** What sits under the focused card: a title, one dim meta line, a short description. Any part may be missing. */
 data class Details(val title: String, val meta: String?, val body: String?, val appPackage: String? = null)
 
-/** The lines a row's details can need beyond the title: one meta line, up to [body] description lines. */
+/** The lines a row's details can need beyond the title: one meta line, up to [body] description lines (one at most: the block stays short). */
 data class DetailShape(val meta: Boolean, val body: Int)
 
-fun detailLines(items: List<Details>) = DetailShape(items.any { !it.meta.isNullOrEmpty() }, if (items.any { !it.body.isNullOrEmpty() }) 2 else 0)
+fun detailLines(items: List<Details>) = DetailShape(items.any { !it.meta.isNullOrEmpty() }, if (items.any { !it.body.isNullOrEmpty() }) 1 else 0)
 
 private val BELOW = 20.dp // air under the details text, before the next row
-private val ABOVE = CrushSpace.Xs // details text sits close under the focused card (the row's own 14 dp bottom padding holds the scaled card)
+private val ABOVE = CrushSpace.Xs // default gap above the text, for rows whose cards do not scale much (the feed)
+private val ICON = 34.dp
+const val ROW_BOTTOM_PAD = 14 // dp of the KeylineRow under its cards
 private val SMALL = 12.sp // meta and description
 private const val LINE = 1.25f // every details text uses this line height, so the block's height can be worked out
 private fun TextUnit.line() = (value * LINE).sp
@@ -79,16 +81,16 @@ private fun TextUnit.line() = (value * LINE).sp
  * after a short pause, so holding RIGHT does not flicker.
  */
 @Composable
-fun RowDetails(active: Boolean, shape: DetailShape, details: () -> Details?) {
+fun RowDetails(active: Boolean, shape: DetailShape, top: Dp = ABOVE, details: () -> Details?) {
     // Only the active row has the block composed (a closing one a moment longer, to collapse): the others reserve nothing and cost nothing.
     var present by remember { mutableStateOf(active) }
     if (active) present = true
     LaunchedEffect(active) { if (!active) { delay(400); present = false } }
-    if (present) DetailsBlock(active, shape, details)
+    if (present) DetailsBlock(active, shape, top, details)
 }
 
 @Composable
-private fun DetailsBlock(active: Boolean, shape: DetailShape, details: () -> Details?) {
+private fun DetailsBlock(active: Boolean, shape: DetailShape, top: Dp, details: () -> Details?) {
     val d = details()
     val target = if (active && d != null) 1f else 0f
     val open = remember { Animatable(0f) }
@@ -98,7 +100,9 @@ private fun DetailsBlock(active: Boolean, shape: DetailShape, details: () -> Det
         if (d != null) { if (shown != null) delay(80); shown = d }
     }
     val title = LocalSizes.current.title * 0.72f // quieter than a headline: the card itself is the subject
-    val height = with(LocalDensity.current) { (title.value * LINE + SMALL.value * LINE * ((if (shape.meta) 1 else 0) + shape.body)).sp.toDp() } + CrushSpace.Xs + ABOVE + BELOW
+    val lines = (if (shape.meta) 1 else 0) + shape.body
+    val text = with(LocalDensity.current) { (title.value * LINE + SMALL.value * LINE * lines).sp.toDp() } + CrushSpace.Xs / 2 * lines // the Column's gaps
+    val height = top + maxOf(text, ICON) + BELOW // fixed whatever the focused card has, so focus moving never shifts the rows below
     Column(
         Modifier.fillMaxWidth()
             .clipToBounds() // before the layout, so it clips to the animated size
@@ -108,19 +112,19 @@ private fun DetailsBlock(active: Boolean, shape: DetailShape, details: () -> Det
                 layout(p.width, h) { p.place(0, 0) }
             }
             .graphicsLayer { alpha = open.value }
-            .height(height).padding(start = CrushDims.ScreenPadding, top = ABOVE),
+            .height(height).padding(start = CrushDims.ScreenPadding, top = top),
     ) {
-        Row(Modifier.fillMaxWidth(0.6f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S + 2.dp)) {
+        Row(Modifier.fillMaxWidth(0.6f), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S + 2.dp)) {
             // Outside the text's cross-fade: cards of one app keep the same icon, so it holds still while the text changes.
             val icon = rememberAppIcon(shown?.appPackage)
             Crossfade(icon, animationSpec = tween(130, easing = CrushMotion.Ease), label = "details-icon") { i ->
-                if (i != null) Image(i, null, Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)))
+                if (i != null) Image(i, null, Modifier.size(ICON).clip(RoundedCornerShape(8.dp)))
             }
             Crossfade(shown, Modifier.weight(1f), animationSpec = tween(130, easing = CrushMotion.Ease), label = "details-text") { s ->
                 if (s != null) Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs / 2)) {
                     Text(s.title, fontSize = title, lineHeight = title.line(), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     s.meta?.let { Text(it, fontSize = SMALL, lineHeight = SMALL.line(), color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    s.body?.let { Text(it, fontSize = SMALL, lineHeight = SMALL.line(), color = CrushColors.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    s.body?.let { Text(it, fontSize = SMALL, lineHeight = SMALL.line(), color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }
         }
@@ -148,7 +152,7 @@ fun KeylineRow(cardWidth: Dp, modifier: Modifier = Modifier, active: Boolean = f
             LazyRow(
                 state = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(NestedCards) }),
                 modifier = modifier,
-                contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = (maxWidth - CrushDims.ScreenPadding - cardWidth).coerceAtLeast(CrushDims.ScreenPadding), top = 22.dp, bottom = 14.dp), // room for the taller focused card, and 10 dp of air under the row title
+                contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = (maxWidth - CrushDims.ScreenPadding - cardWidth).coerceAtLeast(CrushDims.ScreenPadding), top = 22.dp, bottom = ROW_BOTTOM_PAD.dp), // room for the taller focused card, and 10 dp of air under the row title
                 horizontalArrangement = Arrangement.spacedBy(CrushSpace.M),
                 content = content,
             )

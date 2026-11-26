@@ -530,7 +530,7 @@ fun HomeScreen(
                         val on = active.value
                         val details = prefs.pref("row.details.${row.id}", "true") == "true"
                         var focused by remember { mutableStateOf<ContentItem?>(null) } // read only inside RowDetails
-                        RowTitle(row.title, on, appPkg)
+                        RowTitle(row.title, on)
                         val ratios = row.items.map { it.ratio }
                         val cardH = rowHeight(ratios, LocalSizes.current.card) // one height per row; each card's width follows its own shape
                         val focusScale = if (rowFactor(ratios) >= PORTRAIT_ROW) 1.15f else CrushFocus.CardScale
@@ -555,7 +555,7 @@ fun HomeScreen(
                             }
                         }
                         val shape = remember(row.items) { detailLines(row.items.map { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description, it.appPackage) }) }
-                        RowDetails(on && details, shape) { focused?.let { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description, it.appPackage) } }
+                        RowDetails(on && details, shape, detailsGap(cardH, focusScale)) { focused?.let { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description, it.appPackage) } }
                         Spacer(Modifier.height(6.dp)) // extra air to the next content row (the list spacing stays put for the apps row)
                     }
                 }
@@ -624,17 +624,21 @@ private class RowsPrefetch(private val below: Int = 2, private val above: Int = 
     override fun NestedPrefetchScope.onNestedPrefetch(firstVisibleItemIndex: Int) = Unit
 }
 
-/** The eyebrow title, with the publishing app's icon before it for content rows. The active row's is full strength. */
+/** The eyebrow title of a row; the active row's is full strength. */
 @Composable
-private fun RowTitle(text: String, active: Boolean, packageName: String? = null) {
-    val icon = rememberAppIcon(packageName)
-    Row(Modifier.padding(start = CrushDims.ScreenPadding, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S - 2.dp)) {
-        if (packageName != null) Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp))) { // the space is kept while the icon loads
-            icon?.let { Image(it, null, Modifier.fillMaxSize()) }
-        }
-        Text(text, fontSize = CrushType.Label, fontWeight = FontWeight.Medium, color = if (active) CrushColors.Text else CrushColors.TextDim, maxLines = 1)
-    }
+private fun RowTitle(text: String, active: Boolean) {
+    Text(text, Modifier.padding(start = CrushDims.ScreenPadding, bottom = 2.dp), fontSize = CrushType.Label, fontWeight = FontWeight.Medium, color = if (active) CrushColors.Text else CrushColors.TextDim, maxLines = 1)
 }
+
+/**
+ * Gap from the scaled focused card's bottom edge to the details title: [DETAILS_GAP] whatever the row's card height. The card
+ * grows around its vertical centre, so it overflows by (scale-1)/2 of its height (both times the active row's own scale); the row's
+ * bottom padding already covers part of that.
+ */
+private fun detailsGap(cardH: Dp, focusScale: Float): Dp =
+    (DETAILS_GAP + cardH * ((focusScale - 1f) / 2f * ACTIVE_ROW) - ROW_BOTTOM_PAD.dp * ACTIVE_ROW).coerceAtLeast(0.dp)
+
+private val DETAILS_GAP = 13.dp
 
 /** Rows fade out at the top (the row above the keyline, which ends before it) and at the bottom (the rows peeking in) instead of being cut off. */
 /** The apps row keeps its own, wider gap to the content rows below: on the apps row they stay further off screen. */
