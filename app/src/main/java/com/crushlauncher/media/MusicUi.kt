@@ -217,10 +217,15 @@ fun MusicBackdrop(modifier: Modifier = Modifier) {
     val band = remember { WaveBand() }
     val sens by remember { Prefs(context).string("music.glowSensitivity", "normal") }.collectAsState("normal")
     band.gain = glowGain(sens)
-    val c0 = colors.firstOrNull() ?: Color.Gray
-    val c1 = colors.getOrElse(1) { c0 }
-    val c2 = colors.getOrElse(2) { c1 }
-    Canvas(modifier.fillMaxSize()) { band.draw(this, levels(), time.value, fade, c0, c1, c2) }
+    val screen by ScreenColors.colors.collectAsState()
+    val src = screen ?: colors
+    val s0 = src.firstOrNull() ?: Color.Gray
+    val s1 = src.getOrElse(1) { s0 }
+    val s2 = src.getOrElse(2) { s1 }
+    val c0 = animateColorAsState(s0, tween(1800), label = "wave-c0")
+    val c1 = animateColorAsState(s1, tween(1800), label = "wave-c1")
+    val c2 = animateColorAsState(s2, tween(1800), label = "wave-c2")
+    Canvas(modifier.fillMaxSize()) { band.draw(this, levels(), time.value, fade, c0.value, c1.value, c2.value) }
 }
 
 /** RGB (no alpha) of [a] mixed towards [b] by [f] in plain sRGB: cheap enough per vertex (Compose's colour lerp goes through Oklab). */

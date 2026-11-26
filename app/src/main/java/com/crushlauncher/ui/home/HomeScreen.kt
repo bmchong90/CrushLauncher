@@ -35,6 +35,7 @@ import androidx.compose.animation.core.AnimationState
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -103,6 +104,7 @@ import com.crushlauncher.content.tvprovider.metaLine
 import com.crushlauncher.data.AppRow
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.media.MusicBackdrop
+import com.crushlauncher.media.ScreenColors
 import com.crushlauncher.ui.settings.WallpaperBackground
 import com.crushlauncher.ui.theme.CrushCard
 import com.crushlauncher.ui.theme.CrushColors
@@ -208,6 +210,11 @@ fun HomeScreen(
     val areaFocused = remember { mutableStateOf(false) }
     val reading = remember { mutableStateOf<FeedItem?>(null) }
     val articles = rememberArticles(areaFocused, reading) { open.value > 0.5f }
+    // While focus is on a content row, its card's colour is what the bar and the bottom glow follow; the wallpaper takes over again after.
+    val screenOwner = remember { Any() }
+    DisposableEffect(Unit) { onDispose { ScreenColors.clear(screenOwner) } }
+    if (inContent && !inBar) LaunchedEffect(Ambient.color) { ScreenColors.publish(screenOwner, listOf(Ambient.color)) }
+    else SideEffect { ScreenColors.clear(screenOwner) }
     val channelOn = rememberMusicChannel().value
     val channelFocus = remember { mutableStateOf(false) }
     val channelReq = remember { FocusRequester() }

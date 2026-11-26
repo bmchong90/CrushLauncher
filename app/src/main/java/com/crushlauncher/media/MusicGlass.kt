@@ -205,7 +205,11 @@ fun spinBrush(center: Offset, color: Color, deg: Float, base: Float, peak: Float
  * 1 (playing), [time] that only runs while playing, eased [levels] and two palette colours that fade slowly. All of it is read
  * in draw lambdas only.
  */
-class MusicGlow(val live: State<Float>, val time: State<Float>, val c1: State<Color>, val c2: State<Color>) {
+class MusicGlow(
+    val live: State<Float>, val time: State<Float>, val c1: State<Color>, val c2: State<Color>,
+    /** Always the album palette (the music card stays album-based); [c1]/[c2] follow the screen when it has vivid colours. */
+    val art1: State<Color>, val art2: State<Color>,
+) {
     var levels: () -> AudioLevels = { AudioLevels.Zero }
     /** 0..1, fades over 1.5 s with playback (not paused): the bar halo's presence. */
     var halo: State<Float> = mutableFloatStateOf(0f)
@@ -267,10 +271,14 @@ fun rememberMusicGlow(): MusicGlow {
     val raw = if (playing) rememberAudioLevels() else IdleLevels
     val levels = rememberEased(raw, time)
     val first = colors.firstOrNull() ?: Color.White
-    val c1 = animateColorAsState(first, tween(1200), label = "glow-c1")
-    val c2 = animateColorAsState(colors.getOrNull(1) ?: first, tween(1200), label = "glow-c2")
+    val art1 = animateColorAsState(first, tween(1200), label = "glow-art1")
+    val art2 = animateColorAsState(colors.getOrNull(1) ?: first, tween(1200), label = "glow-art2")
+    val screen by ScreenColors.colors.collectAsState()
+    val s1 = screen?.firstOrNull() ?: first
+    val c1 = animateColorAsState(s1, tween(1800), label = "glow-c1")
+    val c2 = animateColorAsState(screen?.let { it.getOrNull(1) ?: it.firstOrNull() } ?: colors.getOrNull(1) ?: first, tween(1800), label = "glow-c2")
     val halo = animateFloatAsState(if (playing) 1f else 0f, tween(1500), label = "halo")
-    return remember { MusicGlow(live, time, c1, c2) }.also { it.levels = levels; it.raw = raw; it.halo = halo }
+    return remember { MusicGlow(live, time, c1, c2, art1, art2) }.also { it.levels = levels; it.raw = raw; it.halo = halo }
 }
 
 /**
@@ -401,10 +409,10 @@ fun Modifier.musicGlass(glow: MusicGlow, art: ImageBitmap?, radius: Dp = 14.dp):
     .drawWithCache {
         val r = radius.toPx()
         val hair = 1.dp.toPx()
-        val g1 = softBrush(glow.c1.value)
-        val g2 = softBrush(glow.c2.value)
-        val arc = lerp(glow.c1.value, Color.White, 0.3f)
-        val rims = glassRims(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)), lerp(Color.White, glow.c1.value, 0.6f), glow.live.value, 1.25f)
+        val g1 = softBrush(glow.art1.value)
+        val g2 = softBrush(glow.art2.value)
+        val arc = lerp(glow.art1.value, Color.White, 0.3f)
+        val rims = glassRims(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)), lerp(Color.White, glow.art1.value, 0.6f), glow.live.value, 1.25f)
         val dst = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
         onDrawBehind {
             val live = glow.live.value
@@ -414,7 +422,7 @@ fun Modifier.musicGlass(glow: MusicGlow, art: ImageBitmap?, radius: Dp = 14.dp):
             val deg = glow.angle()
             art?.let { drawImage(it, dstSize = dst, alpha = 0.35f * live, filterQuality = FilterQuality.Low) }
             drawRect(Color.Black.copy(alpha = 0.3f * live))
-            drawRect(glow.c1.value.copy(alpha = 0.07f * live)) // a little more tint than the bar around it
+            drawRect(glow.art1.value.copy(alpha = 0.07f * live)) // a little more tint than the bar around it
             val k = max(size.width, size.height) * (0.55f + 0.12f * l.bass) / 1000f
             val a = (0.1f + 0.08f * (0.5f * l.bass + 0.5f * l.beat)) * live
             for ((i, b) in listOf(g1, g2).withIndex()) {

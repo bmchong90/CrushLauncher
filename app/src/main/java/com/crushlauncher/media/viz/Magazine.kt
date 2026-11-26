@@ -63,6 +63,8 @@ import coil.size.Dimension
 import coil.size.Size
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.media.AudioLevels
+import com.crushlauncher.media.ScreenColors
+import com.crushlauncher.media.vividColors
 import com.crushlauncher.media.Visualizer
 import com.crushlauncher.media.rememberClock
 import com.crushlauncher.media.rememberEased
@@ -180,6 +182,19 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
             tiny.keys.removeAll { it !in keep }
             if (next + 1 < count || issues.size == 1) ensure(ahead)
         }
+    }
+
+    // The page colours drive the bar and the bottom glow: once per shown spread, from the tiny bitmaps, off the main thread.
+    val owner = remember { Any() }
+    DisposableEffect(Unit) { onDispose { ScreenColors.clear(owner) } }
+    LaunchedEffect(list, ready, shown) {
+        if (!ready || shown !in spreadList.indices) return@LaunchedEffect
+        val bmps = spreadList[shown].mapNotNull { tiny[it]?.bmp?.asAndroidBitmap() }
+        if (bmps.isEmpty()) return@LaunchedEffect
+        val out = withContext(Dispatchers.Default) {
+            vividColors(bmps.flatMap { b -> IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }.asList() }.toIntArray())
+        }
+        ScreenColors.publish(owner, out)
     }
 
     Crossfade(ready, modifier, animationSpec = tween(1200), label = "magazine") { on ->
