@@ -115,9 +115,9 @@ class MagazineTest {
 
     @Test
     fun dimLabelNamesTheLevelAndTheArchiveHasItsFullName() {
-        assertEquals("Wallpaper not dimmed", dimLabel("off"))
-        assertEquals("Wallpaper dim: Low", dimLabel(null))
-        assertEquals("Wallpaper dim: High", dimLabel("high"))
+        assertEquals(0, dimLevel("off"))
+        assertEquals(1, dimLevel(null))
+        assertEquals(3, dimLevel("high"))
         assertEquals("Drift Mag Archive", Visualizers.byId("magazine").name)
     }
 

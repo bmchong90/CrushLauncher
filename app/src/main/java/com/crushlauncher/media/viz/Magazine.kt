@@ -101,8 +101,8 @@ internal const val K_DIM = "music.magazine.dim"
 internal val DIM_CHOICES = listOf("Off" to "off", "Low" to "low", "Medium" to "medium", "High" to "high")
 internal fun dimAlpha(pref: String?) = when (pref) { "off" -> 0f; "medium" -> 0.45f; "high" -> 0.65f; else -> 0.25f }
 /** The sun button's label for the level [pref] names. */
-internal fun dimLabel(pref: String?): String =
-    if (dimAlpha(pref) == 0f) "Wallpaper not dimmed" else "Wallpaper dim: ${DIM_CHOICES.firstOrNull { it.second == pref }?.first ?: "Low"}"
+/** The dim level 0 (off) to 3 (high) for the Dimmer button's dots; unset reads as Low. */
+internal fun dimLevel(pref: String?): Int = DIM_CHOICES.indexOfFirst { it.second == pref }.takeIf { it >= 0 } ?: 1
 private val Look = ColorFilter.colorMatrix(ColorMatrix().apply {
     setToSaturation(0.75f)
     timesAssign(ColorMatrix(floatArrayOf(.88f, 0f, 0f, 0f, 0f, 0f, .88f, 0f, 0f, 0f, 0f, 0f, .88f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))

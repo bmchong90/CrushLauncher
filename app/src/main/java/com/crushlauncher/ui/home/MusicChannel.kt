@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -84,7 +85,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.tv.material3.Icon
 import com.crushlauncher.media.viz.dimAlpha
-import com.crushlauncher.media.viz.dimLabel
+import com.crushlauncher.media.viz.dimLevel
 import com.crushlauncher.ui.settings.GroupLabel
 import com.crushlauncher.ui.settings.Note
 import com.crushlauncher.ui.settings.PrefChoice
@@ -263,7 +264,7 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
                 // OK steps through the dim levels; the line under the buttons names the new one at once.
                 val dimPref by remember { prefs.string(K_DIM, "low") }.collectAsState("low")
                 val at = DIM_CHOICES.indexOfFirst { it.second == dimPref }.takeIf { it >= 0 } ?: 1
-                LabeledIcon(Sun, dimLabel(dimPref), {
+                LabeledIcon(Sun, "Dimmer", {
                     scope.launch { prefs.setString(K_DIM, DIM_CHOICES[(at + 1) % DIM_CHOICES.size].second) }
                 }, hidden, at(SUN), { _, on -> if (on) hint = SUN else if (hint == SUN) hint = null })
             }
@@ -273,11 +274,18 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
                 val x = hint?.let { tipCenters[it] } ?: return@LaunchedEffect
                 if (tipX.value < 0f) tipX.snapTo(x) else tipX.animateTo(x, tween(240, easing = CrushMotion.Ease))
             }
-            Crossfade(hint, Modifier.fillMaxWidth().height(18.dp).layout { m, c ->
+            Crossfade(hint, Modifier.fillMaxWidth().height(26.dp).layout { m, c ->
                 val p = m.measure(c.copy(minWidth = 0))
                 layout(c.maxWidth, p.height) { p.place((tipX.value - p.width / 2f).roundToInt().coerceIn(0, maxOf(0, c.maxWidth - p.width)), 0) }
             }, animationSpec = tween(150), label = "hint") { h ->
-                if (h != null) Text(if (h == SUN) dimLabel(sunPref) else h, fontSize = CrushType.Caption, color = CrushColors.Text, maxLines = 1)
+                if (h == SUN) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Dimmer", fontSize = CrushType.Caption, color = CrushColors.Text, maxLines = 1)
+                    // Three dots, one lit per dim level (none when off); they step as OK cycles.
+                    val lit = dimLevel(sunPref)
+                    Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        repeat(3) { i -> Box(Modifier.size(4.dp).background(if (i < lit) CrushColors.Text else CrushColors.Text.copy(alpha = 0.25f), CircleShape)) }
+                    }
+                } else if (h != null) Text(h, fontSize = CrushType.Caption, color = CrushColors.Text, maxLines = 1)
             }
         }
     }
