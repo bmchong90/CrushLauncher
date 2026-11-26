@@ -1,5 +1,15 @@
 package com.crushlauncher.ui.home
 
+import kotlin.math.roundToInt
+
+import androidx.compose.animation.core.Animatable
+
+import androidx.compose.ui.layout.layout
+
+import androidx.compose.ui.layout.positionInParent
+
+import androidx.compose.ui.layout.onPlaced
+
 import android.os.SystemClock
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
@@ -191,6 +201,8 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
     val has = remember { BooleanArray(1) } // focus anywhere inside (read on dispose)
     var hasFocus by remember { mutableStateOf(false) }
     var hint by remember { mutableStateOf<String?>(null) } // label of the focused control
+    val tipCenters = remember { mutableMapOf<String, Float>() } // each control's centre x in the row
+    val tipX = remember { Animatable(-1f) }
     var full by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
@@ -242,21 +254,29 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
                 }
             }, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
                 val seen = { label: String, on: Boolean -> if (on) hint = label else if (hint == label) hint = null }
-                WallpaperChip(viz.name, { picking = true }, hidden, Modifier.focusRequester(self), seen)
-                LabeledIcon(CrushIcons.Settings, "Settings", { settings = true }, hidden, Modifier.focusRequester(gear), seen)
-                LabeledIcon(Fullscreen, "Full screen", { full = true }, hidden, Modifier, seen)
+                fun at(key: String) = Modifier.onPlaced { tipCenters[key] = it.positionInParent().x + it.size.width / 2f }
+                WallpaperChip(viz.name, { picking = true }, hidden, Modifier.focusRequester(self).then(at(WALL)), seen)
+                LabeledIcon(CrushIcons.Settings, "Settings", { settings = true }, hidden, Modifier.focusRequester(gear).then(at("Settings")), seen)
+                LabeledIcon(Fullscreen, "Full screen", { full = true }, hidden, at("Full screen"), seen)
                 val issueCount by MagazineCaption.issues.collectAsState()
-                if (vizId == "magazine" && issueCount > 1) LabeledIcon(NextIssue, "Next issue", { MagazineCaption.skip.value++ }, hidden, Modifier, seen)
+                if (vizId == "magazine" && issueCount > 1) LabeledIcon(NextIssue, "Next issue", { MagazineCaption.skip.value++ }, hidden, at("Next issue"), seen)
                 // OK steps through the dim levels; the line under the buttons names the new one at once.
                 val dimPref by remember { prefs.string(K_DIM, "low") }.collectAsState("low")
                 val at = DIM_CHOICES.indexOfFirst { it.second == dimPref }.takeIf { it >= 0 } ?: 1
                 LabeledIcon(Sun, dimLabel(dimPref), {
                     scope.launch { prefs.setString(K_DIM, DIM_CHOICES[(at + 1) % DIM_CHOICES.size].second) }
-                }, hidden, Modifier, { _, on -> if (on) hint = SUN else if (hint == SUN) hint = null })
+                }, hidden, at(SUN), { _, on -> if (on) hint = SUN else if (hint == SUN) hint = null })
             }
-            // One fixed line for the focused button's name: it never changes the size of anything.
+            // The focused control's name, centred under it and gliding along as focus moves; one fixed-height line, so nothing shifts.
             val sunPref by remember { prefs.string(K_DIM, "low") }.collectAsState("low")
-            Crossfade(hint, Modifier.height(18.dp).padding(start = CrushSpace.M), animationSpec = tween(150), label = "hint") { h ->
+            LaunchedEffect(hint) {
+                val x = hint?.let { tipCenters[it] } ?: return@LaunchedEffect
+                if (tipX.value < 0f) tipX.snapTo(x) else tipX.animateTo(x, tween(240, easing = CrushMotion.Ease))
+            }
+            Crossfade(hint, Modifier.fillMaxWidth().height(18.dp).layout { m, c ->
+                val p = m.measure(c.copy(minWidth = 0))
+                layout(c.maxWidth, p.height) { p.place((tipX.value - p.width / 2f).roundToInt().coerceIn(0, maxOf(0, c.maxWidth - p.width)), 0) }
+            }, animationSpec = tween(150), label = "hint") { h ->
                 if (h != null) Text(if (h == SUN) dimLabel(sunPref) else h, fontSize = CrushType.Caption, color = CrushColors.Text, maxLines = 1)
             }
         }

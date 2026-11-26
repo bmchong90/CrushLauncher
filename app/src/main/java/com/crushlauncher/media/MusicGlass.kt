@@ -115,17 +115,17 @@ fun Modifier.liquidGlass(shape: Shape, docked: State<Float>, glow: MusicGlow?): 
     val rr = (shape.createOutline(size, layoutDirection, this) as Outline.Rounded).roundRect
     val body = Path().apply { addRoundRect(rr) }
     val fill = Brush.verticalGradient(
-        0f to lerp(Color(0xFF2A2C31), c1, 0.14f * live).copy(alpha = 0.7f + 0.08f * d),
-        1f to lerp(Color(0xFF16171A), c1, 0.1f * live).copy(alpha = 0.66f + 0.08f * d),
+        0f to lerp(Color(0xFF17181C), c1, 0.14f * live).copy(alpha = 0.78f + 0.08f * d),
+        1f to lerp(Color(0xFF0A0B0D), c1, 0.1f * live).copy(alpha = 0.74f + 0.08f * d),
         startY = rr.top, endY = rr.bottom,
     )
     // Thinner fill over a backdrop, so its blurred colours show through.
     val clearFill = Brush.verticalGradient(
-        0f to lerp(Color(0xFF2A2C31), c1, 0.14f * live).copy(alpha = 0.45f + 0.08f * d),
-        1f to lerp(Color(0xFF16171A), c1, 0.1f * live).copy(alpha = 0.40f + 0.08f * d),
+        0f to lerp(Color(0xFF17181C), c1, 0.14f * live).copy(alpha = 0.55f + 0.08f * d),
+        1f to lerp(Color(0xFF0A0B0D), c1, 0.1f * live).copy(alpha = 0.5f + 0.08f * d),
         startY = rr.top, endY = rr.bottom,
     )
-    val frost = SolidColor(Color.White.copy(alpha = 0.045f))
+    val frost = SolidColor(Color.White.copy(alpha = 0.03f))
     // Lens: light gathered just inside the edge, in rings that fade inwards (brighter along the top).
     val ringW = 2.dp.toPx()
     val rings = List(LENS_RINGS) { i -> Path().apply { addRoundRect(rr.shrink(ringW * (i + 0.5f))) } to 0.075f * (1f - i / LENS_RINGS.toFloat()).let { it * it } }
