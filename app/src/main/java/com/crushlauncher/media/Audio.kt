@@ -41,6 +41,8 @@ object Audio {
 
     /** When playback last started: levels ease in from there over [RAMP_MS], so nothing jumps from still to full motion. */
     @Volatile private var rampStart = 0L
+    /** Real capture has delivered sound in this process: from then on silence is real silence (volume 0, a quiet part), never the tempo fallback. */
+    @Volatile private var captureWorks = false
     private fun publish(l: AudioLevels) { _levels.value = rampLevels(l, (System.currentTimeMillis() - rampStart) / RAMP_MS.toFloat()) }
 
     private suspend fun run() {
@@ -91,8 +93,10 @@ object Audio {
                 if (v.getFft(buf) != Visualizer.SUCCESS) return false
                 val e = bandEnergies(buf, rate)
                 val now = System.currentTimeMillis()
-                if (maxOf(e.bass, e.mid, e.treble) > 0.03f) lastSound = now
-                if (now - lastSound > SILENT_MS) return false
+                if (maxOf(e.bass, e.mid, e.treble) > 0.03f) { lastSound = now; captureWorks = true }
+                // Silent from the start may mean capture is blocked on this device: fall back to the tempo. Once it has
+                // worked, silence is genuine and the visuals rest.
+                if (!captureWorks && now - lastSound > SILENT_MS) return false
                 val bass = smooth(cur.bass, e.bass)
                 cur = AudioLevels(bass, smooth(cur.mid, e.mid), smooth(cur.treble, e.treble), beats.update(e.bass), smooth(cur.lowMid, e.lowMid), smooth(cur.highMid, e.highMid), e.bands.ifEmpty { SILENT_BANDS })
                 publish(cur)

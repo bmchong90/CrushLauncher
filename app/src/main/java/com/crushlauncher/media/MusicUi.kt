@@ -343,9 +343,10 @@ private class WaveBand {
                 // Long wavelengths, each layer drifting sideways at its own speed and direction.
                 val shape = 0.66f + 0.22f * sin(twoPi * 1.1f * u + t * (0.55f + 0.15f * j) * (if (j == 1) -1f else 1f) + j * 2.1f) +
                     0.12f * sin(twoPi * 2.3f * u - t * (0.45f + 0.1f * j) + j * 1.3f)
-                val crest = h * waveCrest(lvl, j, shape)
+                // In silence it settles to a low, faint rest instead of drifting at full presence.
+                val crest = h * waveCrest(lvl, j, shape) * (0.4f + 0.6f * ease)
                 val shimmer = 1f + 0.25f * l.treble * (0.5f + 0.5f * sin(t * 3.1f + u * 9f + j * 1.7f))
-                val a = (fade * (0.048f + 0.078f * lvl) * (1f - 0.2f * j) * shimmer).coerceIn(0f, 1f)
+                val a = (fade * (0.048f + 0.078f * lvl) * (1f - 0.2f * j) * shimmer * (0.3f + 0.7f * ease)).coerceIn(0f, 1f)
                 val c = palette((u + 0.07f * sin(t * 0.12f + j * 2f)).coerceIn(0f, 1f), i0, i1, i2)
                 val x = u * w
                 verts[6 * k] = x; verts[6 * k + 1] = h
