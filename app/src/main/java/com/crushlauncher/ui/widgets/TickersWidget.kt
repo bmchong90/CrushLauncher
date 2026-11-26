@@ -243,6 +243,6 @@ private fun TickerItem(label: String, q: Quote) {
             style = CrushType.Tabular, fontSize = 15.sp, fontWeight = FontWeight.Normal, color = CrushColors.Text.copy(alpha = 0.92f), maxLines = 1, softWrap = false,
         )
         // Pulled up under the price (the taller sparkline pushed it down), so price and range read as one pair.
-        Text(rangeText(q), Modifier.stripExtra(strip).offset(y = -(SparkExtra + 4.dp)).onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = 9.5.sp, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, softWrap = false)
+        Text(rangeText(q), Modifier.stripExtra(strip).offset(y = -(SparkExtra - 1.dp)).onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = 9.5.sp, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, softWrap = false)
     }
 }

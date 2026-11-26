@@ -51,6 +51,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -150,6 +152,9 @@ private val BottomFade = 56.dp
 private const val OpenAreaFraction = 0.48f
 /** The first row starts this far up inside the open area's faded bottom, on top of it. The area keeps its own text above this. */
 internal val RowsLap = 40.dp
+/** Music mode, apps row focused: how far the wallpaper follows the rows up (0.5 = half their distance), and where the row's dark gradient starts above it. */
+private const val ChannelParallax = 0.5f
+private val AppsScrimRise = 150.dp
 
 private class AppSection(val id: String, val title: String, val apps: List<AppEntry>)
 
@@ -354,12 +359,29 @@ fun HomeScreen(
             val screenHeight = this@BoxWithConstraints.constraints.maxHeight
             val barReserve = BarReserve * barScale(LocalSizes.current.textScale) // the bar grows with the text size
             val reserve = with(LocalDensity.current) { barReserve.roundToPx() }
-            Box(Modifier.fillMaxWidth().clipToBounds().layout { m, c ->
-                // With the music channel the area is the whole screen and the rows wait below the fold.
+            Box(Modifier.fillMaxWidth().then(if (channelOn) Modifier else Modifier.clipToBounds()).drawWithContent {
+                drawContent()
+                // On the apps row the wallpaper runs on under the rows: a dark gradient behind the row keeps it readable.
+                val a = if (channelOn) 1f - grow.value else 0f
+                if (a > 0.01f) {
+                    val top = size.height - AppsScrimRise.toPx()
+                    drawRect(
+                        Brush.verticalGradient(0f to Color.Transparent, 1f to CrushColors.Background.copy(alpha = 0.9f), startY = top, endY = size.height + AppsScrimRise.toPx()),
+                        topLeft = Offset(0f, top), size = Size(size.width, screenHeight.toFloat()), alpha = a,
+                    )
+                }
+            }.layout { m, c ->
+                // With the music channel the area is the whole screen and the rows wait below the fold. On the apps row the slot
+                // shrinks so the row comes into view, but the wallpaper keeps its full size and only drifts up at half the rows' pace.
                 val normal = screenHeight * OpenAreaFraction + reserve
-                val full = (normal + (screenHeight - normal) * grow.value).roundToInt()
-                val p = m.measure(Constraints.fixed(c.maxWidth, full))
-                layout(p.width, (full * open.value).roundToInt()) { p.place(0, 0) }
+                val slot = normal + (screenHeight - normal) * grow.value
+                if (channelOn) {
+                    val p = m.measure(Constraints.fixed(c.maxWidth, screenHeight))
+                    layout(p.width, (slot * open.value).roundToInt()) { p.place(0, -((screenHeight - slot) * ChannelParallax).roundToInt()) }
+                } else {
+                    val p = m.measure(Constraints.fixed(c.maxWidth, slot.roundToInt()))
+                    layout(p.width, (slot * open.value).roundToInt()) { p.place(0, 0) }
+                }
             }.graphicsLayer { alpha = open.value }) {
                 Box(Modifier.padding(top = if (channelOn) 0.dp else barReserve)) { // the channel runs edge to edge, under the bar
                     val lost: () -> Unit = { scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } } }
