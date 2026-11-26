@@ -127,6 +127,21 @@ internal fun formatPct(p: Double): String = String.format(Locale.US, "%+.2f%%", 
 internal fun rangeText(q: Quote): String =
     listOfNotNull(q.dayHigh?.let { "H ${formatPrice(it)}" }, q.dayLow?.let { "L ${formatPrice(it)}" }).joinToString("  ")
 
+internal const val MAX_TICKERS = 4
+
+/** How many of the cards (in the user's order, at most [MAX_TICKERS]) fit in [available] with [gap] between them; stops at the first that does not fit. */
+internal fun tickersThatFit(widths: List<Int>, gap: Int, available: Int): Int {
+    var used = 0
+    var n = 0
+    for (w in widths.take(MAX_TICKERS)) {
+        val next = used + (if (n == 0) 0 else gap) + w
+        if (next > available) break
+        used = next
+        n++
+    }
+    return n
+}
+
 @Composable
 fun TickersWidget() {
     val context = LocalContext.current
@@ -145,9 +160,8 @@ fun TickersWidget() {
         val gapPx = 24.dp.roundToPx()
         var x = 0
         val placed = ArrayList<Pair<Placeable, Int>>()
-        for (p in placeables) {
+        for (p in placeables.take(tickersThatFit(placeables.map { it.width }, gapPx, c.maxWidth))) {
             val start = if (placed.isEmpty()) 0 else x + gapPx
-            if (start + p.width > c.maxWidth) break
             placed += p to start
             x = start + p.width
         }

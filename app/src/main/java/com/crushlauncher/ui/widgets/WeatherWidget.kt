@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.graphicsLayer
@@ -135,8 +138,10 @@ fun TimeWeatherWidget() {
     val f = if (shown) reading?.takeIf { it.key == "$lat,$lon,$unit" }?.reading else null
     val today = f?.days?.firstOrNull()
     StripStop("timeweather", { if (shown) strip.openWeather() else strip.openSection("city") }) {
-        // Both states are always laid out (the extra lines only fade), so the width is the larger of the two and never shifts.
-        Column(Modifier.widthIn(min = 150.dp)) {
+        // Both states are always laid out (the extra lines only fade), so the width is the widest line of the two and never shifts.
+        // The caption (line 4) never widens the column: it is measured last, against the width of lines 1-3.
+        Layout(content = {
+        Column {
             Text(clock.time, Modifier.onLine(StripGrid.Line1), style = CrushType.Tabular, fontSize = CrushType.Heading, fontWeight = FontWeight.Medium, maxLines = 1)
             Row(Modifier.height(StripGrid.Line2.height)) {
                 Text(clock.date, Modifier.onLine(StripGrid.Line2), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
@@ -148,18 +153,28 @@ fun TimeWeatherWidget() {
                     } else Icon(CrushIcons.Pin, null, Modifier.onLineCentered(StripGrid.Line2).size(14.dp), tint = DimDot)
                 }
             }
-            Column(Modifier.height(StripGrid.Line3.height + StripGrid.Line4.height).stripExtra(strip)) {
+            Box(Modifier.height(StripGrid.Line3.height).stripExtra(strip)) {
                 if (f != null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(weatherIcon(f.code, f.isDay), null, Modifier.onLineCentered(StripGrid.Line3).size(18.dp))
                         Text("${f.temp.roundToInt()}°", Modifier.onLine(StripGrid.Line3), style = CrushType.Tabular, fontSize = CrushType.Label, fontWeight = FontWeight.Medium, maxLines = 1)
                         Text(today?.let { "H ${it.high.roundToInt()}° L ${it.low.roundToInt()}°" }.orEmpty(), Modifier.onLine(StripGrid.Line3), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
                     }
-                    val feels = f.feelsLike?.let { "Feels ${it.roundToInt()}°" }.orEmpty()
-                    // shortcut: character count stands in for measuring the column, fine for the 150 dp caption line; revisit if the font changes.
-                    val rain = f.rainPct?.takeIf { it > 0 && feels.length + " · Rain $it%".length <= 20 }?.let { " · Rain $it%" }.orEmpty()
-                    Text(feels + rain, Modifier.onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
                 }
+            }
+        }
+        if (f != null) {
+            val feels = f.feelsLike?.let { "Feels ${it.roundToInt()}°" }.orEmpty()
+            val rain = f.rainPct?.takeIf { it > 0 }?.let { "Rain $it%" }
+            // shortcut: an ellipsis clips the caption when it outgrows the widest line (the rain part goes first); revisit if a longer caption should reflow.
+            Text(listOfNotNull(feels.takeIf { it.isNotEmpty() }, rain).joinToString(" · "), Modifier.stripExtra(strip).onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        }) { items, c ->
+            val main = items[0].measure(c.copy(minWidth = 0))
+            val caption = items.getOrNull(1)?.measure(Constraints(maxWidth = main.width))
+            layout(main.width, main.height + StripGrid.Line4.height.roundToPx()) {
+                main.placeRelative(0, 0)
+                caption?.placeRelative(0, main.height)
             }
         }
     }
