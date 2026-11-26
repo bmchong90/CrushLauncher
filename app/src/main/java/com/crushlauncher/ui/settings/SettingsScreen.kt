@@ -1,9 +1,7 @@
 package com.crushlauncher.ui.settings
 
-import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.theme.CrushSpace
-import com.crushlauncher.ui.theme.CrushSurface
 import com.crushlauncher.ui.theme.CrushType
 
 import androidx.activity.compose.BackHandler
@@ -21,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -35,16 +34,25 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import com.crushlauncher.ui.theme.Bezel
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.crushlauncher.apps.AppEntry
 import kotlinx.coroutines.android.awaitFrame
 
 data class SettingsSection(val id: String, val title: String, val content: @Composable () -> Unit)
+
+/** Old shortcut ids (from Home) to the section that holds them now, and the sub-screen to open there. */
+internal fun resolveSection(id: String?): Pair<String?, String?> = when (id) {
+    null -> null to null
+    "livestrip", "apps" -> "home" to null
+    "tickers", "rows", "feed" -> "home" to id
+    "city" -> "general" to "city"
+    "appearance" -> "look" to null
+    "spotify" -> "music" to null
+    else -> id to null
+}
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -54,39 +62,43 @@ fun SettingsScreen(
     sections: List<SettingsSection> = defaultSections(allApps),
     onBack: () -> Unit,
 ) {
-    val initial = sections.indexOfFirst { it.id == initialSectionId }.coerceAtLeast(0)
+    val (sectionId, initialSub) = remember { resolveSection(initialSectionId) }
+    val initial = sections.indexOfFirst { it.id == sectionId }.coerceAtLeast(0)
     var selected by remember { mutableIntStateOf(initial) }
     var inContent by remember { mutableStateOf(false) }
+    var pendingSub by remember { mutableStateOf(initialSub) } // opens once, only for the section that was asked for
     val titles = remember(sections.size) { List(sections.size) { FocusRequester() } }
     val content = remember { FocusRequester() }
     val index = selected.coerceIn(0, (sections.size - 1).coerceAtLeast(0))
 
     BackHandler(onBack = onBack)
-    // Registered later, so it wins while focus is in the content pane.
+    // Registered later, so it wins while focus is in the content pane (a sub-screen's own handler wins over this one).
     BackHandler(enabled = inContent) { runCatching { titles[index].requestFocus() } }
+    LaunchedEffect(index) { if (index != initial) pendingSub = null }
     LaunchedEffect(Unit) {
         awaitFrame()
-        runCatching { titles[initial].requestFocus() }
+        runCatching { if (initialSub != null) content.requestFocus() else titles[initial].requestFocus() }
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.L)) {
         Text("Settings", fontSize = CrushType.Title, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(CrushSpace.M))
         Row(Modifier.fillMaxSize()) {
-            // Compact rows so every section fits at 1080p; if more are added the list scrolls with focus.
-            Column(Modifier.fillMaxWidth(0.3f).fillMaxHeight().focusGroup().verticalScroll(rememberScrollState()).padding(CrushSpace.S)) { // padding: the scroll area would clip the focus ring
+            // Compact rows so every section fits at 1080p; the rail scrolls with focus if more are added.
+            Column(Modifier.fillMaxWidth(0.24f).fillMaxHeight().focusGroup().verticalScroll(rememberScrollState())) {
+                RowBase(
+                    onClick = onBack,
+                    modifier = Modifier.focusProperties { right = content },
+                ) { Text("‹ Back", fontSize = CrushType.Body) }
                 sections.forEachIndexed { i, s ->
-                    CrushSurface(
+                    RowBase(
                         onClick = { runCatching { content.requestFocus() } },
-                        container = if (i == index) CrushColors.Accent.copy(alpha = 0.16f) else Color.Transparent,
+                        selected = i == index,
                         modifier = Modifier
-                            .fillMaxWidth()
                             .focusRequester(titles[i])
                             .focusProperties { right = content }
                             .onFocusChanged { if (it.isFocused) selected = i },
-                    ) {
-                        Text(s.title, fontSize = CrushType.Body, modifier = Modifier.padding(horizontal = CrushSpace.M, vertical = 7.dp))
-                    }
+                    ) { Text(s.title, fontSize = CrushType.Body) }
                 }
             }
             Spacer(Modifier.width(32.dp))
@@ -101,7 +113,11 @@ fun SettingsScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(CrushSpace.M),
                 ) {
-                    key(index) { sections.getOrNull(index)?.content?.invoke() }
+                    key(index) {
+                        CompositionLocalProvider(LocalInitialSub provides (if (index == initial) pendingSub else null)) {
+                            sections.getOrNull(index)?.content?.invoke()
+                        }
+                    }
                 }
             }
         }

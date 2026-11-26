@@ -1,36 +1,31 @@
 package com.crushlauncher.update
 
-import com.crushlauncher.ui.theme.CrushType
-import com.crushlauncher.ui.theme.CrushButton
-
-import com.crushlauncher.data.Prefs
-import com.crushlauncher.ui.theme.CrushColors
-import com.crushlauncher.ui.theme.CrushSwitch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Text
 import com.crushlauncher.BuildConfig
+import com.crushlauncher.data.Prefs
+import com.crushlauncher.ui.settings.ActionRow
+import com.crushlauncher.ui.settings.Note
+import com.crushlauncher.ui.settings.ToggleRow
+import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushType
+import kotlinx.coroutines.launch
 
 @Composable
 fun UpdateSettings() {
@@ -51,45 +46,40 @@ fun UpdateSettings() {
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
     val auto = prefs.string(Updater.PREF_AUTO, "false").collectAsState("false").value == "true"
-
     val busy = state is UpdateState.Checking || state is UpdateState.Downloading || state is UpdateState.Installing
+    val s = state
 
-    Column {
-        Text("Updates", fontSize = CrushType.Heading)
-        Spacer(Modifier.height(8.dp))
-        Text("Installed version ${BuildConfig.VERSION_NAME}", fontSize = CrushType.Body)
-        Spacer(Modifier.height(4.dp))
-        Text(describe(state), fontSize = CrushType.Body)
-        (state as? UpdateState.Available)?.takeIf { it.notes.isNotBlank() }?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(it.notes, fontSize = CrushType.Label, maxLines = 6, overflow = TextOverflow.Ellipsis)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Note("Installed version ${BuildConfig.VERSION_NAME}")
+        Note(describe(s))
+        // One primary row: the next step that is needed.
+        when {
+            (s is UpdateState.Available || s is UpdateState.Ready) && !canInstall ->
+                ActionRow("Allow installs", { Updater.openInstallSettings(context) }, description = "Android asks once to let this app install updates.")
+            s is UpdateState.Available -> ActionRow("Update to ${s.version}", { Updater.downloadAndInstall(context) }, enabled = !busy, chevron = false)
+            s is UpdateState.Ready -> ActionRow("Install", { Updater.downloadAndInstall(context) }, enabled = !busy, chevron = false)
         }
-        Spacer(Modifier.height(12.dp))
-        CrushButton(onClick = { Updater.check(force = true) }, enabled = !busy) {
-            Text("Check for updates", fontSize = CrushType.Body)
+        (s as? UpdateState.Available)?.notes?.let(::plainNotes)?.takeIf { it.isNotBlank() }?.let {
+            Text(it, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 8, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
         }
-        val pending = state is UpdateState.Available || state is UpdateState.Ready
-        if (pending) {
-            Spacer(Modifier.height(8.dp))
-            CrushButton(onClick = { Updater.downloadAndInstall(context) }, enabled = !busy && canInstall) {
-                Text(if (state is UpdateState.Ready) "Install" else "Download and install", fontSize = CrushType.Body)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CrushSwitch(checked = auto, onCheckedChange = { v -> scope.launch { prefs.setString(Updater.PREF_AUTO, v.toString()) } })
-            Column {
-                Text("Automatic updates", fontSize = CrushType.Body)
-                Text("Downloads by itself; Android asks you to confirm the install", fontSize = CrushType.Label, color = CrushColors.TextDim)
-            }
-        }
-        if (!canInstall) {
-            Spacer(Modifier.height(8.dp))
-            if (pending) Text("Allow installs first, then download.", fontSize = CrushType.Label)
-            CrushButton(onClick = { Updater.openInstallSettings(context) }) { Text("Allow installs", fontSize = CrushType.Body) }
-        }
+        ActionRow("Check for updates", { Updater.check(force = true) }, enabled = !busy, chevron = false)
+        ToggleRow("Automatic updates", auto, { scope.launch { prefs.setString(Updater.PREF_AUTO, it.toString()) } },
+            description = "Downloads by itself; Android asks you to confirm the install.")
     }
 }
+
+/** Release notes arrive as markdown: keep the words, drop the markup and the links. */
+internal fun plainNotes(md: String): String = md.lines()
+    .map { l ->
+        val line = l.trim()
+            .replace(Regex("^#+\\s*"), "")
+            .replace(Regex("^[-*]\\s+"), "• ")
+            .replace(Regex("\\[([^\\]]*)]\\([^)]*\\)"), "$1")
+        val bare = line.replace(Regex("https?://\\S+"), "").replace(Regex("\\*{1,3}|`|__"), "").trim()
+        if (bare != line.replace(Regex("\\*{1,3}|`|__"), "").trim() && bare.endsWith(":")) "" else bare // "Full Changelog: <url>" says nothing without the url
+    }
+    .filter { it.isNotEmpty() && it != "•" }
+    .joinToString("\n")
 
 private fun describe(s: UpdateState): String = when (s) {
     UpdateState.Idle -> "Not checked yet"

@@ -1,7 +1,7 @@
 package com.crushlauncher.dream
 
-import com.crushlauncher.ui.theme.CrushType
-import com.crushlauncher.ui.theme.CrushButton
+import com.crushlauncher.ui.settings.ActionRow
+import com.crushlauncher.ui.settings.ChoiceRow
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -49,23 +49,19 @@ fun ScreensaverSettings() {
     val active = Screensavers.byId(activeId)
     var previewing by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Screensaver", fontSize = CrushType.Body)
-        Screensavers.all.forEach { s ->
-            CrushButton(onClick = { scope.launch { prefs.setString("screensaver.id", s.id) } }) {
-                Text(if (s.id == active.id) "✓ ${s.name}" else s.name, fontSize = CrushType.Body)
-            }
-        }
-        CrushButton(onClick = { previewing = true }) { Text("Preview", fontSize = CrushType.Body) }
-        CrushButton(onClick = {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // Two savers: OK cycles. Past four this should open a list sub-screen.
+        val next = Screensavers.all[(Screensavers.all.indexOf(active) + 1) % Screensavers.all.size]
+        ChoiceRow("Screensaver", active.name, { scope.launch { prefs.setString("screensaver.id", next.id) } })
+        ActionRow("Preview", { previewing = true })
+        ActionRow("Set as system screensaver", {
             fun open(action: String) = context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             try {
                 open(Settings.ACTION_DREAM_SETTINGS)
             } catch (_: ActivityNotFoundException) {
                 runCatching { open(Settings.ACTION_SETTINGS) }
             }
-        }) { Text("Open system screensaver settings", fontSize = CrushType.Body) }
-        Text("Choose CrushLauncher there once as the system screen saver.", fontSize = CrushType.Label)
+        }, description = "Choose CrushLauncher there once as the system screen saver.")
     }
 
     if (previewing) {

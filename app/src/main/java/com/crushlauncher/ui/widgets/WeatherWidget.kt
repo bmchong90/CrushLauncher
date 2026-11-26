@@ -134,7 +134,7 @@ fun TimeWeatherWidget() {
     val reading = LiveData.weather.collectAsState().value
     val f = if (shown) reading?.takeIf { it.key == "$lat,$lon,$unit" }?.reading else null
     val today = f?.days?.firstOrNull()
-    StripStop("timeweather", { if (shown) strip.openWeather() else strip.openSection("livestrip") }) {
+    StripStop("timeweather", { if (shown) strip.openWeather() else strip.openSection("city") }) {
         // Both states are always laid out (the extra lines only fade), so the width is the larger of the two and never shifts.
         Column(Modifier.widthIn(min = 150.dp)) {
             Text(clock.time, Modifier.onLine(StripGrid.Line1), style = CrushType.Tabular, fontSize = CrushType.Heading, fontWeight = FontWeight.Medium, maxLines = 1)

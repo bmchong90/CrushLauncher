@@ -1,35 +1,25 @@
 package com.crushlauncher.content.feed
 
-import com.crushlauncher.ui.theme.CrushType
-import com.crushlauncher.ui.theme.CrushButton
-import com.crushlauncher.ui.theme.CrushField
-import com.crushlauncher.ui.theme.CrushSwitch
-
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Text
-import com.crushlauncher.apps.moveItem
 import com.crushlauncher.data.Prefs
+import com.crushlauncher.ui.settings.ActionRow
+import com.crushlauncher.ui.settings.rememberPrefs
+import com.crushlauncher.ui.settings.ChoiceRow
+import com.crushlauncher.ui.settings.GroupLabel
+import com.crushlauncher.ui.settings.Note
+import com.crushlauncher.ui.settings.ReorderList
+import com.crushlauncher.ui.settings.Screen
+import com.crushlauncher.ui.settings.SubNav
+import com.crushlauncher.ui.theme.CrushField
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -39,65 +29,41 @@ private val HINTS = mapOf(
     "reddit" to "Subreddit, e.g. worldnews",
 )
 
+/** Settings sub-screen: the feed sources (reorderable) and an Add form. The on/off switch lives on the Home page. */
 @Composable
-fun FeedSettings() {
-    val context = LocalContext.current
-    val prefs = remember { Prefs(context) }
+internal fun FeedSourcesScreen(nav: SubNav) {
+    val prefs = rememberPrefs()
     val scope = rememberCoroutineScope()
-    val on = prefs.string("feed.enabled", "false").collectAsState("false").value == "true"
     val sources = parseSources(prefs.string("feed.sources", DEFAULT_SOURCES_JSON).collectAsState(DEFAULT_SOURCES_JSON).value)
-
     var type by remember { mutableStateOf("rss") }
     var name by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
-    val focus = LocalFocusManager.current
 
     fun save(list: List<FeedSource>) = scope.launch { prefs.setString("feed.sources", encodeSources(list)) }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CrushSwitch(checked = on, onCheckedChange = { v -> scope.launch { prefs.setString("feed.enabled", v.toString()) } })
-            Text("Show the news feed on Home", fontSize = CrushType.Body)
-        }
-
-        Spacer(Modifier.height(8.dp))
-        Text("Sources", fontSize = CrushType.Heading)
-        // Up/Down stay on screen (no-ops at the ends) and rows are keyed, so focus follows a moved source.
-        sources.forEach { s ->
-            key(s.id) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${s.name} (${s.type})", fontSize = CrushType.Body, modifier = Modifier.width(300.dp), maxLines = 1)
-                    CrushButton(onClick = { save(moveItem(sources, s, -1)) }) { Text("Up", fontSize = CrushType.Label) }
-                    CrushButton(onClick = { save(moveItem(sources, s, 1)) }) { Text("Down", fontSize = CrushType.Label) }
-                    CrushButton(onClick = {
-                        focus.moveFocus(FocusDirection.Up) // this row is about to vanish; the Add form may be off screen
-                        save(sources - s)
-                    }) { Text("Remove", fontSize = CrushType.Label) }
-                }
-            }
-        }
-        if (sources.isEmpty()) Text("No sources", fontSize = CrushType.Label)
-
-        Spacer(Modifier.height(8.dp))
-        Text("Add source", fontSize = CrushType.Heading)
-        CrushButton(onClick = { type = FEED_TYPES[(FEED_TYPES.indexOf(type) + 1) % FEED_TYPES.size]; status = "" }) {
-            Text("Type: $type (press to change)", fontSize = CrushType.Label)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CrushField(name, { name = it }, "Name", Modifier.width(200.dp))
-            CrushField(value, { value = it }, HINTS.getValue(type), Modifier.width(420.dp))
-        }
-        CrushButton(onClick = {
+    nav.Screen("Feed sources") {
+        if (sources.isEmpty()) Note("No sources")
+        ReorderList(
+            sources, { it.id }, { "${it.name} (${it.type})" }, { save(it) },
+            menu = { s -> listOf("Remove" to { save(sources - s) }) },
+            fallback = nav.back,
+        )
+        Note("OK picks a source up to move it. Hold OK to remove it.")
+        GroupLabel("Add source")
+        ChoiceRow("Type", type, { type = FEED_TYPES[(FEED_TYPES.indexOf(type) + 1) % FEED_TYPES.size]; status = "" })
+        CrushField(name, { name = it }, "Name", Modifier.fillMaxWidth())
+        CrushField(value, { value = it }, HINTS.getValue(type), Modifier.fillMaxWidth())
+        ActionRow("Add", {
             val v = value.trim()
             if (v.isEmpty() || (type == "rss" && !v.startsWith("https://"))) {
                 status = "Enter a value" + if (type == "rss") " starting with https://" else ""
-                return@CrushButton
+                return@ActionRow
             }
             save(sources + FeedSource(UUID.randomUUID().toString(), name.trim().ifEmpty { v }, type, v))
             name = ""; value = ""; status = "Added"
-        }) { Text("Add", fontSize = CrushType.Label) }
-        if (status.isNotEmpty()) Text(status, fontSize = CrushType.Label)
-        CrushButton(onClick = { save(DEFAULT_FEED_SOURCES) }) { Text("Reset to defaults", fontSize = CrushType.Label) }
+        }, chevron = false)
+        if (status.isNotEmpty()) Note(status)
+        ActionRow("Reset to defaults", { save(DEFAULT_FEED_SOURCES) }, chevron = false)
     }
 }

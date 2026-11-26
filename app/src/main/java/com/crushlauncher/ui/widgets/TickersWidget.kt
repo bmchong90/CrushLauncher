@@ -140,7 +140,7 @@ fun TickersWidget() {
     if (loaded.isEmpty()) return
     val strip = LocalStrip.current
     // One stop for the whole group: OK opens its settings. Shows as many tickers as fit in the width left over by the widgets before it.
-    StripStop("tickers", { strip.openSection("livestrip") }) { Layout(content = { loaded.forEach { (t, q) -> TickerItem(t.label, q) } }) { items, c ->
+    StripStop("tickers", { strip.openSection("tickers") }) { Layout(content = { loaded.forEach { (t, q) -> TickerItem(t.label, q) } }) { items, c ->
         val placeables = items.map { it.measure(Constraints()) }
         val gapPx = 24.dp.roundToPx()
         var x = 0

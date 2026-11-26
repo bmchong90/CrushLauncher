@@ -1,11 +1,5 @@
 package com.crushlauncher.media
 
-import com.crushlauncher.ui.theme.CrushType
-import com.crushlauncher.ui.settings.SwitchRow
-import com.crushlauncher.ui.theme.CrushButton
-import com.crushlauncher.ui.theme.CrushSwitch
-import com.crushlauncher.ui.theme.CrushListItem
-
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -15,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,16 +22,31 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Text
 import com.crushlauncher.apps.ConfirmDialog
 import com.crushlauncher.data.Prefs
+import com.crushlauncher.media.viz.DEFAULT_ISSUE
+import com.crushlauncher.media.viz.isIssueUrl
+import com.crushlauncher.ui.settings.ActionRow
+import com.crushlauncher.ui.settings.rememberPrefs
+import com.crushlauncher.ui.settings.ChoiceRow
+import com.crushlauncher.ui.settings.Link as LinkRow
+import com.crushlauncher.ui.settings.Note
+import com.crushlauncher.ui.settings.Screen
+import com.crushlauncher.ui.settings.SubHost
+import com.crushlauncher.ui.settings.SubNav
+import com.crushlauncher.ui.settings.SwitchRow
+import com.crushlauncher.ui.settings.ToggleRow
+import com.crushlauncher.ui.settings.rememberSubNav
+import com.crushlauncher.ui.theme.CrushField
 import kotlinx.coroutines.launch
 
-/** Settings section; the settings pane scrolls, so this does not. */
+private val SOURCES = listOf(MusicSource.Off to "None", MusicSource.Spotify to "Spotify", MusicSource.Device to "Any app on this TV")
+
+/** Settings section; the settings pane scrolls, so this does not. The strip pill switch lives under Home. */
 @Composable
 fun MusicSettings() {
     MusicActive()
+    val nav = rememberSubNav()
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
@@ -48,84 +58,81 @@ fun MusicSettings() {
     var noScreen by remember { mutableStateOf(false) }
     val fallback by Audio.usingFallback.collectAsState()
     val reactive = prefs.string("music.reactive", "false").collectAsState("false").value == "true"
+    val issue by prefs.string("music.magazine.issue", DEFAULT_ISSUE).collectAsState(DEFAULT_ISSUE)
     var confirmUnlink by remember { mutableStateOf(false) }
-    val firstSwitch = remember { FocusRequester() }
+    val sourceRow = remember { FocusRequester() }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) scope.launch { prefs.setString("music.reactive", "true") }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Music source", fontSize = CrushType.Heading)
-        listOf(
-            Triple(MusicSource.Off, "None", "No music card or glow."),
-            Triple(MusicSource.Spotify, "Spotify", "Needs a Spotify Premium account linked from your PC."),
-            Triple(MusicSource.Device, "Any app on this TV", "YouTube, the Spotify app, Stremio and others. No account needed."),
-        ).forEach { (s, name, hint) ->
-            CrushListItem(
-                selected = source == s,
-                onClick = { Music.setSource(s) },
-                headlineContent = { Text(name, fontSize = CrushType.Body) },
-                supportingContent = { Text(hint, fontSize = CrushType.Label) },
-                trailingContent = { if (source == s) Text("Selected", fontSize = CrushType.Label) },
-            )
-        }
-
-        if (source == MusicSource.Spotify) {
-            Text("Spotify", fontSize = CrushType.Heading)
-            Text(
-                when (val l = link) {
-                    Link.NotLinked -> "Not linked"
-                    Link.Linked -> "Linked" + (account?.let { " as $it" } ?: "")
-                    is Link.Error -> "Linked, but: ${l.message}"
-                },
-                fontSize = CrushType.Body,
-            )
-            np?.deviceName?.let { Text("Last device: $it", fontSize = CrushType.Label) }
-            if (link == Link.NotLinked) {
-                Text("To link: on your PC run scripts\\spotify-login.ps1 with your Spotify client id and this device's address. The steps are in the Spotify section of the setup guide.", fontSize = CrushType.Label)
-            } else {
-                CrushButton(onClick = { confirmUnlink = true }) { Text("Unlink", fontSize = CrushType.Label) }
-            }
-        }
-        if (source == MusicSource.Device) {
-            Text("Any app on this TV", fontSize = CrushType.Heading)
-            Text(if (ready) "Allowed" else "Not allowed yet", fontSize = CrushType.Body)
-            Text("The launcher only sees what is playing and can press play, pause, next and previous. It does not read your notifications.", fontSize = CrushType.Label)
-            CrushButton(onClick = {
-                try {
-                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                } catch (e: ActivityNotFoundException) { // some TV builds ship without this screen
-                    noScreen = true
+    SubHost(nav, { MagazineScreen(nav, issue) }) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val at = SOURCES.indexOfFirst { it.first == source }.coerceAtLeast(0)
+            ChoiceRow("Source", SOURCES[at].second, { Music.setSource(SOURCES[(at + 1) % SOURCES.size].first) }, Modifier.focusRequester(sourceRow),
+                description = when (source) {
+                    MusicSource.Off -> "No music card or glow."
+                    MusicSource.Spotify -> "Needs a Spotify Premium account linked from your PC."
+                    MusicSource.Device -> "YouTube, the Spotify app, Stremio and others. No account needed."
+                })
+            when (source) {
+                MusicSource.Device -> ActionRow(
+                    "Notification access", {
+                        try {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (e: ActivityNotFoundException) { // some TV builds ship without this screen
+                            noScreen = true
+                        }
+                    },
+                    value = if (ready) "Allowed" else "Not allowed",
+                    description = if (noScreen) "This TV has no screen for it; see the setup guide." else "Only what is playing and the play, pause, next and previous keys. Notifications are not read.",
+                )
+                MusicSource.Spotify -> when (val l = link) {
+                    Link.NotLinked -> ActionRow("Spotify", {}, value = "Not linked", chevron = false, description = "Link it from your PC; the steps are in the setup guide.")
+                    else -> ActionRow(
+                        "Spotify", { confirmUnlink = true },
+                        value = if (l is Link.Error) "Linked, but: ${l.message}" else "Linked" + (account?.let { " as $it" } ?: ""),
+                        description = np?.deviceName?.let { "Last device: $it. OK to unlink." } ?: "OK to unlink.", chevron = false,
+                    )
                 }
-            }) { Text("Open notification access", fontSize = CrushType.Label) }
-            if (noScreen) Text("This TV has no screen for it. Use the command below instead.", fontSize = CrushType.Label)
-            Text("Or from your PC: $MEDIA_ACCESS_ADB", fontSize = CrushType.Label)
-        }
-
-        SwitchRow("music.showWidget", "Show music in the live strip", "A small now-playing pill with play and pause.", Modifier.focusRequester(firstSwitch))
-        SwitchRow("music.tintBackdrop", "Glow at the bottom of Home", "A faint glow in the album colours that reacts to the sound while music plays.")
-        CrushListItem(
-            selected = false,
-            onClick = {
+                MusicSource.Off -> {}
+            }
+            ToggleRow("Sound-reactive visuals", reactive, {
                 val granted = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 when {
                     reactive -> scope.launch { prefs.setString("music.reactive", "false") }
                     granted -> scope.launch { prefs.setString("music.reactive", "true") }
                     else -> permission.launch(Manifest.permission.RECORD_AUDIO)
                 }
-            },
-            headlineContent = { Text("Sound-reactive visuals", fontSize = CrushType.Body) },
-            supportingContent = { Text("Uses the sound this device is playing. The microphone is never used.", fontSize = CrushType.Label) },
-            trailingContent = { CrushSwitch(checked = reactive, onCheckedChange = null) },
-        )
-        if (reactive && fallback) Text("Sound data unavailable on this device, using tempo instead", fontSize = CrushType.Label)
+            }, description = "Uses the sound this device is playing. The microphone is never used.")
+            if (reactive && fallback) Note("Sound data unavailable on this device, using tempo instead")
+            SwitchRow("music.tintBackdrop", "Glow at the bottom of Home", "A faint glow in the album colours that reacts to the sound.")
+            SwitchRow("music.channel", "Music channel on Home", "Show the visualizer instead of the news while music plays.")
+            nav.LinkRow("magazine", "Magazine source", if (issue == DEFAULT_ISSUE) "Default" else "Custom", "The issue the Magazine page shows.")
+        }
     }
 
     if (confirmUnlink) {
         ConfirmDialog(
             "Unlink Spotify from this device?",
-            onYes = { scope.launch { Spotify.unlink() }; runCatching { firstSwitch.requestFocus() } }, // the Unlink button vanishes
+            onYes = { scope.launch { Spotify.unlink() }; runCatching { sourceRow.requestFocus() } }, // the Unlink row changes
             onDismiss = { confirmUnlink = false },
         )
+    }
+}
+
+@Composable
+private fun MagazineScreen(nav: SubNav, saved: String) {
+    val prefs = rememberPrefs()
+    val scope = rememberCoroutineScope()
+    var url by remember { mutableStateOf(saved) }
+    var status by remember { mutableStateOf("") }
+    nav.Screen("Magazine source") {
+        Note("A page of the Drift magazine archive (driftmagarchive.com).")
+        CrushField(url, { url = it; status = "" }, DEFAULT_ISSUE, Modifier.fillMaxWidth())
+        ActionRow("Use", {
+            if (isIssueUrl(url)) { scope.launch { prefs.setString("music.magazine.issue", url.trim()) }; status = "Saved" } else status = "Not an archive address"
+        }, chevron = false)
+        ActionRow("Reset to default", { url = DEFAULT_ISSUE; scope.launch { prefs.setString("music.magazine.issue", DEFAULT_ISSUE) }; status = "Saved" }, chevron = false)
+        if (status.isNotEmpty()) Note(status)
     }
 }

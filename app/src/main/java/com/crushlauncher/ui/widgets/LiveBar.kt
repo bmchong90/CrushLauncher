@@ -242,7 +242,7 @@ fun LiveBar(
     strip.openSection = onOpenSection
     var weather by remember { mutableStateOf(false) }
     strip.openWeather = { weather = true }
-    if (weather) WeatherDetails({ weather = false }) { weather = false; onOpenSection("livestrip") }
+    if (weather) WeatherDetails({ weather = false }) { weather = false; onOpenSection("city") }
     val expanded = state == BarState.Expanded
     val docked = state == BarState.Docked || (state == BarState.Hidden && scroll == BarScroll.DockThenHide)
     strip.expanded = expanded
