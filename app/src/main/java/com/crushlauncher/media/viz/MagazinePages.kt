@@ -8,10 +8,21 @@ internal val DEFAULT_ISSUES = listOf(
     "https://driftmagarchive.com/drift-tengoku/2003-10/",
     "https://driftmagarchive.com/drift-tengoku/1999-02/",
     "https://driftmagarchive.com/drift-tengoku/1997-05/",
+    "https://driftmagarchive.com/drift-tengoku/2013-10/",
+    "https://driftmagarchive.com/option/1999-12/",
+    "https://driftmagarchive.com/d-car/2003-11/",
+    "https://driftmagarchive.com/d-car/2004-07/",
+    "https://driftmagarchive.com/battle-magazine/1997-03/",
+    "https://driftmagarchive.com/young-version/1998-04/",
+    "https://driftmagarchive.com/young-version/1999-08/",
+    "https://driftmagarchive.com/rev-speed/2007-03/",
+    "https://driftmagarchive.com/hyper-rev/2007-05-vol120-skyline-gtr-no6/",
+    "https://driftmagarchive.com/cartop/1999-05-evo-mark-ii-chaser-cresta/",
 )
 private const val SITE = "https://driftmagarchive.com"
-private val PAGE = Regex("""/media/issues/([^/"'\s<>]+)/pages/(\d+)\.webp""")
-private val PAGE_LINK = Regex("""/[^/"'\s<>]+/\d{4}-\d{2}/page-(\d+)/""")
+// The issue folder may be nested (newer issues: /media/issues/<magazine>/<issue>/pages/...); the release query is reused as given.
+private val PAGE = Regex("""/media/issues/([^"'\s<>?]+?)/pages/(\d+)\.webp(?:\?release=([^"'\s<>&]+))?""")
+private val PAGE_LINK = Regex("""/page-(\d+)/""")
 
 /** Issues to play, in order and looping: the default five, or just the one the user set. */
 internal fun issuePlaylist(setting: String) = if (setting.isBlank() || setting == DEFAULT_ISSUE) DEFAULT_ISSUES else listOf(setting)
@@ -32,7 +43,8 @@ internal fun pageUrls(html: String): List<String> {
     val slug = found.firstOrNull()?.groupValues?.get(1) ?: return emptyList()
     val count = (PAGE_LINK.findAll(html).map { it.groupValues[1] } + found.filter { it.groupValues[1] == slug }.map { it.groupValues[2] })
         .mapNotNull { it.toIntOrNull() }.maxOrNull() ?: return emptyList()
-    return (1..count).map { "$SITE/media/issues/$slug/pages/${it.toString().padStart(4, '0')}.webp?release=issues-$slug" }
+    val release = found.first().groupValues[3].ifEmpty { "issues-" + slug.replace('/', '-') }
+    return (1..count).map { "$SITE/media/issues/$slug/pages/${it.toString().padStart(4, '0')}.webp?release=$release" }
 }
 
 /** Page indexes per spread: the cover alone, then facing pairs (a last odd page stands alone). */

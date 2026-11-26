@@ -75,6 +75,7 @@ import com.crushlauncher.media.Music
 import com.crushlauncher.media.MusicActive
 import com.crushlauncher.media.rememberAudioLevels
 import com.crushlauncher.media.viz.DEFAULT_ISSUE
+import com.crushlauncher.media.viz.DEFAULT_ISSUES
 import com.crushlauncher.media.viz.MagazineCaption
 import com.crushlauncher.media.viz.Visualizers
 import com.crushlauncher.media.viz.isIssueUrl
@@ -426,7 +427,7 @@ private fun ChannelSettings(vizId: String, onDismiss: () -> Unit, pick: (String)
         GroupLabel("Look")
         PrefChoice("Dim wallpaper", K_DIM, DIM_CHOICES, indexOf = { s -> DIM_CHOICES.indexOfFirst { it.second == s }.takeIf { it >= 0 } ?: 1 })
         GroupLabel("Drift Mag Archive")
-        Note(if (custom) "Playing: custom issue" else "Playing: 5 issues (default)")
+        Note(if (custom) "Playing: custom issue" else "Playing: ${DEFAULT_ISSUES.size} issues, shuffled start (default)")
         DialogRow("Custom issue…", Modifier.focusRequester(customRow)) { editing = !editing }
         if (editing) {
             CrushField(issue, { issue = it }, DEFAULT_ISSUE, Modifier.fillMaxWidth().padding(horizontal = CrushSpace.S))

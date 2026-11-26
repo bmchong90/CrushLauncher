@@ -72,7 +72,7 @@ class MagazineTest {
     }
 
     @Test fun playlistIsFiveIssuesUnlessCustom() {
-        assertEquals(5, issuePlaylist(DEFAULT_ISSUE).size)
+        assertEquals(15, issuePlaylist(DEFAULT_ISSUE).size)
         assertEquals(DEFAULT_ISSUE, issuePlaylist(DEFAULT_ISSUE).first())
         assertEquals(listOf("https://driftmagarchive.com/x/"), issuePlaylist("https://driftmagarchive.com/x/"))
     }
@@ -137,5 +137,14 @@ class MagazineTest {
         sheetPose(o, 0, -1, 0f, 0f, 0f, 1000f, 600f, shift = 100f)
         val base = FloatArray(3).also { sheetPose(it, 0, -1, 0f, 0f, 0f, 1000f, 600f) }
         assertEquals(base[1] + 100f, o[1], 1e-3f)
+    }
+
+    @Test
+    fun nestedIssueFoldersParse() {
+        val html = """<meta property="og:image" content="https://driftmagarchive.com/media/issues/hyper-rev/2007-05-x-v1/pages/0001.webp?release=issues-hyper-rev-2007-05-x-v1">
+            <a href="/hyper-rev/2007-05-x/page-1/">1</a><a href="/hyper-rev/2007-05-x/page-219/">219</a>"""
+        val urls = pageUrls(html)
+        assertEquals(219, urls.size)
+        assertEquals("https://driftmagarchive.com/media/issues/hyper-rev/2007-05-x-v1/pages/0219.webp?release=issues-hyper-rev-2007-05-x-v1", urls.last())
     }
 }

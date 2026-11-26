@@ -118,7 +118,7 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
     val context = LocalContext.current
     val setting by remember { Prefs(context).string("music.magazine.issue", DEFAULT_ISSUE) }.collectAsState(DEFAULT_ISSUE)
     val issues = remember(setting) { issuePlaylist(setting) }
-    var at by remember(issues) { mutableIntStateOf(0) }
+    var at by remember(issues) { mutableIntStateOf(if (issues.size > 1) kotlin.random.Random.nextInt(issues.size) else 0) } // a random issue each start
     val issue = issues[at]
     LaunchedEffect(issues) {
         MagazineCaption.issues.value = issues.size
