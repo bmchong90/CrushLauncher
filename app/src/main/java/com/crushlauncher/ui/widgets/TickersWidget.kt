@@ -158,7 +158,7 @@ fun TickersWidget() {
     // One stop for the whole group: OK opens its settings. Shows as many tickers as fit in the width left over by the widgets before it.
     StripStop("tickers", { strip.openSection("tickers") }) { Layout(content = { loaded.forEach { (t, q) -> TickerItem(t.label, q) } }) { items, c ->
         val placeables = items.map { it.measure(Constraints()) }
-        val gapPx = 24.dp.roundToPx()
+        val gapPx = 16.dp.roundToPx() // tight enough that four fit beside the wider music card
         var x = 0
         val placed = ArrayList<Pair<Placeable, Int>>()
         for (p in placeables.take(tickersThatFit(placeables.map { it.width }, gapPx, c.maxWidth))) {
