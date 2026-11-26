@@ -281,6 +281,7 @@ private class WaveBand {
     private val own = FloatArray(COLS) // each control point's own attack/release level
     private val rel = FloatArray(COLS) // its release time: slow in the bass centre, quick at the high edges
     private val peaks = FloatArray(4)
+    private var env = 0f // eases in when sound starts (the per-band peaks would otherwise jump straight to full), out when it stops
     private var last = -1f
     var gain = 1.5f
     private var kick = 0f // a quick bass punch that decays in about 0.2 s
@@ -321,12 +322,15 @@ private class WaveBand {
         // Each band against its own recent peak, so the edges (highs) are as lively as the centre (bass).
         val nb = bandNorm(l.bass, peaks, 0, dt); val nl = bandNorm(l.lowMid, peaks, 1, dt)
         val nh = bandNorm(l.highMid, peaks, 2, dt); val nt = bandNorm(l.treble, peaks, 3, dt)
+        val sounding = l.bass + l.lowMid + l.highMid + l.treble > 0.002f
+        env = if (sounding) min(1f, env + dt.coerceIn(0f, 0.1f) * 1000f / RAMP_MS) else max(0f, env - dt.coerceIn(0f, 0.1f) / 0.8f)
+        val ease = env * env * (3f - 2f * env)
         for (k in 0 until COLS) { // raw levels, so the attack is quick; the release is slow in the centre, quick at the edges
             // The capture is mono: the two sides get their own flutter so they never move as a mirror image.
             val side = if (k < COLS / 2) 0f else 1.7f
             val flutter = 1f + 0.25f * wt[k] * sin(t * 11f + k * 0.9f + side) + 0.15f * whm[k] * sin(t * 6.3f + k * 0.5f + side)
             val target = (wb[k] * nb + wlm[k] * nl + whm[k] * nh + wt[k] * nt) * flutter * 0.85f
-            own[k] = attackRelease(own[k], (target * gain).coerceIn(0f, 1f), dt, rel[k])
+            own[k] = attackRelease(own[k], (target * gain * ease).coerceIn(0f, 1f), dt, rel[k])
         }
         kick = max(kick * exp(-dt.coerceIn(0f, 0.1f) / 0.2f), (l.beat * gain * 0.5f).coerceIn(0f, 1f))
         for (j in 0 until LAYERS) {

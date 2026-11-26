@@ -38,4 +38,12 @@ class WaveTest {
         assertEquals(0xF0E0D0, rgbMix(0xFF102030.toInt(), 0xFFF0E0D0.toInt(), 1f))
         assertEquals(0x80102030.toInt(), withAlpha(0x102030, 128f / 255f))
     }
+
+    @Test
+    fun levelsEaseInAfterPlaybackStarts() {
+        val full = AudioLevels(bass = 1f, beat = 1f, bands = listOf(1f, 1f))
+        assertEquals(0f, rampLevels(full, 0f).bass, 0f)
+        assertTrue(rampLevels(full, 0.5f).bass in 0.4f..0.6f)
+        assertEquals(full, rampLevels(full, 1.2f))
+    }
 }

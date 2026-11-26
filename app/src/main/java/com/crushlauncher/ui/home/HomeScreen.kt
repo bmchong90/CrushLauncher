@@ -387,12 +387,13 @@ fun HomeScreen(
             Box(Modifier.fillMaxWidth().then(if (channelOn) Modifier else Modifier.clipToBounds()).drawWithContent {
                 drawContent()
                 // On the apps row the wallpaper runs on under the rows: a dark gradient behind the row keeps it readable.
-                val a = if (channelOn) 1f - grow.value else 0f
+                // Tied to the area's own fade: once the rows take over (open -> 0) it is gone, never a band with an edge.
+                val a = if (channelOn) (1f - grow.value) * open.value else 0f
                 if (a > 0.01f) {
                     val top = size.height - AppsScrimRise.toPx()
                     drawRect(
                         Brush.verticalGradient(0f to Color.Transparent, 1f to CrushColors.Background.copy(alpha = 0.9f), startY = top, endY = size.height + AppsScrimRise.toPx()),
-                        topLeft = Offset(0f, top), size = Size(size.width, screenHeight.toFloat()), alpha = a,
+                        topLeft = Offset(0f, top), size = Size(size.width, screenHeight + AppsScrimRise.toPx() * 2), alpha = a,
                     )
                 }
             }.layout { m, c ->

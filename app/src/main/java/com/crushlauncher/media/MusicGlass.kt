@@ -356,6 +356,7 @@ fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift:
     val paint = android.graphics.Paint().apply { isDither = true; xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN) }
     val inner = 14.dp.toPx(); val dens = density
     var last = -1f
+    var env = 0f // eases the motion in when the halo appears (even mid-song), like the bottom glow
     onDrawBehind {
         val f = glow.halo.value * fade()
         if (f <= 0.003f || len <= 0f) return@onDrawBehind
@@ -365,13 +366,15 @@ fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift:
         val raw = glow.raw()
         val nb = if (raw.bands.size == BAR_BANDS) { for (k in 0 until BAR_BANDS) bands[k] = raw.bands[k]; BAR_BANDS }
         else { bands[0] = raw.bass; bands[1] = raw.lowMid; bands[2] = raw.highMid; bands[3] = raw.treble; 4 }
-        val hit = glow.hit()
+        env = kotlin.math.min(1f, env + dt.coerceIn(0f, 0.1f) * 1000f / RAMP_MS)
+        val ease = env * env * (3f - 2f * env)
+        val hit = glow.hit() * ease
         val c1 = glow.c1.value.toArgb(); val c2 = glow.c2.value.toArgb()
         val twoPi = 2f * PI.toFloat()
         for (i in 0 until n) {
             val u = i / n.toFloat()
             val ripple = 1f + 0.25f * sin(twoPi * 3f * u - t * 1.1f)
-            own[i] = attackRelease(own[i], (spectrumLevel(u, HALO_REPEATS, bands, nb) * 1.0f).coerceIn(0f, 1f), dt, release = 0.8f, attack = 0.08f)
+            own[i] = attackRelease(own[i], (spectrumLevel(u, HALO_REPEATS, bands, nb) * ease).coerceIn(0f, 1f), dt, release = 0.8f, attack = 0.08f)
             val lvl = (own[i] * ripple + 0.15f * hit).coerceIn(0f, 1f)
             val reach = haloReach(lvl) * 1.3f * dens
             val c = rgbMix(c1, c2, 0.5f + 0.5f * sin(twoPi * u + t * 0.15f))

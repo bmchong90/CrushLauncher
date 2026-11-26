@@ -39,6 +39,10 @@ object Audio {
 
     internal val lease = Lease { run() }
 
+    /** When playback last started: levels ease in from there over [RAMP_MS], so nothing jumps from still to full motion. */
+    @Volatile private var rampStart = 0L
+    private fun publish(l: AudioLevels) { _levels.value = rampLevels(l, (System.currentTimeMillis() - rampStart) / RAMP_MS.toFloat()) }
+
     private suspend fun run() {
         try {
             val app = Spotify.appContext()
@@ -46,6 +50,7 @@ object Audio {
             val playing = Music.nowPlaying.map { it?.isPlaying == true }.distinctUntilChanged()
             combine(reactive, playing) { r, p -> r to p }.distinctUntilChanged().collectLatest { (r, p) ->
                 if (!p) { _levels.value = AudioLevels.Zero; return@collectLatest }
+                rampStart = System.currentTimeMillis()
                 val granted = app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 if (r && granted) real() // returns only on failure; a cancel ends the whole block
                 _fallback.value = r
@@ -59,7 +64,7 @@ object Audio {
 
     private suspend fun synthetic() {
         while (true) {
-            Music.nowPlaying.value?.let { s -> _levels.value = syntheticLevels(bpmFor(s), positionNow(s, System.currentTimeMillis())) }
+            Music.nowPlaying.value?.let { s -> publish(syntheticLevels(bpmFor(s), positionNow(s, System.currentTimeMillis()))) }
             delay(FRAME_MS)
         }
     }
@@ -90,7 +95,7 @@ object Audio {
                 if (now - lastSound > SILENT_MS) return false
                 val bass = smooth(cur.bass, e.bass)
                 cur = AudioLevels(bass, smooth(cur.mid, e.mid), smooth(cur.treble, e.treble), beats.update(e.bass), smooth(cur.lowMid, e.lowMid), smooth(cur.highMid, e.highMid), e.bands.ifEmpty { SILENT_BANDS })
-                _levels.value = cur
+                publish(cur)
                 _fallback.value = false
                 delay(FRAME_MS)
             }
@@ -118,3 +123,14 @@ object Audio {
         return tempoOrDefault(null)
     }
 }
+
+internal const val RAMP_MS = 2_500L
+
+/** [l] scaled by an eased ramp at [progress] (0 = playback just started, 1 = full); past 1 it is [l] unchanged. */
+internal fun rampLevels(l: AudioLevels, progress: Float): AudioLevels {
+    if (progress >= 1f) return l
+    val p = progress.coerceIn(0f, 1f)
+    val k = p * p * (3f - 2f * p)
+    return AudioLevels(l.bass * k, l.mid * k, l.treble * k, l.beat * k, l.lowMid * k, l.highMid * k, l.bands.map { it * k })
+}
+
