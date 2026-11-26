@@ -204,7 +204,10 @@ fun HomeScreen(
     val reading = remember { mutableStateOf<FeedItem?>(null) }
     val articles = rememberArticles(areaFocused, reading) { open.value > 0.5f }
     val channelOn = rememberMusicChannel().value
-    val grow = animateFloatAsState(if (channelOn) 1f else 0f, CrushMotion.snap(), label = "channel-grow")
+    val channelFocus = remember { mutableStateOf(false) }
+    val channelReq = remember { FocusRequester() }
+    // Full screen while the channel or the bar has focus; on the apps row the channel steps back so the row is in view.
+    val grow = animateFloatAsState(if (channelOn && (channelFocus.value || inBar)) 1f else 0f, CrushMotion.snap(), label = "channel-grow")
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var menuItem by remember { mutableStateOf<ContentItem?>(null) }
     var menuRow by remember { mutableStateOf<RowInfo?>(null) }
@@ -248,8 +251,10 @@ fun HomeScreen(
             try { listState.scrollToItem(0); break } catch (e: CancellationException) { ensureActive(); awaitFrame() }
         }
         awaitFrame()
-        runCatching { firstFavorite.requestFocus() }
+        if (!channelOn || runCatching { channelReq.requestFocus() }.isFailure) runCatching { firstFavorite.requestFocus() }
     }
+    // Music starting while Home rests on the apps row: the channel takes the screen and the focus.
+    LaunchedEffect(channelOn) { if (channelOn && focusedIndex == 0 && !inBar) { awaitFrame(); runCatching { channelReq.requestFocus() } } }
     // Where every tile is, to find the focused one's slot once it is gone (hidden, unfavourited, uninstalled).
     // Detected while composing: by the time effects run, Compose has already parked focus somewhere else.
     val layout = remember(sections, rows, feedOn) {
@@ -346,7 +351,7 @@ fun HomeScreen(
             }.graphicsLayer { alpha = open.value }) {
                 Box(Modifier.padding(top = if (channelOn) 0.dp else barReserve)) { // the channel runs edge to edge, under the bar
                     val lost: () -> Unit = { scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } } }
-                    if (channelOn) MusicChannel(focusable = !inContent, onLost = lost)
+                    if (channelOn) MusicChannel(focusable = !inContent, onLost = lost, requester = channelReq, onFocus = { channelFocus.value = it }, onDown = { runCatching { firstFavorite.requestFocus() } })
                     else OpenArea(articles, { areaFocused.value = it }, { reading.value = it }, focusable = !inContent, onLost = lost)
                 }
             }

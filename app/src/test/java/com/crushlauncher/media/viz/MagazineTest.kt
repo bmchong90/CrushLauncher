@@ -112,4 +112,11 @@ class MagazineTest {
         assertEquals("aurora", Visualizers.step("magazine", -1).id)
         assertEquals("magazine", Visualizers.byId("gone").id)
     }
+
+    @Test
+    fun dimDefaultsToLowAndGrowsWithTheSetting() {
+        assertEquals(dimAlpha("low"), dimAlpha(null), 0f)
+        assertEquals(0f, dimAlpha("off"), 0f)
+        assertTrue(dimAlpha("low") < dimAlpha("medium") && dimAlpha("medium") < dimAlpha("high"))
+    }
 }

@@ -65,6 +65,7 @@ import com.crushlauncher.media.Visualizer
 import com.crushlauncher.media.rememberClock
 import com.crushlauncher.media.rememberEased
 import com.crushlauncher.media.softBrush
+import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.drawDitheredCircle
 import com.crushlauncher.ui.widgets.BROWSER_UA
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,6 +85,11 @@ private const val TURN_MS = 900
 internal object MagazineCaption { val info = MutableStateFlow<IssueInfo?>(null) }
 internal const val ASPECT =2 * 1100f / 1600f // two pages side by side
 private val Paper = Color(0xFF14110F)
+
+/** "Dim pages" in the channel settings: how far the pages fade into the page background (stored value to overlay alpha). */
+internal const val K_DIM = "music.magazine.dim"
+internal val DIM_CHOICES = listOf("Off" to "off", "Low" to "low", "Medium" to "medium", "High" to "high")
+internal fun dimAlpha(pref: String?) = when (pref) { "off" -> 0f; "medium" -> 0.45f; "high" -> 0.65f; else -> 0.25f }
 private val Look = ColorFilter.colorMatrix(ColorMatrix().apply {
     setToSaturation(0.75f)
     timesAssign(ColorMatrix(floatArrayOf(.88f, 0f, 0f, 0f, 0f, 0f, .88f, 0f, 0f, 0f, 0f, 0f, .88f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
@@ -177,6 +183,9 @@ private fun Spreads(
     val nxt = if (turnTo >= 0) sides(all[turnTo], turnTo) else cur
     fun bm(p: Int?) = p?.let { bitmaps[it] }
     val leak = remember { softBrush(Color(0xFFFF9A4D)) }
+    val context = LocalContext.current
+    val dimPref by remember { Prefs(context).string(K_DIM, "low") }.collectAsState("low")
+    val dim = dimAlpha(dimPref)
 
     // Each spread drifts one way for its whole time (down, right, up, left in turn). The clock time its drift began is noted in draw.
     val began = remember(shown) { floatArrayOf(-1f) }
@@ -184,7 +193,7 @@ private fun Spreads(
     val bpose = remember { FloatArray(3) }
     val box = remember { arrayOfNulls<LayoutCoordinates>(1) }
     // The top bar blurs a copy of this: the same sheet in tiny bitmaps, same pose, drawn into the bar's own draw pass.
-    DisposableEffect(shown, turnTo) {
+    DisposableEffect(shown, turnTo, dim) {
         val mine: DrawScope.(Offset) -> Unit = { origin ->
             val c = box[0]
             if (c != null && c.isAttached) {
@@ -204,6 +213,7 @@ private fun Spreads(
                                 (if (late) nxt.second else cur.second)?.let { tiny[it] }?.let { drawTiny(it, w / 2, top, w / 2, sh.toFloat(), false) }
                             }
                         }
+                        if (dim > 0f) drawRect(CrushColors.Background, size = GSize(w, h), alpha = dim)
                     }
                 }
             }
@@ -243,6 +253,8 @@ private fun Spreads(
                 })
             }
         }
+        // The pages fade into the background by the "Dim pages" setting, then the light leak on top.
+        if (dim > 0f) Box(Modifier.fillMaxSize().background(CrushColors.Background.copy(alpha = dim)))
         // An occasional faint warm light leak from the top right; the beat lifts it a little.
         Canvas(Modifier.fillMaxSize()) {
             val t = time.value

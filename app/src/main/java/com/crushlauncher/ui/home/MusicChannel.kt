@@ -61,7 +61,10 @@ import com.crushlauncher.media.viz.DEFAULT_ISSUE
 import com.crushlauncher.media.viz.MagazineCaption
 import com.crushlauncher.media.viz.Visualizers
 import com.crushlauncher.media.viz.isIssueUrl
+import com.crushlauncher.ui.settings.PrefChoice
 import com.crushlauncher.ui.settings.SwitchRow
+import com.crushlauncher.media.viz.DIM_CHOICES
+import com.crushlauncher.media.viz.K_DIM
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.theme.CrushField
@@ -145,13 +148,13 @@ private fun VizStage(id: String, modifier: Modifier = Modifier) {
  * DOWN steps onto the two small buttons (settings, full screen), UP from them back.
  */
 @Composable
-fun MusicChannel(focusable: Boolean, onLost: () -> Unit) {
+fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequester, onFocus: (Boolean) -> Unit, onDown: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
     val vizId by remember { prefs.string(K_VIZ, "magazine") }.collectAsState("magazine")
     val viz = Visualizers.byId(vizId)
-    val self = remember { FocusRequester() }
+    val self = requester
     val gear = remember { FocusRequester() }
     val has = remember { BooleanArray(2) } // [0] focus anywhere inside, [1] on the area itself
     var hasFocus by remember { mutableStateOf(false) }
@@ -163,7 +166,7 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit) {
 
     var keys: Modifier = Modifier
     if (focusable) keys = keys.focusRequester(self)
-        .onFocusChanged { has[0] = it.hasFocus; has[1] = it.isFocused; hasFocus = it.hasFocus }
+        .onFocusChanged { has[0] = it.hasFocus; has[1] = it.isFocused; hasFocus = it.hasFocus; onFocus(it.hasFocus) }
         .onKeyEvent { e -> // after the buttons have had their say, so only the area itself gets here with LEFT/RIGHT/OK
             val d = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
             val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
@@ -192,7 +195,11 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit) {
             Text("‹  ${viz.name}  ›", fontSize = CrushType.Heading, fontWeight = FontWeight.Medium)
             Caption(vizId)
             Row(Modifier.padding(top = CrushSpace.S).onPreviewKeyEvent { e ->
-                if (e.key == Key.DirectionUp) { if (e.type == KeyEventType.KeyDown) runCatching { self.requestFocus() }; true } else false
+                when (e.key) { // UP back to the area, DOWN on to the apps row (below the fold until focus gets there)
+                    Key.DirectionUp -> { if (e.type == KeyEventType.KeyDown) runCatching { self.requestFocus() }; true }
+                    Key.DirectionDown -> { if (e.type == KeyEventType.KeyDown) onDown(); true }
+                    else -> false
+                }
             }, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
                 val reachable = Modifier.focusProperties { canFocus = overlay > 0.5f } // hidden buttons are not stops
                 LabeledIcon(CrushIcons.Settings, "Settings", { settings = true }, reachable.focusRequester(gear))
@@ -248,6 +255,7 @@ private fun ChannelSettings(vizId: String, onDismiss: () -> Unit, pick: (String)
             CrushListItem(v.id == vizId, { pick(v.id) }, { Text(v.name, fontSize = CrushType.Body) }, Modifier.then(if (v.id == vizId) Modifier.dialogEntry() else Modifier), trailingContent = { if (v.id == vizId) Text("Selected", fontSize = CrushType.Label) })
         }
         SwitchRow(K_ON, "Music channel on Home", "Show the visualizer instead of the news while music plays.")
+        PrefChoice("Dim pages", K_DIM, DIM_CHOICES, indexOf = { s -> DIM_CHOICES.indexOfFirst { it.second == s }.takeIf { it >= 0 } ?: 1 })
         Text("Magazine issue page", fontSize = CrushType.Label, color = CrushColors.TextDim)
         CrushField(issue, { issue = it }, DEFAULT_ISSUE, Modifier.fillMaxWidth())
         DialogRow("Use") { if (isIssueUrl(issue)) scope.launch { prefs.setString(K_ISSUE, issue.trim()) } }
