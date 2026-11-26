@@ -22,6 +22,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.crushlauncher.media.LocalAnimate
+import com.crushlauncher.media.sampleScreenColors
 
 /**
  * Calm POV footage (drives, rain, coast) as a muted wallpaper. Every clip is from Mixkit (Mixkit Free License: free to use, no
@@ -249,7 +250,7 @@ fun VideoWallViz(modifier: Modifier = Modifier) {
         onDispose { owner.lifecycle.removeObserver(obs); deck.release() }
     }
     SideEffect { deck.setRunning(visible && inFront[0]) }
-    Box(modifier) {
+    Box(modifier.sampleScreenColors(visible)) {
         val (x, y) = deck.views
         AndroidView({ x }, Modifier.fillMaxSize())
         AndroidView({ y }, Modifier.fillMaxSize())

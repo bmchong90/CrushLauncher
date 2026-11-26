@@ -1,6 +1,6 @@
 package com.crushlauncher.ui.setup
 
-enum class SetupStep { Location, Listings, Music, Look }
+enum class SetupStep { Location, Stocks, Listings, Music, Look }
 
 /** The order of the screens lives only here. */
 val SETUP_STEPS = SetupStep.entries.toList()

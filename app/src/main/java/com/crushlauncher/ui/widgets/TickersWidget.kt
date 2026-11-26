@@ -14,7 +14,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.crushlauncher.media.LocalAnimate
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,8 +44,6 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -157,20 +170,64 @@ fun TickersWidget() {
     if (loaded.isEmpty()) return
     val strip = LocalStrip.current
     // One stop for the whole group: OK opens its settings. Shows as many tickers as fit in the width left over by the widgets before it.
-    StripStop("tickers", { strip.openSection("tickers") }) { Layout(content = { loaded.forEach { (t, q) -> TickerItem(t.label, q) } }) { items, c ->
-        val placeables = items.map { it.measure(Constraints()) }
-        val gapPx = 28.dp.roundToPx()
+    StripStop("tickers", { strip.openSection("tickers") }) { TickerRow(loaded) }
+}
+
+private val ScrollSpeed = 24.dp // per second: slow enough to read, calm enough to ignore
+
+/**
+ * The cards side by side. When they do not all fit, they become a slow endless scroll: a second copy follows the first, and the
+ * shared offset is read only in the layer block, so a frame redraws and never recomposes or re-measures.
+ */
+@Composable
+private fun TickerRow(loaded: List<Pair<Ticker, Quote>>) {
+    val travelled = remember { mutableFloatStateOf(0f) }
+    val loop = remember { IntArray(1) } // px per cycle; 0 while everything fits (set in measure, read in draw)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val animate = LocalAnimate.current
+    val speed = with(LocalDensity.current) { ScrollSpeed.toPx() }
+    LaunchedEffect(animate, lifecycle) {
+        if (!animate) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var last = 0L
+            while (true) {
+                if (loop[0] == 0) { last = 0L; delay(1000); continue }
+                withFrameNanos { t ->
+                    if (last != 0L) travelled.floatValue = (travelled.floatValue + (t - last) * 1e-9f * speed) % loop[0]
+                    last = t
+                }
+            }
+        }
+    }
+    val fadeEdges = Modifier.drawWithContent {
+        if (loop[0] == 0) return@drawWithContent drawContent()
+        val fade = minOf(18.dp.toPx(), size.width / 2) / size.width
+        drawIntoCanvas { it.saveLayer(Rect(0f, 0f, size.width, size.height), Paint()) }
+        drawContent()
+        drawRect(Brush.horizontalGradient(0f to Color.Transparent, fade to Color.Black, 1 - fade to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+        drawIntoCanvas { it.restore() }
+    }
+    SubcomposeLayout(fadeEdges) { c ->
+        val gap = 28.dp.roundToPx()
+        val cards = @Composable { loaded.forEach { (t, q) -> TickerItem(t.label, q) } }
+        val a = subcompose("a", cards).map { it.measure(Constraints()) }
+        val h = a.maxOf { it.height }
         var x = 0
-        val placed = ArrayList<Pair<Placeable, Int>>()
-        for (p in placeables.take(tickersThatFit(placeables.map { it.width }, gapPx, c.maxWidth))) {
-            val start = if (placed.isEmpty()) 0 else x + gapPx
-            placed += p to start
-            x = start + p.width
+        val xs = a.map { p -> x.also { x += p.width + gap } }
+        val total = x - gap
+        if (tickersThatFit(a.map { it.width }, gap, c.maxWidth) == a.size) {
+            loop[0] = 0
+            layout(total, h) { a.forEachIndexed { i, p -> p.placeRelative(xs[i], 0) } }
+        } else {
+            loop[0] = total + gap
+            val b = subcompose("b", cards).map { it.measure(Constraints()) }
+            layout(c.maxWidth, h) {
+                listOf(a to 0, b to loop[0]).forEach { (ps, dx) ->
+                    ps.forEachIndexed { i, p -> p.placeRelativeWithLayer(xs[i] + dx, 0) { translationX = -travelled.floatValue } }
+                }
+            }
         }
-        layout(x, placeables.maxOf { it.height }) {
-            placed.forEach { (p, px) -> p.placeRelative(px, 0) }
-        }
-    } }
+    }
 }
 
 /** Decorative 24h line; the path is rebuilt only when the data or size changes. */

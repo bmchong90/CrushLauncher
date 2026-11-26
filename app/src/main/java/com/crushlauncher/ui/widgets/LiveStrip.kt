@@ -32,7 +32,8 @@ fun StripDivider() {
  */
 @Composable
 fun LiveStrip(modifier: Modifier = Modifier) {
-    val widgets = LiveWidgets.all
+    val tickersOn = LocalStrip.current.tickers
+    val widgets = LiveWidgets.all.filter { tickersOn || it.id != "tickers" }
     Layout(
         content = {
             widgets.forEach { Box { it.content() } }

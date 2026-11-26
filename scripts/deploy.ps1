@@ -56,6 +56,10 @@ try {
     }
     if ($out -notmatch 'Success') { throw 'adb install failed (see output above).' }
     Write-Host "Installed $($apk.Name) on $target."
+    # An adb install leaves most of the app to the JIT until the TV's idle-time compile, so Home stutters for a while after
+    # every deploy (frames of 150-500 ms on the Shield). Compiling it all now makes the build smooth from its first launch.
+    & $adb -s $target shell cmd package compile -m speed -f com.crushlauncher | Out-Null
+    Write-Host "Compiled ahead of time."
 }
 finally {
     Pop-Location

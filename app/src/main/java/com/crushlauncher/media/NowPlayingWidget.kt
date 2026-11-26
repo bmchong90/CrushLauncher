@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,10 +77,11 @@ import com.crushlauncher.ui.widgets.stripExtra
 /**
  * The music group of the live bar. No source or not ready: only the note icon (a "Set up music" caption fades in on
  * focus) and it opens the Music settings. Otherwise a fixed-width group: cover and title over artist on lines 1-2, the
- * player buttons on line 3 and progress with times on line 4 (both revealed when the bar is expanded).
+ * player buttons on line 3 and progress with times on line 4 (both revealed when the bar is expanded). [hug]: as wide as
+ * the title (between [NowPlayingWidth] and 1.6 times that) instead of fixed.
  */
 @Composable
-fun NowPlayingWidget(onOpenPlayer: () -> Unit, width: Dp = NowPlayingWidth, titleSize: TextUnit = CrushType.Label, ignoreShowPref: Boolean = false) {
+fun NowPlayingWidget(onOpenPlayer: () -> Unit, width: Dp = NowPlayingWidth, titleSize: TextUnit = CrushType.Label, ignoreShowPref: Boolean = false, hug: Boolean = false) {
     val context = LocalContext.current
     val show by remember { Prefs(context).string("music.showWidget", "true") }.collectAsState("true")
     if (show != "true" && !ignoreShowPref) return
@@ -114,7 +117,7 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit, width: Dp = NowPlayingWidth, titl
         )
     }
     Column(
-        Modifier.then(if (setup) Modifier else Modifier.width(width).padding(horizontal = 4.dp)).then(keys).onFocusChanged { strip.inMusic = it.hasFocus; groupFocused = it.hasFocus }.focusGroup(),
+        Modifier.then(if (setup) Modifier else (if (hug) Modifier.widthIn(NowPlayingWidth, NowPlayingWidth * 1.6f).width(IntrinsicSize.Max) else Modifier.width(width)).padding(horizontal = 4.dp)).then(keys).onFocusChanged { strip.inMusic = it.hasFocus; groupFocused = it.hasFocus }.focusGroup(),
     ) {
         if (setup) StripStop("music", { strip.openSection("spotify") }) {
             Column {

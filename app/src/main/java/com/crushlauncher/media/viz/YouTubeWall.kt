@@ -8,7 +8,32 @@ import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import com.crushlauncher.ui.theme.CrushColors
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
@@ -19,6 +44,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.crushlauncher.media.LocalAnimate
+import com.crushlauncher.media.sampleScreenColors
 
 // shortcut: YouTube's embedded player as a muted, uncontrolled background with UI over it, which YouTube's API terms do not
 // allow; a personal test of long POV footage (owner's call). Videos that refuse embedding are skipped.
@@ -38,6 +64,13 @@ internal val WalkVideos = listOf(
     "0HYq9kTOT70", // Tokyo night drive 2016
 )
 
+/** Ryan Celsius's own long night-drive mixes (the owner's picks). */
+internal val CelsiusVideos = listOf(
+    "u9j8t7d-Gv4",
+    "8j1bKSoVg1E",
+    "9DCnb_5TtOE",
+)
+
 /** Which video and how far in, as last reported by the playing page (every 2 s), and when: a page built right after picks up there. */
 private const val TUBE_ORIGIN = "https://crushlauncher.app"
 
@@ -45,38 +78,56 @@ private const val TUBE_ORIGIN = "https://crushlauncher.app"
 internal object TubeCaption { val info = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null) }
 
 private object TubeResume {
+    @Volatile var ids: List<String> = emptyList() // the wallpaper's list: another YouTube wallpaper starts on its own
     @Volatile var at = 0
     @Volatile var sec = 0
     @Volatile var time = 0L
-    fun fresh() = SystemClock.elapsedRealtime() - time < RESUME_MS
+    fun fresh(list: List<String>) = list == ids && SystemClock.elapsedRealtime() - time < RESUME_MS
 }
 
 /** The player page: a 16:9 player cropped to fill the screen, muted, no controls; tells the app when it plays and where it is. */
 private fun page(ids: List<String>, at: Int, start: Int) = """
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden}
-#w{position:absolute;top:50%;left:50%;width:max(100vw,177.78vh);height:max(56.25vw,100vh);transform:translate(-50%,-50%) scale(1.12);pointer-events:none}
+#w{position:absolute;top:50%;left:50%;width:640px;height:360px;transform:translate(-50%,-50%);pointer-events:none}
 #p{width:100%;height:100%}
 </style></head><body><div id="w"><div id="p"></div></div><script>
+// YouTube picks the stream from the player's size in device pixels (page pixels x 2 here, with the desktop user agent below):
+// a 640x360 player gets 720p. 720p,
+// not 1080p: on the Shield a 1080p stream nearly triples the GPU time of every frame (4 -> 11 ms) and Home starts dropping frames.
+// It is scaled to cover the screen, a little over to crop the edges.
+function fit(){ var k=Math.max(innerWidth/640, innerHeight/360)*1.12; document.getElementById('w').style.transform='translate(-50%,-50%) scale('+k+')'; }
+fit(); addEventListener('resize', fit);
 var ids=${ids.joinToString(",", "[", "]") { "\"$it\"" }}, at=$at, player=null, fails=0, want=true; // want: the app wants it playing (a stray pause resumes)
-function next(){ at=(at+1)%ids.length; player.loadVideoById({videoId:ids[at], startSeconds:120}); }
+var shown=false, fresh=true, showT=null, bufT=null; // fresh: a new or resumed video, whose title and logo overlays show for its first seconds
+function show(ms){ clearTimeout(showT); showT=setTimeout(function(){ if(!shown){ shown=true; Crush.show(true); } }, ms); }
+function hide(){ clearTimeout(showT); clearTimeout(bufT); if(shown){ shown=false; Crush.show(false); } }
+function nocc(){ try{ player.unloadModule("captions"); player.unloadModule("cc"); player.setOption("captions","track",{}); }catch(x){} } // as a desktop page it shows auto-captions ("[Music]")
+function hd(){ try{ player.setPlaybackQualityRange("hd720","hd720"); player.setPlaybackQuality("hd720"); }catch(x){} } // asks for 720p (YouTube may still adapt down)
+function next(){ hide(); fresh=true; at=(at+1)%ids.length; player.loadVideoById({videoId:ids[at], startSeconds:120, suggestedQuality:"hd720"}); hd(); }
 function onYouTubeIframeAPIReady(){
-  player=new YT.Player('p',{videoId:ids[at],playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,iv_load_policy:3,modestbranding:1,playsinline:1,rel:0,cc_load_policy:0,start:$start,origin:location.origin,widget_referrer:location.href},
+  player=new YT.Player('p',{videoId:ids[at],playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,iv_load_policy:3,modestbranding:1,playsinline:1,rel:0,cc_load_policy:0,vq:"hd720",start:$start,origin:location.origin,widget_referrer:location.href},
     events:{
-      onReady:function(e){e.target.mute();e.target.playVideo();try{e.target.unloadModule("captions");e.target.unloadModule("cc");}catch(x){}},
-      onStateChange:function(e){ if(e.data===1){fails=0;Crush.playing();var d=player.getVideoData()||{};Crush.info(d.title||"",d.author||"");} if(e.data===0) next(); if(e.data===2&&want) player.playVideo(); },
+      onReady:function(e){e.target.mute();hd();nocc();e.target.playVideo();},
+      onStateChange:function(e){
+        if(e.data===1){ if(fresh) hd(); nocc(); fails=0; clearTimeout(bufT); show(fresh?3500:400); fresh=false; var d=player.getVideoData()||{}; Crush.info(d.title||"",d.author||""); }
+        if(e.data===0) next();
+        if(e.data===2){ hide(); fresh=true; if(want) player.playVideo(); } // paused: YouTube draws its title, logo and pause mark (again on resuming)
+        if(e.data===3){ clearTimeout(bufT); bufT=setTimeout(hide, 1200); } // a long stall shows its spinner
+      },
       onError:function(e){ Crush.log("error "+e.data+" "+ids[at]); if(++fails<ids.length) next(); }
     }});
-  setInterval(function(){ try{ Crush.at(at, Math.floor(player.getCurrentTime())); }catch(x){} }, 2000);
+  setInterval(function(){ try{ Crush.at(at, Math.floor(player.getCurrentTime())); }catch(x){} nocc(); }, 2000);
 }
 </script><script src="https://www.youtube.com/iframe_api"></script></body></html>
 """
 
-private class Bridge(val view: WebView) {
-    @JavascriptInterface fun playing() { view.post { view.animate().alpha(1f).setDuration(600).start() } } // only once the picture moves: no player chrome shows
+private class Bridge(val view: WebView, val ids: List<String>, val onShown: (Boolean) -> Unit) {
+    /** The picture shows only while it plays clean: none of YouTube's overlays (title, logo, pause mark, spinner) are ever seen. */
+    @JavascriptInterface fun show(on: Boolean) { view.post { onShown(on) } }
     @JavascriptInterface fun log(s: String) { android.util.Log.i("CrushTube", s) }
     @JavascriptInterface fun info(title: String, channel: String) { TubeCaption.info.value = title.takeIf { it.isNotBlank() }?.let { it to channel } }
-    @JavascriptInterface fun at(i: Int, s: Int) { TubeResume.at = i; TubeResume.sec = s; TubeResume.time = SystemClock.elapsedRealtime() }
+    @JavascriptInterface fun at(i: Int, s: Int) { TubeResume.ids = ids; TubeResume.at = i; TubeResume.sec = s; TubeResume.time = SystemClock.elapsedRealtime() }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -86,32 +137,34 @@ private class QuietWebView(context: Context) : WebView(context) {
     override fun dispatchKeyEvent(event: android.view.KeyEvent) = false
 }
 
-private fun tubeView(context: Context): WebView = QuietWebView(context).apply {
+private fun tubeView(context: Context, ids: List<String>, onShown: (Boolean) -> Unit): WebView = QuietWebView(context).apply {
     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     setBackgroundColor(Color.BLACK)
-    alpha = 0f
     isFocusable = false; isFocusableInTouchMode = false // the remote never lands in the page
     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
     settings.mediaPlaybackRequiresUserGesture = false
+    // A phone WebView gets 480p at most; as a desktop browser the embed offers its HD streams.
+    settings.userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     webChromeClient = object : WebChromeClient() {
         override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean = true // the page's console is noise; the player's errors reach logcat through Crush.log
     }
-    addJavascriptInterface(Bridge(this), "Crush")
-    val resume = TubeResume.fresh()
-    val at = if (resume) TubeResume.at.coerceIn(0, WalkVideos.lastIndex) else WalkVideos.indices.random()
+    addJavascriptInterface(Bridge(this, ids, onShown), "Crush")
+    val resume = TubeResume.fresh(ids)
+    val at = if (resume) TubeResume.at.coerceIn(0, ids.lastIndex) else ids.indices.random()
     val start = if (resume) TubeResume.sec else (120..900).random() // fresh: a few minutes in, past any intro
     // The embed refuses pages without a real https origin and referrer (error 152/153); this gives the page one of its own.
-    loadDataWithBaseURL(TUBE_ORIGIN, page(WalkVideos, at, start), "text/html", "utf-8", null)
+    loadDataWithBaseURL(TUBE_ORIGIN, page(ids, at, start), "text/html", "utf-8", null)
 }
 
-/** The "Night walks" wallpaper: long POV walks and drives from YouTube, playing only while the app is in front and the channel is on screen. */
+/** A YouTube wallpaper ("Night walks", "Ryan Celsius"): [videos] in turn, playing only while the app is in front and the channel is on screen. */
 @Composable
-fun YouTubeWallViz(modifier: Modifier = Modifier) {
+fun YouTubeWallViz(videos: List<String>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val view = remember { tubeView(context) }
+    var shown by remember { mutableStateOf(false) }
+    val view = remember { tubeView(context, videos) { shown = it } }
     val visible = LocalAnimate.current
     val state = remember { booleanArrayOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED), true, false) } // in front, seen, running
     fun apply() {
@@ -119,7 +172,11 @@ fun YouTubeWallViz(modifier: Modifier = Modifier) {
         if (run == state[2]) return
         state[2] = run
         if (run) { view.onResume(); view.evaluateJavascript("want=true;window.player&&player.playVideo()", null) }
-        else { view.evaluateJavascript("want=false;window.player&&player.pauseVideo()", null); view.onPause() }
+        else {
+            shown = false // veiled; only leaving the app pauses the page itself (onPause)
+            view.evaluateJavascript("want=false;shown=false;fresh=true;clearTimeout(showT);window.player&&player.pauseVideo()", null)
+            if (!state[0]) view.onPause()
+        }
     }
     DisposableEffect(owner, view) {
         val obs = LifecycleEventObserver { _, e ->
@@ -129,5 +186,25 @@ fun YouTubeWallViz(modifier: Modifier = Modifier) {
         onDispose { owner.lifecycle.removeObserver(obs); view.loadUrl("about:blank"); view.destroy() }
     }
     SideEffect { state[1] = visible; apply() }
-    AndroidView({ view }, modifier)
+    // The picture shows only while it plays clean, under a black veil otherwise (a Compose layer: cheap to fade).
+    val veil by animateFloatAsState(if (shown) 0f else 1f, tween(if (shown) 800 else 250), label = "tube-veil")
+    Box(modifier.sampleScreenColors(visible && shown)) {
+        AndroidView({ view }, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = veil }.background(androidx.compose.ui.graphics.Color.Black))
+        if (!shown && visible) TubeLoading(Modifier.align(Alignment.Center))
+    }
+}
+
+/** While the video loads or stalls: three dim dots breathing in turn, after a short wait so a quick start shows nothing. */
+@Composable
+private fun TubeLoading(modifier: Modifier) {
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { delay(500); appear.animateTo(1f, tween(600)) }
+    val t by rememberInfiniteTransition(label = "tube-loading").animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "breath")
+    Row(modifier.graphicsLayer { alpha = appear.value }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        repeat(3) { i ->
+            Box(Modifier.size(5.dp).graphicsLayer { alpha = 0.15f + 0.45f * (0.5f + 0.5f * sin((t - i / 6f) * 2f * PI.toFloat())) }
+                .background(CrushColors.Text, CircleShape))
+        }
+    }
 }

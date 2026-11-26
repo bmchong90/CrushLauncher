@@ -205,7 +205,7 @@ fun HomeScreen(
         fun resolve(pkgs: List<String>) = pkgs.mapNotNull { byPkg[it] }
         buildList {
             // Favorites only; the row ends in an "All apps" tile, the way to everything else.
-            add(AppSection("favorites", "Favorites", resolve(favorites)))
+            add(AppSection("favorites", "Apps", resolve(favorites)))
             if (showRecents) resolve(recents).takeIf { it.isNotEmpty() }?.let { add(AppSection("recent", "Recent", it)) }
             appRows.forEach { r -> resolve(r.packages).takeIf { it.isNotEmpty() }?.let { add(AppSection(r.id, r.name, it)) } }
         }
@@ -303,7 +303,10 @@ fun HomeScreen(
             try { listState.scrollToItem(0); break } catch (e: CancellationException) { ensureActive(); awaitFrame() }
         }
         awaitFrame()
-        if (!channelOn || runCatching { channelReq.requestFocus() }.isFailure) runCatching { firstFavorite.requestFocus() }
+        // The apps row first: from a content row the channel is no focus stop yet (it only is on the apps row and above), and a
+        // request to it would silently do nothing. Then the channel, once the apps row has focus and made it one.
+        runCatching { firstFavorite.requestFocus() }
+        if (channelOn) { awaitFrame(); awaitFrame(); runCatching { channelReq.requestFocus() } }
     }
     // Music starting while Home rests on the apps row: the channel takes the screen and the focus.
     LaunchedEffect(channelOn) { if (channelOn && focusedIndex == 0 && !inBar) { awaitFrame(); runCatching { channelReq.requestFocus() } } }
@@ -438,7 +441,7 @@ fun HomeScreen(
                     // No lap with the music channel: the first row's title stays fully below the screen.
                     layout(p.width, c.maxHeight) { p.place(0, -(lap * open.value * (1f - grow.value)).roundToInt()) }
                 }.fadeEdges({ 1f - open.value }, { docked.value }, pinLift),
-                verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap - 8.dp), // the rows' own top padding grew by 8 dp (air under the title)
+                verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap - 12.dp), // tighter than RowGap: the rows' own top padding grew by 8 dp (air under the title)
                 // The bottom padding lets even the last row reach the keyline.
                 contentPadding = PaddingValues(top = CrushSpace.L, bottom = this@BoxWithConstraints.maxHeight),
             ) {
@@ -452,7 +455,7 @@ fun HomeScreen(
                         LazyRow(
                             state = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(NestedCards) }),
                             modifier = Modifier.activeRow(active.value).focusRestorer(),
-                            contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = CrushDims.ScreenPadding, top = CrushSpace.S + 8.dp, bottom = CrushSpace.S), // top: air under the title for the enlarged tile
+                            contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = CrushDims.ScreenPadding, top = CrushSpace.S + 8.dp, bottom = CrushSpace.S + if (top) AppsRowExtra else 0.dp), // top: air under the title for the enlarged tile
                             horizontalArrangement = Arrangement.spacedBy(if (icons) CrushSpace.S else CrushSpace.M),
                         ) {
                             itemsIndexed(section.apps, key = { _, a -> a.packageName }, contentType = { _, _ -> "app" }) { i, app ->
@@ -539,8 +542,9 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        val shape = remember(row.items) { detailLines(row.items.map { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description) }) }
-                        RowDetails(on && details, shape) { focused?.let { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description) } }
+                        val shape = remember(row.items) { detailLines(row.items.map { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description, it.appPackage) }) }
+                        RowDetails(on && details, shape) { focused?.let { Details(it.title, metaLine(it.subtitle, it.time, row.title), it.description, it.appPackage) } }
+                        Spacer(Modifier.height(6.dp)) // extra air to the next content row (the list spacing stays put for the apps row)
                     }
                 }
             } }
@@ -621,6 +625,9 @@ private fun RowTitle(text: String, active: Boolean, packageName: String? = null)
 }
 
 /** Rows fade out at the top (the row above the keyline, which ends before it) and at the bottom (the rows peeking in) instead of being cut off. */
+/** The apps row keeps its own, wider gap to the content rows below: on the apps row they stay further off screen. */
+private val AppsRowExtra = 4.dp
+
 private fun Modifier.fadeEdges(peek: () -> Float, dock: () -> Float, lift: Dp = 0.dp) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithCache {
         val d = dock().coerceIn(0f, 1f) // a docked bar covers the top: nothing shows under it, the fade ends below it

@@ -1,7 +1,11 @@
 package com.crushlauncher.media
 
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.coroutines.resume
 import kotlin.math.max
 import kotlin.math.min
 
@@ -62,5 +66,45 @@ fun vividColors(pixels: IntArray, n: Int = 3): List<Color> {
         } * 60
         if (h < 0) h += 360
         Color.hsv(h, max(if (hi == 0) 0f else d / hi, 0.65f).coerceIn(0f, 1f), max(hi / 255f, 0.9f).coerceIn(0f, 1f))
+    }
+}
+
+private const val SAMPLE_MS = 3_000L
+private const val SAMPLE_W = 48
+private const val SAMPLE_H = 27
+
+/**
+ * For video wallpapers, whose pixels the app cannot read itself (a YouTube page, a TextureView): every few seconds while [active],
+ * copies this element's middle out of the window (clear of the bar above and the glow below, so the glow never feeds on itself)
+ * into a tiny bitmap and publishes its vivid colours. Nothing vivid (a dark scene, a hidden player) falls back to the album.
+ */
+@androidx.compose.runtime.Composable
+fun Modifier.sampleScreenColors(active: Boolean): Modifier {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val owner = androidx.compose.runtime.remember { Any() }
+    val area = androidx.compose.runtime.remember { arrayOfNulls<android.graphics.Rect>(1) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ScreenColors.clear(owner) } }
+    androidx.compose.runtime.LaunchedEffect(active) {
+        if (!active) { ScreenColors.clear(owner); return@LaunchedEffect } // off screen: Home's own colours (a focused card) lead
+        // The window this element is drawn in: a dialog's (full screen) or the activity's.
+        val window = generateSequence(view.parent) { it.parent }.filterIsInstance<androidx.compose.ui.window.DialogWindowProvider>().firstOrNull()?.window
+            ?: generateSequence(view.context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()?.window
+            ?: return@LaunchedEffect
+        val bmp = android.graphics.Bitmap.createBitmap(SAMPLE_W, SAMPLE_H, android.graphics.Bitmap.Config.ARGB_8888)
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        while (true) {
+            kotlinx.coroutines.delay(SAMPLE_MS)
+            val r = area[0]?.takeIf { it.width() > 0 && it.height() > 0 } ?: continue
+            val ok = kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { c ->
+                runCatching { android.view.PixelCopy.request(window, r, bmp, { c.resume(it == android.view.PixelCopy.SUCCESS) }, main) }.onFailure { c.resume(false) }
+            }
+            if (!ok) continue
+            val px = IntArray(SAMPLE_W * SAMPLE_H).also { bmp.getPixels(it, 0, SAMPLE_W, 0, 0, SAMPLE_W, SAMPLE_H) }
+            ScreenColors.publish(owner, kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { vividColors(px) })
+        }
+    }
+    return onGloballyPositioned { c ->
+        val b = c.boundsInWindow()
+        area[0] = android.graphics.Rect((b.left + b.width * 0.1f).toInt(), (b.top + b.height * 0.2f).toInt(), (b.right - b.width * 0.1f).toInt(), (b.top + b.height * 0.65f).toInt())
     }
 }

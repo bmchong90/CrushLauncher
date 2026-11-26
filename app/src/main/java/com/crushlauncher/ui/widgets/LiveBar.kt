@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -86,7 +87,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
+import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.home.IDLE_FADE_MS
 import com.crushlauncher.ui.home.wakeSwallows
 import kotlinx.coroutines.delay
@@ -162,6 +165,8 @@ class StripState {
     var inMusic = false
     /** No key for [IDLE_FADE_MS] with focus in the bar: the focused stop keeps focus but shows no highlight until the next key. */
     var asleep by mutableStateOf(false)
+    /** The tickers group is shown (pref `tickers.show`); off, the bar hugs its content and the music group widens to its title. */
+    var tickers by mutableStateOf(true)
     internal var last: String? = null
     internal val stops = HashMap<String, FocusRequester>()
 }
@@ -258,6 +263,9 @@ fun LiveBar(
     val expanded = state == BarState.Expanded
     val docked = state == BarState.Docked || (state == BarState.Hidden && scroll == BarScroll.DockThenHide)
     strip.expanded = expanded
+    val context = LocalContext.current
+    strip.tickers = remember { Prefs(context).string("tickers.show", "true") }.collectAsState("true").value == "true"
+    val hug = showStrip && !strip.tickers
     strip.focusable = state == BarState.Expanded || state == BarState.Compact
     val e = animateFloatAsState(if (expanded) 1f else 0f, CrushMotion.snap(), label = "bar-expand")
     val d = animateFloatAsState(if (docked) 1f else 0f, CrushMotion.snap(), label = "bar-dock")
@@ -288,12 +296,15 @@ fun LiveBar(
     LaunchedEffect(inside, strip.asleep) { onFocusInside(inside && !strip.asleep) }
     CompositionLocalProvider(LocalStrip provides strip, LocalMusicGlow provides glow, LocalDensity provides scaled) {
         Box(
-            modifier.fillMaxWidth()
+            (if (hug) modifier else modifier.fillMaxWidth())
                 // Halo in a layer of its own behind the bar's layer; it follows the bar's translation and is gone docked or hidden.
                 .graphicsLayer {}
                 .musicHalo(glow, shape, { (1f - d.value) * (1f - hid.value) }, { with(scaled) { val y = lerp(BarTop.toPx(), 0f, d.value); y - (y + CompactH.toPx()) * hid.value } })
                 .layout { m, c ->
-                    val p = m.measure(Constraints.fixed(c.maxWidth, lerp(CompactH.toPx(), ExpandedH.toPx(), e.value).roundToInt()))
+                    val h = lerp(CompactH.toPx(), ExpandedH.toPx(), e.value).roundToInt()
+                    // Hugging: as wide as the content, growing to the full width only while docked. Measured with a minimum width, not
+                    // intrinsics: the bar's own layouts fix their width to the incoming maximum, unbounded in an intrinsic pass (crashed).
+                    val p = if (hug) m.measure(Constraints((c.maxWidth * d.value).roundToInt(), c.maxWidth, h, h)) else m.measure(Constraints.fixed(c.maxWidth, h))
                     layout(p.width, p.height) {
                         p.placeWithLayer(0, 0) {
                             val y = lerp(BarTop.toPx(), 0f, d.value)
@@ -322,9 +333,9 @@ fun LiveBar(
                 .focusGroup(),
         ) {
             // The text sits CrushDims.ScreenPadding + L from the screen edge whatever the glass does (docked it spans the full width).
-            Row(Modifier.fillMaxSize().clipToBounds().padding(horizontal = (CrushDims.ScreenPadding + CrushSpace.L) / ts, vertical = BarInset)) {
+            Row(Modifier.then(if (hug) Modifier.fillMaxHeight() else Modifier.fillMaxSize()).clipToBounds().padding(horizontal = (CrushDims.ScreenPadding + CrushSpace.L) / ts, vertical = BarInset)) {
                 if (showStrip) {
-                    LiveStrip(Modifier.weight(1f).wrapContentHeight(Alignment.Top, unbounded = true)) // taller than the compact bar: the rest is clipped
+                    LiveStrip(Modifier.then(if (hug) Modifier else Modifier.weight(1f)).wrapContentHeight(Alignment.Top, unbounded = true)) // taller than the compact bar: the rest is clipped
                     Spacer(Modifier.width(12.dp))
                     StripDivider()
                     Spacer(Modifier.width(12.dp))

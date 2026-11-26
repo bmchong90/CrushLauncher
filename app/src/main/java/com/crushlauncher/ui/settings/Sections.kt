@@ -83,7 +83,7 @@ fun LookSettings() {
             PrefChoice("Title size", "size.title", SizeNames, indexOf = ::sizeIndex)
             PrefChoice("Text size", "size.text", SizeNames, indexOf = ::sizeIndex)
             PrefChoice("Card size", "size.cards", SizeNames, indexOf = ::sizeIndex)
-            PrefChoice("App row style", "apps.style", listOf("Cards" to "cards", "Icons" to "icons"), description = "Favorites, recent and custom rows.")
+            PrefChoice("App row style", "apps.style", listOf("Cards" to "cards", "Icons" to "icons"), description = "Apps, recent and custom rows.")
             nav.Link("wallpaper", "Wallpaper", active?.name ?: "Custom image", "Behind Home when there is no artwork.")
         }
     }
@@ -150,6 +150,7 @@ fun HomeSettings(allApps: List<AppEntry>) {
                 PrefChoice("Clock", "clock.24h", listOf("12 hour" to "false", "24 hour" to "true"))
                 nav.Link("city", "City", city.ifBlank { "Not set" }, null)
                 PrefChoice("Temperature unit", "weather.unit", listOf("°C" to "C", "°F" to "F"), indexOf = { if (it.isNullOrEmpty()) (if (defaultUnit() == "F") 1 else 0) else if (it == "F") 1 else 0 })
+                SwitchRow("tickers.show", "Stocks in the bar", "Off: the bar shrinks to fit.")
                 nav.Link("tickers", "Tickers", "$tickers")
             }
             GroupLabel("Content")
@@ -159,12 +160,12 @@ fun HomeSettings(allApps: List<AppEntry>) {
             PrefChoice("Above the rows", "home.openArea", listOf("Article" to "headlines", "Empty" to "empty"))
             GroupLabel("Apps")
             SwitchRow("home.showRecents", "Recent apps", null)
-            ActionRow("Clear favorites", { clearing = true }, value = "${favorites.size}", chevron = false, enabled = favorites.isNotEmpty())
+            ActionRow("Clear Apps row", { clearing = true }, value = "${favorites.size}", chevron = false, enabled = favorites.isNotEmpty())
             nav.Link("hidden", "Hidden apps", "${hidden.size}")
             nav.Link("custom", "Custom rows", "${rows.size}")
         }
     }
-    if (clearing) ConfirmDialog("Clear all favorites?", { scope.launch { prefs.setFavorites(emptyList()) } }, { clearing = false })
+    if (clearing) ConfirmDialog("Clear the Apps row?", { scope.launch { prefs.setFavorites(emptyList()) } }, { clearing = false })
 }
 
 @Composable

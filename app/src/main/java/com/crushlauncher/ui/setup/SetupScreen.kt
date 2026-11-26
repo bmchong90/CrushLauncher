@@ -58,11 +58,16 @@ import com.crushlauncher.ui.theme.overallIndex
 import com.crushlauncher.media.SPOTIFY_GUIDE
 import com.crushlauncher.media.openNotificationAccess
 import com.crushlauncher.ui.widgets.CityPicker
+import com.crushlauncher.ui.widgets.DEFAULT_TICKERS
+import com.crushlauncher.ui.widgets.Ticker
+import com.crushlauncher.ui.widgets.parseTickers
 import com.crushlauncher.ui.widgets.defaultUnit
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
-/** First-run setup: four short, skippable screens. Preferences are written as you go; Done only sets "setup.done". */
+/** First-run setup: a few short, skippable screens. Preferences are written as you go; Done only sets "setup.done". */
 @Composable
 fun SetupScreen(onDone: () -> Unit) {
     val context = LocalContext.current
@@ -98,7 +103,7 @@ fun SetupScreen(onDone: () -> Unit) {
                 ) { s ->
                     val start = remember { FocusRequester() }
                     var focusIn by remember { mutableStateOf(false) }
-                    // Step 1 starts on the city Search button (the field would pop up the TV keyboard); the music step starts on the chosen source.
+                    // Step 1 starts on the city Search button (the field would pop up the TV keyboard); the music and stocks steps start on the chosen option.
                     // A step with nothing to focus (Listings once access is allowed) falls back to Next.
                     LaunchedEffect(Unit) {
                         runCatching { (if (s == SetupStep.Location) citySearch else start).requestFocus() }
@@ -107,11 +112,12 @@ fun SetupScreen(onDone: () -> Unit) {
                     }
                     Column(
                         Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()).onFocusChanged { focusIn = it.hasFocus }
-                            .then(if (s == SetupStep.Music) Modifier else Modifier.focusRequester(start)).focusGroup(),
+                            .then(if (s == SetupStep.Music || s == SetupStep.Stocks) Modifier else Modifier.focusRequester(start)).focusGroup(),
                         verticalArrangement = Arrangement.spacedBy(CrushSpace.S),
                     ) {
                         when (s) {
                             SetupStep.Location -> LocationStep(citySearch)
+                            SetupStep.Stocks -> StocksStep(start)
                             SetupStep.Listings -> ListingsStep()
                             SetupStep.Music -> MusicStep(start)
                             SetupStep.Look -> LookStep()
@@ -172,6 +178,48 @@ private fun LocationStep(searchFocus: FocusRequester) {
     PillChoice("Temperature", listOf("°C" to "C", "°F" to "F"), unit, setUnit)
     PillChoice("Clock", listOf("12 h" to "false", "24 h" to "true"), h24, setH24)
 }
+
+@Composable
+private fun StocksStep(start: FocusRequester) {
+    val (show, setShow) = pref("tickers.show", "-")
+    val (raw, setRaw) = pref("tickers.symbols", "")
+    Heading("Stocks in the top bar?", "Prices next to the clock. Optional.")
+    val options = listOf("Show them" to "true", "Not now" to "false")
+    val focusOn = if (show == "false") "false" else "true"
+    options.forEach { (label, value) ->
+        CrushListItem(
+            selected = show == value,
+            onClick = { setShow(value) },
+            headlineContent = { Text(label, fontSize = CrushType.Label) },
+            modifier = if (focusOn == value) Modifier.focusRequester(start) else Modifier,
+            trailingContent = { if (show == value) Text("Selected", fontSize = CrushType.Label) },
+        )
+    }
+    // Under the choices, not after the list: the step scrolls, and a note at the end was out of view.
+    Text("Change or hide them later in Settings > Home > Live strip > Stocks in the bar.", fontSize = CrushType.Label, color = CrushColors.TextDim)
+    if (show == "true") {
+        val chosen = parseTickers(raw)
+        (DEFAULT_TICKERS + SETUP_PICKS + chosen).distinctBy { it.symbol }.forEach { t ->
+            val on = chosen.any { it.symbol == t.symbol }
+            CrushListItem(
+                selected = on,
+                onClick = { setRaw(Json.encodeToString(if (on) chosen.filter { it.symbol != t.symbol } else chosen + t)) },
+                headlineContent = { Text("${t.label} (${t.symbol})", fontSize = CrushType.Label) },
+                trailingContent = { if (on) Text("Shown", fontSize = CrushType.Label) },
+            )
+        }
+    }
+}
+
+/** A few popular extras to pick from in setup (more can be searched in Settings); more than fit turn the bar's stocks into a slow ticker. */
+private val SETUP_PICKS = listOf(
+    Ticker("ETH-USD", "ETH"),
+    Ticker("^DJI", "Dow"),
+    Ticker("AAPL", "Apple"),
+    Ticker("NVDA", "Nvidia"),
+    Ticker("MSFT", "Microsoft"),
+    Ticker("TSLA", "Tesla"),
+)
 
 @Composable
 private fun ListingsStep() {

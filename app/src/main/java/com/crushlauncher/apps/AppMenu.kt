@@ -174,12 +174,12 @@ fun AppMenu(app: AppEntry, onMove: (() -> Unit)? = null, fromRow: AppRow? = null
     CrushDialog(app.label, onDismiss, icon = {
         art?.let { Image(it.image, null, Modifier.height(36.dp).aspectRatio(it.image.width.toFloat() / it.image.height).clip(RoundedCornerShape(8.dp))) }
     }) {
-        if (idx < 0) Item("Add to favorites") { editFavorites { toggleFavorite(it, pkg) }; onDismiss() }
+        if (idx < 0) Item("Add to Apps row") { editFavorites { toggleFavorite(it, pkg) }; onDismiss() }
         if (onMove != null) Item("Move") { onDismiss(); onMove() }
         Item("Add to row", req = rowReq) { mode = Mode.Rows }
         Item("App info") { start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))) }
         DialogGap()
-        if (idx >= 0) Item("Remove from favorites", destructive = true) { editFavorites { toggleFavorite(it, pkg) }; onDismiss() }
+        if (idx >= 0) Item("Remove from Apps row", destructive = true) { editFavorites { toggleFavorite(it, pkg) }; onDismiss() }
         if (fromRow != null) Item("Remove from ${fromRow.name}", destructive = true) {
             scope.launch { prefs.setAppRows(toggleInRow(prefs.appRows.first(), fromRow.id, pkg)) }
             onDismiss()

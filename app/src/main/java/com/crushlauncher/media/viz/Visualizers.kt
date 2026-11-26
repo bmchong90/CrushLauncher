@@ -21,7 +21,8 @@ object Visualizers {
     val all: List<Viz> = listOf(
         Viz("magazine", "Drift Mag Archive") { l, p, m -> MagazineViz(l, p, m) },
         Viz("drive", "City drive") { _, _, m -> VideoWallViz(m) },
-        Viz("walks", "Night walks") { _, _, m -> YouTubeWallViz(m) },
+        Viz("walks", "Night walks") { _, _, m -> YouTubeWallViz(WalkVideos, m) },
+        Viz("celsius", "Ryan Celsius") { _, _, m -> YouTubeWallViz(CelsiusVideos, m) },
         Viz("aurora", "Aurora") { l, p, m -> Visualizer(m.fillMaxSize(), l, p) },
     )
 

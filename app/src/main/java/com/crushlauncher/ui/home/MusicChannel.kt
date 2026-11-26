@@ -87,6 +87,7 @@ import com.crushlauncher.ui.theme.dialogEntry
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.media.Music
 import com.crushlauncher.media.MusicActive
+import com.crushlauncher.media.MusicBackdrop
 import com.crushlauncher.media.rememberAudioLevels
 import com.crushlauncher.media.viz.DEFAULT_ISSUE
 import com.crushlauncher.media.viz.DEFAULT_ISSUES
@@ -136,6 +137,9 @@ private val HintH = 26.dp // the name line under them
 private const val LOOK_ALPHA = 0.85f // sits behind the UI in the channel; full screen shows it at full strength
 private val NextIssue = icon("next-issue", "M6,6l6,6l-6,6 M13,6l6,6l-6,6")
 private val Cycle = icon("cycle", "M19,12a7,7 0 0,0 -12,-4.9 M6.5,3.5v3.8h3.8", "M5,12a7,7 0 0,0 12,4.9 M17.5,20.5v-3.8h-3.8")
+// A low wave on a baseline: the bottom glow; struck through while it is off.
+private val Glow = icon("glow", "M3,19h18", "M4,15c3,-5 5,-5 8,-2s5,3 8,-2")
+private val GlowOff = icon("glow-off", "M3,19h18", "M4,15c3,-5 5,-5 8,-2s5,3 8,-2", "M5,5l14,14")
 private val Sun = icon("sun", "M12,8.5a3.5,3.5 0 1,0 0.01,0z", "M12,2.5v2 M12,19.5v2 M2.5,12h2 M19.5,12h2 M5.3,5.3l1.4,1.4 M17.3,17.3l1.4,1.4 M5.3,18.7l1.4,-1.4 M17.3,6.7l1.4,-1.4")
 
 /** Shows at once when music plays, hides only after it has been silent for [holdMs]: a track change never flaps it. */
@@ -208,7 +212,7 @@ private fun WallDetails(vizId: String, modifier: Modifier = Modifier) {
     val tube by com.crushlauncher.media.viz.TubeCaption.info.collectAsState()
     val lines = when (vizId) {
         "magazine" -> mag?.let { listOfNotNull(it.title, it.published).joinToString(" · ") to "driftmagarchive.com" }
-        "walks" -> tube?.let { (title, channel) -> title to listOf(channel, "YouTube").filter(String::isNotBlank).joinToString(" · ") }
+        "walks", "celsius" -> tube?.let { (title, channel) -> title to listOf(channel, "YouTube").filter(String::isNotBlank).joinToString(" · ") }
         else -> null
     }
     Crossfade(lines, modifier, animationSpec = tween(SWITCH_MS), label = "details") { l ->
@@ -312,6 +316,7 @@ private fun ControlRow(
     next: () -> Unit, onSettings: () -> Unit, onFull: (() -> Unit)?, onUp: () -> Unit, onDown: () -> Unit, modifier: Modifier = Modifier,
     leaveLeft: Boolean = false, // LEFT on the chip leaves the row (full screen: to the music card) instead of staying put
     fullBtn: FocusRequester = remember { FocusRequester() },
+    glowBtn: Boolean = false, // full screen: a button that turns the bottom glow (Settings' album-colour glow) on and off
 ) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
@@ -320,6 +325,7 @@ private fun ControlRow(
     val tipCenters = remember { mutableMapOf<String, Float>() } // each control's centre x in the row
     val tipX = remember { Animatable(-1f) }
     val sunPref by remember { prefs.string(K_DIM, "low") }.collectAsState("low")
+    val glowOn = remember { prefs.string(K_GLOW, "true") }.collectAsState("true").value == "true"
     Column(modifier, verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
             Row(Modifier.onPreviewKeyEvent { e ->
                 val first = hint == WALL; val last = hint == SUN
@@ -338,6 +344,8 @@ private fun ControlRow(
                 if (onFull != null) LabeledIcon(CrushIcons.Fullscreen, "Full screen", onFull, hidden, Modifier.focusRequester(fullBtn).then(at("Full screen")), seen)
                 val issueCount by MagazineCaption.issues.collectAsState()
                 if (vizId == "magazine" && issueCount > 1) LabeledIcon(NextIssue, "Next issue", { MagazineCaption.skip.value++ }, hidden, at("Next issue"), seen)
+                if (glowBtn) LabeledIcon(if (glowOn) Glow else GlowOff, "Bottom glow", { scope.launch { prefs.setString(K_GLOW, (!glowOn).toString()) } },
+                    hidden, at(GLOW), { _, on -> if (on) hint = GLOW else if (hint == GLOW) hint = null })
                 // OK steps through the dim levels; the line under the buttons names the new one at once.
                 val at = DIM_CHOICES.indexOfFirst { it.second == sunPref }.takeIf { it >= 0 } ?: 1
                 LabeledIcon(Sun, "Dimmer", {
@@ -361,12 +369,15 @@ private fun ControlRow(
                     Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         repeat(3) { i -> Box(Modifier.size(4.dp).background(if (i < lit) CrushColors.Text else CrushColors.Text.copy(alpha = 0.25f), CircleShape)) }
                     }
-                } else if (h != null) Text(h, fontSize = CrushType.Caption, color = CrushColors.Text, maxLines = 1)
+                } else if (h == GLOW) Text(if (glowOn) "Bottom glow on" else "Bottom glow off", fontSize = CrushType.Caption, color = CrushColors.Text, maxLines = 1)
+                else if (h != null) Text(h, fontSize = CrushType.Caption, color = CrushColors.Text, maxLines = 1)
             }
     }
 }
 
 private const val SUN = "\u0000sun" // marks the dim button, whose label follows the pref
+private const val GLOW = "\u0000glow" // marks the glow button, whose label follows the pref
+private const val K_GLOW = "music.tintBackdrop" // the same switch as Settings' "Album-colour glow"
 private const val WALL = "Next wallpaper" // the chip: first in the row
 
 
@@ -441,6 +452,7 @@ private fun ChannelFull(vizId: String, switch: (Int) -> Unit, onBack: () -> Unit
         }.focusable()) {
             VizStage(vizId, Modifier.fillMaxSize())
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.3f).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))))
+            MusicBackdrop(Modifier.fillMaxSize()) // the bottom glow, as on Home; nothing while it is switched off
             // Left: the music card, growing upwards from the bottom edge.
             Box(Modifier.align(Alignment.BottomStart).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.L)) {
                 MusicCard(card, chip, active, { onBack(); PlayerNav.open() })
@@ -450,7 +462,7 @@ private fun ChannelFull(vizId: String, switch: (Int) -> Unit, onBack: () -> Unit
                 .graphicsLayer { alpha = shown; translationY = (1f - shown) * 8.dp.toPx() },
                 horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
                 WallDetails(vizId, Modifier.width(320.dp).height(ButtonH))
-                ControlRow(vizId, !active, chip, gear, { switch(1) }, { settings = true }, null, { runCatching { card.requestFocus() } }, {}, Modifier.width(IntrinsicSize.Max), leaveLeft = true)
+                ControlRow(vizId, !active, chip, gear, { switch(1) }, { settings = true }, null, { runCatching { card.requestFocus() } }, {}, Modifier.width(IntrinsicSize.Max), leaveLeft = true, glowBtn = true)
             }
         }
         if (settings) ChannelSettings(vizId, { settings = false; scope.launch { delay(300); runCatching { gear.requestFocus() } } }) { scope.launch { prefs.setString(K_VIZ, it) } }

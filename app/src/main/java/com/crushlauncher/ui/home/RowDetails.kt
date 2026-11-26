@@ -16,6 +16,13 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import com.crushlauncher.apps.rememberAppIcon
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,15 +59,16 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /** What sits under the focused card: a title, one dim meta line, a short description. Any part may be missing. */
-data class Details(val title: String, val meta: String?, val body: String?)
+data class Details(val title: String, val meta: String?, val body: String?, val appPackage: String? = null)
 
 /** The lines a row's details can need beyond the title: one meta line, up to [body] description lines. */
 data class DetailShape(val meta: Boolean, val body: Int)
 
 fun detailLines(items: List<Details>) = DetailShape(items.any { !it.meta.isNullOrEmpty() }, if (items.any { !it.body.isNullOrEmpty() }) 2 else 0)
 
-private val BELOW =CrushSpace.L // air between the active row and the next one
-private val SMALL = 13.sp // meta and description
+private val BELOW = 20.dp // air under the details text, before the next row
+private val ABOVE = CrushSpace.Xs // details text sits close under the focused card (the row's own 14 dp bottom padding holds the scaled card)
+private val SMALL = 12.sp // meta and description
 private const val LINE = 1.25f // every details text uses this line height, so the block's height can be worked out
 private fun TextUnit.line() = (value * LINE).sp
 
@@ -90,7 +98,7 @@ private fun DetailsBlock(active: Boolean, shape: DetailShape, details: () -> Det
         if (d != null) { if (shown != null) delay(80); shown = d }
     }
     val title = LocalSizes.current.title * 0.72f // quieter than a headline: the card itself is the subject
-    val height = with(LocalDensity.current) { (title.value * LINE + SMALL.value * LINE * ((if (shape.meta) 1 else 0) + shape.body)).sp.toDp() } + CrushSpace.Xs + CrushSpace.M + BELOW
+    val height = with(LocalDensity.current) { (title.value * LINE + SMALL.value * LINE * ((if (shape.meta) 1 else 0) + shape.body)).sp.toDp() } + CrushSpace.Xs + ABOVE + BELOW
     Column(
         Modifier.fillMaxWidth()
             .clipToBounds() // before the layout, so it clips to the animated size
@@ -100,13 +108,20 @@ private fun DetailsBlock(active: Boolean, shape: DetailShape, details: () -> Det
                 layout(p.width, h) { p.place(0, 0) }
             }
             .graphicsLayer { alpha = open.value }
-            .height(height).padding(start = CrushDims.ScreenPadding, top = CrushSpace.M),
+            .height(height).padding(start = CrushDims.ScreenPadding, top = ABOVE),
     ) {
-        Crossfade(shown, Modifier.fillMaxWidth(0.6f), animationSpec = tween(130, easing = CrushMotion.Ease), label = "details-text") { s ->
-            if (s != null) Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs / 2)) {
-                Text(s.title, fontSize = title, lineHeight = title.line(), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                s.meta?.let { Text(it, fontSize = SMALL, lineHeight = SMALL.line(), color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                s.body?.let { Text(it, fontSize = SMALL, lineHeight = SMALL.line(), color = CrushColors.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        Row(Modifier.fillMaxWidth(0.6f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S + 2.dp)) {
+            // Outside the text's cross-fade: cards of one app keep the same icon, so it holds still while the text changes.
+            val icon = rememberAppIcon(shown?.appPackage)
+            Crossfade(icon, animationSpec = tween(130, easing = CrushMotion.Ease), label = "details-icon") { i ->
+                if (i != null) Image(i, null, Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)))
+            }
+            Crossfade(shown, Modifier.weight(1f), animationSpec = tween(130, easing = CrushMotion.Ease), label = "details-text") { s ->
+                if (s != null) Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs / 2)) {
+                    Text(s.title, fontSize = title, lineHeight = title.line(), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    s.meta?.let { Text(it, fontSize = SMALL, lineHeight = SMALL.line(), color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    s.body?.let { Text(it, fontSize = SMALL, lineHeight = SMALL.line(), color = CrushColors.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                }
             }
         }
     }
