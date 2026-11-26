@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawscope.clipPath
 import com.crushlauncher.ui.theme.drawDitheredRect
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.util.lerp
 import androidx.compose.runtime.mutableFloatStateOf
@@ -280,44 +282,93 @@ fun strongHit(prev: Float, bass: Float, beat: Float, bassAvg: Float, dtSec: Floa
     return maxOf(trig, prev - dtSec.coerceIn(0f, 0.1f) / 0.8f)
 }
 
-private const val BLOBS = 5
-private val BLOB_PHASE = floatArrayOf(0.03f, 0.22f, 0.41f, 0.63f, 0.84f)
-private val BLOB_SPEED = floatArrayOf(0.006f, -0.009f, 0.012f, -0.005f, 0.008f) // turns per second along the outline
-private val BLOB_RATE = floatArrayOf(0.31f, 0.47f, 0.23f, 0.61f, 0.39f) // rad/s of each blob's own swell
+private const val HALO_POINTS = 240
+private const val HALO_REPEATS = 5
+private const val SEAM = 0.08f
+
+/** Frequency position (0 low .. 1 high) of [u] (0..1 around the outline) when the sweep repeats [repeats] times. */
+internal fun stretchPos(u: Float, repeats: Int): Float { val x = u * repeats; return x - kotlin.math.floor(x) }
 
 /**
- * Soft light bleeding out from behind the bar's outline: five blobs drift slowly along it and swell at their own rates;
- * only a strong bass hit lifts them (more alpha, more reach) for a moment. Draw only, drawn behind the glass and clipped
- * out of the glass's own shape, so it is an edge glow and never shows through the fill. Put it on a
- * node with its own layer; [fade] (0..1, e.g. 0 while docked or hidden) and [yShift] (px) are read in the draw phase.
+ * Level at [u] around the outline: the [bands] (low to high, first [n] used) interpolated across each stretch. Over the last
+ * [SEAM] of a stretch it blends into the first band's level, which is where the next stretch starts, so there is no step.
+ */
+internal fun spectrumLevel(u: Float, repeats: Int, bands: FloatArray, n: Int = bands.size): Float {
+    fun at(p: Float): Float {
+        val x = p.coerceIn(0f, 1f) * (n - 1)
+        val i = x.toInt().coerceAtMost(n - 2)
+        return bands[i] + (bands[i + 1] - bands[i]) * (x - i)
+    }
+    val p = stretchPos(u, repeats)
+    if (p <= 1f - SEAM) return at(p)
+    val w = ((p - (1f - SEAM)) / SEAM).coerceIn(0f, 1f)
+    return at(p) + (at(0f) - at(p)) * (w * w * (3f - 2f * w))
+}
+
+/** Outward reach in dp: [quiet] at level 0 up to [full] at level 1. */
+internal fun haloReach(level: Float, quiet: Float = 6f, full: Float = 34f) = quiet + (full - quiet) * level.coerceIn(0f, 1f)
+
+/**
+ * Spectrum glow wrapped around the bar's outline: the frequency axis (low to high) runs five times around it, each point with
+ * its own attack/release level. A triangle strip with a colour per vertex (transparent just inside the outline, the glow's alpha
+ * on it, transparent at the outer reach), so it feathers away behind the glass instead of being clipped. Draw only, drawn
+ * behind the glass; [fade] (0..1) and [yShift] (px) are read in the draw phase. The mesh and paint are reused every frame.
  */
 fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift: () -> Float): Modifier = drawWithCache {
     val o = shape.createOutline(size, layoutDirection, this) as Outline.Rounded
-    val body = Path().apply { addRoundRect(o.roundRect) }
-    val measure = PathMeasure().apply { setPath(body, true) }
+    val measure = PathMeasure().apply { setPath(Path().apply { addRoundRect(o.roundRect) }, true) }
     val len = measure.length
-    val brushes = listOf(softBrush(glow.c1.value), softBrush(glow.c2.value))
-    val rest = 24.dp.toPx(); val swell = 40.dp.toPx(); val peak = 60.dp.toPx()
+    val n = HALO_POINTS
+    val px = FloatArray(n); val py = FloatArray(n); val nx = FloatArray(n); val ny = FloatArray(n)
+    val cx = size.width / 2f; val cy = size.height / 2f
+    for (i in 0 until n) {
+        val d = len * i / n
+        val p = measure.getPosition(d); val tg = measure.getTangent(d)
+        var x = tg.y; var y = -tg.x
+        if (x * (p.x - cx) + y * (p.y - cy) < 0f) { x = -x; y = -y } // point away from the centre
+        px[i] = p.x; py[i] = p.y; nx[i] = x; ny[i] = y
+    }
+    val verts = FloatArray(n * 6); val cols = IntArray(n * 3)
+    val idx = ShortArray(n * 12)
+    var m = 0
+    for (i in 0 until n) { val j = (i + 1) % n; for (r in 0..1) {
+        val a = 3 * i + r; val b = a + 1; val c = 3 * j + r; val d = c + 1
+        for (v in intArrayOf(a, b, c, b, d, c)) idx[m++] = v.toShort()
+    } }
+    val own = FloatArray(n); val bands = FloatArray(BAR_BANDS)
+    val paint = android.graphics.Paint().apply { isDither = true }
+    val inner = 10.dp.toPx(); val dens = density
+    var last = -1f
     onDrawBehind {
         val f = glow.halo.value * fade()
         if (f <= 0.003f || len <= 0f) return@onDrawBehind
-        val l = glow.levels()
         val t = glow.time.value
+        val dt = if (last < 0f) 1f else t - last
+        last = t
+        val raw = glow.raw()
+        val nb = if (raw.bands.size == BAR_BANDS) { for (k in 0 until BAR_BANDS) bands[k] = raw.bands[k]; BAR_BANDS }
+        else { bands[0] = raw.bass; bands[1] = raw.lowMid; bands[2] = raw.highMid; bands[3] = raw.treble; 4 }
         val hit = glow.hit()
+        val c1 = glow.c1.value; val c2 = glow.c2.value
+        val twoPi = 2f * PI.toFloat()
+        for (i in 0 until n) {
+            val u = i / n.toFloat()
+            val ripple = 1f + 0.25f * sin(twoPi * 3f * u - t * 1.1f)
+            own[i] = attackRelease(own[i], (spectrumLevel(u, HALO_REPEATS, bands, nb) * 1.5f).coerceIn(0f, 1f), dt)
+            val lvl = (own[i] * ripple + 0.3f * hit).coerceIn(0f, 1f)
+            val reach = haloReach(lvl) * dens
+            val c = lerp(c1, c2, 0.5f + 0.5f * sin(twoPi * u + t * 0.15f))
+            val a = ((0.10f + 0.30f * lvl) * f).coerceIn(0f, 1f)
+            val k = 6 * i
+            verts[k] = px[i] - nx[i] * inner; verts[k + 1] = py[i] - ny[i] * inner
+            verts[k + 2] = px[i]; verts[k + 3] = py[i]
+            verts[k + 4] = px[i] + nx[i] * reach; verts[k + 5] = py[i] + ny[i] * reach
+            cols[3 * i] = c.copy(alpha = 0f).toArgb()
+            cols[3 * i + 1] = c.copy(alpha = a).toArgb()
+            cols[3 * i + 2] = c.copy(alpha = 0f).toArgb()
+        }
         translate(0f, yShift()) {
-            // Only outside the glass: the body is cut out, so nothing shows through the see-through fill.
-            clipPath(body, ClipOp.Difference) {
-                for (i in 0 until BLOBS) {
-                    val u = ((BLOB_PHASE[i] + t * BLOB_SPEED[i]) % 1f + 1f) % 1f
-                    val s = 0.5f + 0.5f * sin(t * BLOB_RATE[i] + i * 2.1f)
-                    val r = lerp(lerp(rest, swell, s), peak, hit) / 1000f
-                    val a = (0.10f + 0.06f * s + 0.04f * l.bass.coerceIn(0f, 1f)).let { it + (0.35f - it) * hit } * f
-                    val p = measure.getPosition(u * len)
-                    translate(p.x, p.y) {
-                        scale(r * 1.5f, r, Offset.Zero) { drawDitheredCircle(brushes[i % 2], 1000f, Offset.Zero, alpha = a) }
-                    }
-                }
-            }
+            drawContext.canvas.nativeCanvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, verts.size, verts, 0, null, 0, cols, 0, idx, 0, idx.size, paint)
         }
     }
 }
