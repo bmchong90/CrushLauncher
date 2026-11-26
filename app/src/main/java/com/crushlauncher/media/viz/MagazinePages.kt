@@ -1,24 +1,38 @@
 package com.crushlauncher.media.viz
 
-internal const val MAX_PAGES = 160
-
+/** The setting's untouched value; it means "play the default list". */
 internal const val DEFAULT_ISSUE = "https://driftmagarchive.com/drift-tengoku/2006-11/"
+internal val DEFAULT_ISSUES = listOf(
+    DEFAULT_ISSUE,
+    "https://driftmagarchive.com/drift-tengoku/2004-09/",
+    "https://driftmagarchive.com/drift-tengoku/2003-10/",
+    "https://driftmagarchive.com/drift-tengoku/1999-02/",
+    "https://driftmagarchive.com/drift-tengoku/1997-05/",
+)
 private const val SITE = "https://driftmagarchive.com"
 private val PAGE = Regex("""/media/issues/([^/"'\s<>]+)/pages/(\d+)\.webp""")
+private val PAGE_LINK = Regex("""/[^/"'\s<>]+/\d{4}-\d{2}/page-(\d+)/""")
+
+/** Issues to play, in order and looping: the default five, or just the one the user set. */
+internal fun issuePlaylist(setting: String) = if (setting.isBlank() || setting == DEFAULT_ISSUE) DEFAULT_ISSUES else listOf(setting)
+
+/** Left and right page of spread [index] when read right to left: the cover alone on the left, then the earlier page on the right and the next on the left. */
+internal fun sides(spread: List<Int>, index: Int): Pair<Int?, Int?> =
+    if (index == 0) spread.firstOrNull() to null else spread.getOrNull(1) to spread.firstOrNull()
 
 /** Only the archive's own pages are fetched: the setting is free text. */
 internal fun isIssueUrl(url: String) = Regex("""^https://(www\.)?driftmagarchive\.com/\S+$""").matches(url.trim())
 
 /**
- * Absolute URLs of the issue's first [max] page images, in page order, or empty when the HTML has no page image.
- * The issue page may list only the cover; the other pages follow the same pattern, so they are derived from it.
+ * Absolute URLs of every page image of the issue, in page order, or empty when the HTML has no page image.
+ * The page count is the highest N of the `/<mag>/<yyyy-mm>/page-N/` links; the images follow one numbering pattern.
  */
-internal fun pageUrls(html: String, max: Int = MAX_PAGES): List<String> {
+internal fun pageUrls(html: String): List<String> {
     val found = PAGE.findAll(html).toList()
     val slug = found.firstOrNull()?.groupValues?.get(1) ?: return emptyList()
-    val listed = found.filter { it.groupValues[1] == slug }.map { it.groupValues[2].toInt() }.distinct().sorted()
-    val numbers = if (listed.size > 1) listed.take(max) else (1..max).toList()
-    return numbers.map { "$SITE/media/issues/$slug/pages/${it.toString().padStart(4, '0')}.webp?release=issues-$slug" }
+    val count = (PAGE_LINK.findAll(html).map { it.groupValues[1] } + found.filter { it.groupValues[1] == slug }.map { it.groupValues[2] })
+        .mapNotNull { it.toIntOrNull() }.maxOrNull() ?: return emptyList()
+    return (1..count).map { "$SITE/media/issues/$slug/pages/${it.toString().padStart(4, '0')}.webp?release=issues-$slug" }
 }
 
 /** Page indexes per spread: the cover alone, then facing pairs (a last odd page stands alone). */
@@ -26,6 +40,7 @@ internal fun spreads(pages: Int): List<List<Int>> =
     if (pages <= 0) emptyList() else listOf(listOf(0)) + (1 until pages).chunked(2)
 
 internal const val SPREAD_MS = 30_000L
+internal const val COVER_MS = 5_000L
 internal const val SHEET_SCALE = 1.08f // the spread is a little larger than the screen: room to drift
 
 /** Drift direction of spread [n], cycling down, right, up, left: the sheet moves by this sign along each axis. */

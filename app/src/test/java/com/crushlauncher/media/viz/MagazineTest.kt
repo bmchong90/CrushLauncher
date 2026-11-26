@@ -9,14 +9,14 @@ import org.junit.Test
 class MagazineTest {
     private fun img(slug: String, n: String) = """<img src="/media/issues/$slug/pages/$n.webp?release=issues-$slug" alt="">"""
 
-    @Test fun listedPagesAreUsedInOrderAndCapped() {
-        val html = "<p>x</p>" + (1..12).reversed().joinToString("") { img("a-v1", it.toString().padStart(4, '0')) } + img("a-v1", "0003")
+    private fun link(n: Int) = """<a href="/drift-tengoku/2006-11/page-$n/">$n</a>"""
+
+    @Test fun everyPageOfTheIssueIsUsed() {
+        val html = img("a-v1", "0001") + (1..284).joinToString("") { link(it) } + link(3)
         val urls = pageUrls(html)
-        assertEquals(12, urls.size)
+        assertEquals(284, urls.size)
         assertEquals("https://driftmagarchive.com/media/issues/a-v1/pages/0001.webp?release=issues-a-v1", urls.first())
-        assertTrue(urls.last().contains("/0012.webp"))
-        assertEquals(5, pageUrls(html, 5).size)
-        assertEquals(160, MAX_PAGES)
+        assertEquals("https://driftmagarchive.com/media/issues/a-v1/pages/0284.webp?release=issues-a-v1", urls.last())
     }
 
     @Test fun driftCyclesDownRightUpLeft() {
@@ -63,11 +63,18 @@ class MagazineTest {
         assertEquals(IssueInfo("Drift Tengoku · 2006-11", null), issueInfo("<p>no title</p>", "https://driftmagarchive.com/drift-tengoku/2006-11/"))
     }
 
-    @Test fun coverOnlyDerivesThePages() {
-        val urls = pageUrls("<div>${img("b-2006-11-v1", "0001")}</div>")
-        assertEquals(MAX_PAGES, urls.size)
-        assertTrue(urls.last().contains("/0160.webp"))
-        assertEquals("https://driftmagarchive.com/media/issues/b-2006-11-v1/pages/0005.webp?release=issues-b-2006-11-v1", urls[4])
+    @Test fun readsRightToLeft() {
+        val all = spreads(6) // [0] [1,2] [3,4] [5]
+        assertEquals(0 to null, sides(all[0], 0)) // cover alone on the left
+        assertEquals(2 to 1, sides(all[1], 1)) // (left, right): earlier page on the right
+        assertEquals(4 to 3, sides(all[2], 2))
+        assertEquals(null to 5, sides(all[3], 3)) // last odd page alone on the right
+    }
+
+    @Test fun playlistIsFiveIssuesUnlessCustom() {
+        assertEquals(5, issuePlaylist(DEFAULT_ISSUE).size)
+        assertEquals(DEFAULT_ISSUE, issuePlaylist(DEFAULT_ISSUE).first())
+        assertEquals(listOf("https://driftmagarchive.com/x/"), issuePlaylist("https://driftmagarchive.com/x/"))
     }
 
     @Test fun noPageImageGivesNothing() {

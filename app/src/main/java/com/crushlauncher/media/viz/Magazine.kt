@@ -89,9 +89,6 @@ private val Look = ColorFilter.colorMatrix(ColorMatrix().apply {
     timesAssign(ColorMatrix(floatArrayOf(.88f, 0f, 0f, 0f, 0f, 0f, .88f, 0f, 0f, 0f, 0f, 0f, .88f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
 })
 
-/** Left and right page of a spread (the cover sits on the right, as in a real magazine); null where there is none. */
-private fun sides(spread: List<Int>, index: Int) = if (index == 0) null to spread.firstOrNull() else spread.getOrNull(0) to spread.getOrNull(1)
-
 /**
  * Facing pages of a magazine issue, slowly panned, turning now and then. Pages come from the issue set in
  * "music.magazine.issue" (the archive's own scans, fetched lazily and cached on disk by Coil, never stored anywhere
@@ -100,7 +97,10 @@ private fun sides(spread: List<Int>, index: Int) = if (index == 0) null to sprea
 @Composable
 fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val issue by remember { Prefs(context).string("music.magazine.issue", DEFAULT_ISSUE) }.collectAsState(DEFAULT_ISSUE)
+    val setting by remember { Prefs(context).string("music.magazine.issue", DEFAULT_ISSUE) }.collectAsState(DEFAULT_ISSUE)
+    val issues = remember(setting) { issuePlaylist(setting) }
+    var at by remember(issues) { mutableIntStateOf(0) }
+    val issue = issues[at]
     val fetched by produceState<Pair<List<String>, IssueInfo?>?>(null, issue) {
         value = null
         value = withContext(Dispatchers.IO) {
@@ -109,7 +109,11 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
     }
     val list = fetched?.first.orEmpty()
     val loaded = fetched
-    LaunchedEffect(loaded) { if (loaded != null) MagazineCaption.info.value = loaded.second.takeIf { loaded.first.isNotEmpty() } }
+    LaunchedEffect(loaded) {
+        if (loaded == null) return@LaunchedEffect
+        MagazineCaption.info.value = loaded.second.takeIf { loaded.first.isNotEmpty() }
+        if (loaded.first.isEmpty() && issues.size > 1) { delay(5_000); at = (at + 1) % issues.size } // an issue that won't load is skipped
+    }
     val spreadList = remember(list) { spreads(list.size) }
     val bitmaps = remember(list) { mutableStateMapOf<Int, ImageBitmap>() }
     val tiny = remember(list) { mutableStateMapOf<Int, Tiny>() }
@@ -132,22 +136,27 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
         }
         if (!ensure(0)) return@LaunchedEffect // stays on the aurora
         ready = true
-        var count = spreadList.size // when the page numbers were guessed, a spread that fails to load is the end of the issue
+        var count = spreadList.size // a spread that fails to load is the end of the issue
         if (count > 1) ensure(1) // one spread ahead, never the whole issue
-        while (count > 1) {
-            delay(SPREAD_MS)
-            var next = (shown + 1) % count
-            if (!ensure(next)) { count = next; next = 0; if (!ensure(0)) break } // past the end: wrap to the cover
-            if (next == shown) break
+        while (true) {
+            delay(if (shown == 0) COVER_MS else SPREAD_MS)
+            var next = shown + 1
+            if (next < count && !ensure(next)) count = next
+            if (next >= count) {
+                if (issues.size > 1) { at = (at + 1) % issues.size; return@LaunchedEffect } // on to the next issue's cover
+                next = 0 // one issue: wrap to its cover
+                if (count <= 1 || !ensure(0)) break
+            }
             turn.snapTo(0f)
             turnTo = next
             turn.animateTo(1f, tween(TURN_MS, easing = FastOutSlowInEasing))
             shown = next
             turnTo = -1
-            val keep = spreadList[next] + spreadList[(next + 1) % count]
+            val ahead = (next + 1) % count
+            val keep = spreadList[next] + if (next + 1 < count || issues.size == 1) spreadList[ahead] else emptyList()
             bitmaps.keys.removeAll { it !in keep }
             tiny.keys.removeAll { it !in keep }
-            ensure((next + 1) % count)
+            if (next + 1 < count || issues.size == 1) ensure(ahead)
         }
     }
 
@@ -190,8 +199,9 @@ private fun Spreads(
                         drawRect(Paper, size = GSize(w, h))
                         translate(bpose[1], bpose[2]) {
                             scale(bpose[0], bpose[0], Offset(w / 2, h / 2)) {
-                                cur.first?.let { tiny[it] }?.let { drawTiny(it, 0f, top, w / 2, sh.toFloat(), true) }
-                                (if (turnTo >= 0) nxt.second else cur.second)?.let { tiny[it] }?.let { drawTiny(it, w / 2, top, w / 2, sh.toFloat(), false) }
+                                val late = turnTo >= 0 && turn.value >= 0.5f // the swinging left page has crossed the spine
+                                (if (turnTo >= 0) nxt.first else cur.first)?.let { tiny[it] }?.let { drawTiny(it, 0f, top, w / 2, sh.toFloat(), true) }
+                                (if (late) nxt.second else cur.second)?.let { tiny[it] }?.let { drawTiny(it, w / 2, top, w / 2, sh.toFloat(), false) }
                             }
                         }
                     }
@@ -215,20 +225,21 @@ private fun Spreads(
             val p = m.measure(Constraints.fixed(w, h))
             layout(c.maxWidth, c.maxHeight) { p.place(0, (c.maxHeight - h) / 2) }
         }) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(0.5f).align(Alignment.CenterStart)) { Page(bm(cur.first), Alignment.CenterEnd) }
-            Box(Modifier.fillMaxHeight().fillMaxWidth(0.5f).align(Alignment.CenterEnd)) { Page(bm(if (turnTo >= 0) nxt.second else cur.second), Alignment.CenterStart) }
-            // The turning page: its front (the old right page) swings about the spine; past the half way its back (the new left page) takes over.
-            Box(Modifier.fillMaxHeight().fillMaxWidth(0.5f).align(Alignment.CenterEnd).graphicsLayer {
+            // Read right to left: the spine is on the right of the cover, the earlier page of a spread is on the right.
+            Box(Modifier.fillMaxHeight().fillMaxWidth(0.5f).align(Alignment.CenterStart)) { Page(bm(if (turnTo >= 0) nxt.first else cur.first), Alignment.CenterEnd) }
+            Box(Modifier.fillMaxHeight().fillMaxWidth(0.5f).align(Alignment.CenterEnd)) { Page(bm(cur.second), Alignment.CenterStart) }
+            // The turning page: its front (the old left page) swings over the spine to the right; past the half way its back (the new right page) takes over.
+            Box(Modifier.fillMaxHeight().fillMaxWidth(0.5f).align(Alignment.CenterStart).graphicsLayer {
                 alpha = if (turnTo >= 0) 1f else 0f
-                transformOrigin = TransformOrigin(0f, 0.5f)
-                rotationY = -180f * turn.value
+                transformOrigin = TransformOrigin(1f, 0.5f)
+                rotationY = 180f * turn.value
                 cameraDistance = 14f * density
             }) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (turn.value < 0.5f) 1f else 0f }) { Page(bm(cur.second), Alignment.CenterStart) }
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (turn.value < 0.5f) 0f else 1f; scaleX = -1f }.background(Paper)) { Page(bm(nxt.first), Alignment.CenterEnd) }
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (turn.value < 0.5f) 1f else 0f }) { Page(bm(cur.first), Alignment.CenterEnd) }
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (turn.value < 0.5f) 0f else 1f; scaleX = -1f }.background(Paper)) { Page(bm(nxt.second), Alignment.CenterStart) }
                 Box(Modifier.fillMaxSize().drawBehind { // shadow: darkest as the page stands edge on, strongest by the spine
                     val a = sin(PI.toFloat() * turn.value) * 0.5f
-                    drawRect(Brush.horizontalGradient(0f to Color.Black.copy(alpha = a), 0.7f to Color.Black.copy(alpha = a * 0.25f), 1f to Color.Transparent))
+                    drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.3f to Color.Black.copy(alpha = a * 0.25f), 1f to Color.Black.copy(alpha = a)))
                 })
             }
         }
