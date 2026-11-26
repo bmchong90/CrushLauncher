@@ -162,6 +162,8 @@ private val wallpaperScrim = Brush.verticalGradient(0f to Color.Black.copy(alpha
 /** Where the focused row's title sits below the first row: low enough for the previous row to peek in above it. */
 private const val CURTAIN_MAX_MS = 900L
 private const val CURTAIN_FADE_MS = 450
+private const val WARM_MS = 700L // long enough for the content row's look to be fully drawn (details open after the move)
+private const val WARM_BACK_MS = 400L // and for the way back to settle before the curtain lifts
 private val Keyline = 132.dp
 private val DockShift = 16.dp
 private val BottomFade = 56.dp
@@ -274,6 +276,16 @@ fun HomeScreen(
     if (curtainOn) LaunchedEffect(Unit) {
         withTimeoutOrNull(CURTAIN_MAX_MS) {
             snapshotFlow { appsUp.value && listState.layoutInfo.visibleItemsInfo.isNotEmpty() && (musicReady.value || musicNow.value != null) }.first { it }
+        }
+        // Shader warm-up, hidden by the curtain: one trip into the first content row and back. Otherwise the first DOWN after a
+        // cold start froze ~200 ms while the GPU compiled the shaders of the focused card, its details and the rows' fade.
+        rows.firstOrNull()?.let { r ->
+            if (runCatching { startOf(r.id).requester.requestFocus() }.isSuccess) {
+                delay(WARM_MS)
+                runCatching { firstFavorite.requestFocus() }
+                if (channelOn) { awaitFrame(); awaitFrame(); runCatching { channelReq.requestFocus() } }
+                delay(WARM_BACK_MS)
+            }
         }
         StartReveal.done = true
         curtain.animateTo(0f, tween(CURTAIN_FADE_MS, easing = CrushMotion.Ease))
@@ -550,7 +562,7 @@ fun HomeScreen(
             } }
         }
         // One quiet glass island: time and weather | music | tickers | actions. Expanded at home, docked or hidden further down.
-        LiveBar(bar, barScroll, showLiveStrip, onOpenAllApps, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart), barReq) { if (channelOn) channelReq else firstFavorite }
+        LiveBar(bar, barScroll, showLiveStrip, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart), barReq) { if (channelOn) channelReq else firstFavorite }
         }
         menuRow?.let { info ->
             RowMenu(

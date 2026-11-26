@@ -60,7 +60,7 @@ class DeviceMediaTest {
 
     @Test fun sourceDefaultsFollowSpotifyLink() {
         assertEquals(MusicSource.Spotify, sourceOf("-", true))
-        assertEquals(MusicSource.Off, sourceOf("-", false))
+        assertEquals(MusicSource.Device, sourceOf("-", false))
         assertEquals(MusicSource.Off, sourceOf("", true)) // an explicit None sticks
         assertEquals(MusicSource.Device, sourceOf("device", false))
         assertEquals(MusicSource.Off, sourceOf("junk", true))

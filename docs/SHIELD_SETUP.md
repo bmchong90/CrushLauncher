@@ -57,7 +57,7 @@ adb install -r CrushLauncher-<version>.apk
 adb shell am start -n com.crushlauncher/.MainActivity
 ```
 
-3. The first start shows a short setup (city, content permission, music, look). Every step can be skipped.
+3. The first start shows a short setup (city, stocks, content permission, music, extras, look). Every step can be skipped.
 4. Confirm that it shows your apps and that you can move around with the remote.
 
 ## 5. Allow content rows
@@ -175,21 +175,25 @@ Notes:
 - Settings > Music has the link status, Unlink, and the switches for the pill, the home tint and sound-reactive visuals. Sound-reactive visuals ask for the audio permission. They use the sound the Shield is playing, never the microphone. If the device does not provide sound data, the visuals pulse at the track's tempo instead.
 - To link a different account, run the script again.
 - Pick "Now Playing" in Settings > Screensaver for a screensaver that shows the album art.
-- Settings > Music > Music source chooses between None, Spotify and any app on the Shield (next section). An already linked Spotify stays selected until you change it.
+- Settings > Music > Source chooses between any app on the Shield (the default, next section), None and Spotify. An already linked Spotify stays selected until you change it.
 
 ## 12. Music from any app on the Shield
 
-Settings > Music > Music source > "Any app on this TV" shows whatever is playing (YouTube, the Spotify app, Stremio and others) in the same pill, player and home glow. It needs no Spotify account. Play, pause, next and previous go to the app that is playing.
+"Any app on this TV" is the default music source. It shows whatever is playing (YouTube, the Spotify app, Stremio and others) in the same card, player and home glow. It needs no Spotify account. Play, pause, next and previous go to the app that is playing.
 
-1. Choose "Any app on this TV", then "Open notification access" and switch on this launcher. If the Shield has no such screen, run this on your PC instead:
+### One-time command to allow it (Shield and other TVs without the screen)
+
+Android ties media access to "notification access". The Shield has no screen to grant it, so run this once from your PC (after section 3):
 
 ```
 adb shell cmd notification allow_listener com.crushlauncher/com.crushlauncher.media.MediaAccessService
 ```
 
-2. Settings > Music then says "Allowed". Start something playing in any app.
+Then open Settings > Music. It says "Can see what is playing". Start something playing in any app.
+
+On TVs that do have the screen, Settings > Music shows "Allow access to see what's playing"; it opens that screen, where you switch on CrushLauncher.
 
 Notes:
-- Android ties media access to "notification access", but the launcher only asks which media is playing. It does not read, keep or send any notification.
+- The launcher only asks which media is playing. It does not read, keep or send any notification.
 - Apps that publish no title are ignored. Apps that give no album art show a plain tile.
-- To take the access away, switch it off in the same notification access screen, or run `adb shell cmd notification disallow_listener com.crushlauncher/com.crushlauncher.media.MediaAccessService`.
+- To take the access away, switch it off in the notification access screen, or run `adb shell cmd notification disallow_listener com.crushlauncher/com.crushlauncher.media.MediaAccessService`.

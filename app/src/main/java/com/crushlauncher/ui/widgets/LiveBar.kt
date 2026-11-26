@@ -67,6 +67,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.tv.material3.Icon
+import androidx.tv.material3.Text
+import androidx.compose.runtime.rememberCoroutineScope
+import com.crushlauncher.ui.theme.CrushType
+import kotlinx.coroutines.launch
 import com.crushlauncher.media.LocalMusicGlow
 import com.crushlauncher.media.Music
 import com.crushlauncher.media.rememberMusicGlow
@@ -224,6 +228,52 @@ fun StripIcon(id: String, icon: ImageVector, description: String, onClick: () ->
     }
 }
 
+const val PREF_UPDATE_DISMISSED = "update.dismissed"
+
+/**
+ * "Update to vX" pill plus a dismiss stop, shown while a newer version is found and not dismissed (dismissal is per version).
+ * Docked it shrinks to the dot. Both are ordinary strip stops; dismissing moves focus to Settings first.
+ */
+@Composable
+private fun UpdateReminder(docked: Boolean, onOpenUpdates: () -> Unit) {
+    val context = LocalContext.current
+    val strip = LocalStrip.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { Prefs(context) }
+    val dismissed by remember { prefs.string(PREF_UPDATE_DISMISSED, "") }.collectAsState("")
+    val s = Updater.state.collectAsState().value
+    var version by remember { mutableStateOf<String?>(null) } // kept through Downloading, which does not carry it
+    when (s) {
+        is UpdateState.Available -> version = s.version
+        is UpdateState.Ready -> version = s.version
+        UpdateState.UpToDate -> version = null
+        else -> {}
+    }
+    val v = version ?: return
+    if (v == dismissed || s is UpdateState.Failed) return
+    val downloading = s as? UpdateState.Downloading
+    val label = when {
+        downloading != null -> "Updating ${(downloading.progress * 100).toInt()}%"
+        s is UpdateState.Installing -> "Installing…"
+        else -> "Update to v$v"
+    }
+    val idle = s is UpdateState.Available || s is UpdateState.Ready
+    StripStop("update", {
+        if (idle && Updater.canInstall(context)) Updater.downloadAndInstall(context) else onOpenUpdates() // no permission yet: the update screen explains it
+    }, Modifier.height(30.dp), padding = if (docked) 8.dp else 10.dp, grows = false) { focused ->
+        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).background(CrushColors.Accent, CircleShape))
+            if (!docked) Text(label, fontSize = CrushType.Label, color = if (focused) CrushColors.Text else CrushColors.Text.copy(alpha = 0.75f), maxLines = 1)
+        }
+    }
+    if (!docked && idle) StripStop("update-x", {
+        strip.stops["settings"]?.requestFocus()
+        scope.launch { prefs.setString(PREF_UPDATE_DISMISSED, v) }
+    }, Modifier.size(24.dp), padding = 0.dp, grows = false) { focused ->
+        Text("×", Modifier.align(Alignment.Center), fontSize = CrushType.Label, color = if (focused) CrushColors.Text else CrushColors.Text.copy(alpha = 0.45f))
+    }
+}
+
 private fun barShape(e: State<Float>, d: State<Float>, scale: Float) = object : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
         val r = minOf(size.height / 2, lerp(32.dp.toPx(), 24.dp.toPx(), e.value))
@@ -245,7 +295,6 @@ fun LiveBar(
     state: BarState,
     scroll: BarScroll,
     showStrip: Boolean,
-    onOpenAllApps: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenUpdates: () -> Unit,
     onOpenSection: (String) -> Unit,
@@ -325,7 +374,7 @@ fun LiveBar(
                 .focusProperties {
                     exit = { dir -> if (dir == FocusDirection.Down) down() else FocusRequester.Default }
                     enter = {
-                        val id = strip.last ?: if (Music.nowPlaying.value?.isPlaying == true && Music.ready.value) "music" else "apps"
+                        val id = strip.last ?: if (Music.nowPlaying.value?.isPlaying == true && Music.ready.value) "music" else "settings"
                         strip.stops[id] ?: FocusRequester.Default
                     }
                 }
@@ -341,7 +390,7 @@ fun LiveBar(
                     Spacer(Modifier.width(12.dp))
                 } else Spacer(Modifier.weight(1f))
                 Row(Modifier.height(StripGrid.Compact + StopPad * 2), horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
-                    StripIcon("apps", CrushIcons.Apps, "All apps", onOpenAllApps, size = 30.dp, quiet = true)
+                    UpdateReminder(docked, onOpenUpdates)
                     StripIcon("settings", CrushIcons.Settings, "Settings", if (update) onOpenUpdates else onOpenSettings, size = 30.dp, quiet = true, badge = update)
                 }
             }

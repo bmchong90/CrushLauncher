@@ -1,6 +1,8 @@
 package com.crushlauncher.ui.setup
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -55,7 +57,9 @@ import com.crushlauncher.ui.theme.CrushMotion
 import com.crushlauncher.ui.theme.CrushSpace
 import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.overallIndex
-import com.crushlauncher.media.SPOTIFY_GUIDE
+import com.crushlauncher.media.hasListenerAccess
+import com.crushlauncher.media.openNotificationAccess
+import com.crushlauncher.update.Updater
 import com.crushlauncher.media.openNotificationAccess
 import com.crushlauncher.ui.widgets.CityPicker
 import com.crushlauncher.ui.widgets.DEFAULT_TICKERS
@@ -120,6 +124,7 @@ fun SetupScreen(onDone: () -> Unit) {
                             SetupStep.Stocks -> StocksStep(start)
                             SetupStep.Listings -> ListingsStep()
                             SetupStep.Music -> MusicStep(start)
+                            SetupStep.Extras -> ExtrasStep()
                             SetupStep.Look -> LookStep()
                         }
                     }
@@ -255,29 +260,70 @@ private fun ListingsStep() {
 
 @Composable
 private fun MusicStep(start: FocusRequester) {
-    val (source, setSource) = pref("music.source", "-")
+    val (saved, setSource) = pref("music.source", "-")
+    val source = if (saved == "-") "device" else saved // nothing chosen yet means any app
     Heading("Music", "Show what is playing on Home.")
-    val options = listOf("Spotify" to "spotify", "Any app" to "device", "Not now" to "")
-    val focusOn = options.firstOrNull { it.second == source }?.second ?: options.first().second // unset: start on the first
+    val options = listOf("Any app on this TV" to "device", "Not now" to "", "Advanced: Spotify account" to "spotify")
     options.forEach { (label, value) ->
         CrushListItem(
             selected = source == value,
             onClick = { setSource(value) },
             headlineContent = { Text(label, fontSize = CrushType.Label) },
-            modifier = if (focusOn == value) Modifier.focusRequester(start) else Modifier,
+            modifier = if (source == value) Modifier.focusRequester(start) else Modifier,
             trailingContent = { if (source == value) Text("Selected", fontSize = CrushType.Label) },
         )
     }
     val context = LocalContext.current
     var noScreen by remember { mutableStateOf(false) }
+    var access by remember { mutableStateOf(hasListenerAccess(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { access = hasListenerAccess(context) }
+    val dim = CrushColors.TextDim
     when (source) {
-        "spotify" -> Text("Link from your PC once: $SPOTIFY_GUIDE", fontSize = CrushType.Label, color = CrushColors.TextDim)
-        "device" -> {
-            CrushButton(onClick = { noScreen = !openNotificationAccess(context) }) { Text("Open notification access", fontSize = CrushType.Label) }
-            if (noScreen) Text("This TV has no screen for it; the guide has another way: $SPOTIFY_GUIDE", fontSize = CrushType.Label, color = CrushColors.TextDim)
+        "spotify" -> Text("Needs linking from a computer; the steps are in the setup guide in the README.", fontSize = CrushType.Label, color = dim)
+        "device" -> when {
+            access -> Text("Can see what is playing ✓", fontSize = CrushType.Label, color = CrushColors.Up)
+            noScreen -> Text("To show music from any app, this TV needs a one-time setting from a computer (see the setup guide in the README).", fontSize = CrushType.Label, color = dim)
+            else -> CrushButton(onClick = { noScreen = !openNotificationAccess(context) }) { Text("Allow access to see what's playing", fontSize = CrushType.Label) }
         }
     }
-    Text("You can do this later in Settings > Music.", fontSize = CrushType.Label, color = CrushColors.TextDim)
+    Text("You can do this later in Settings > Music.", fontSize = CrushType.Label, color = dim)
+}
+
+@Composable
+private fun ExtrasStep() {
+    val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
+    val scope = rememberCoroutineScope()
+    val (reactive, setReactive) = pref("music.reactive", "false")
+    val (auto, setAuto) = pref(Updater.PREF_AUTO, "false")
+    var denied by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        denied = !granted
+        if (granted) scope.launch { prefs.setString("music.reactive", "true") }
+    }
+    Heading("Extras", "Both optional. Change them anytime in Settings.")
+    CrushListItem(
+        selected = reactive == "true",
+        onClick = {
+            val granted = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            when {
+                reactive == "true" -> setReactive("false")
+                granted -> setReactive("true")
+                else -> permission.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        },
+        headlineContent = { Text("Sound-reactive visuals", fontSize = CrushType.Label) },
+        supportingContent = { Text("Android calls this the microphone permission, but Crush never uses the microphone or records anything. It only reads the TV's own sound levels to move the visuals.", fontSize = CrushType.Caption, color = CrushColors.TextDim) },
+        trailingContent = { Text(if (reactive == "true") "On" else "Off", fontSize = CrushType.Label) },
+    )
+    if (denied && reactive != "true") Text("Permission denied", fontSize = CrushType.Label, color = CrushColors.TextDim)
+    CrushListItem(
+        selected = auto == "true",
+        onClick = { setAuto(if (auto == "true") "false" else "true") },
+        headlineContent = { Text("Install updates automatically", fontSize = CrushType.Label) },
+        supportingContent = { Text("Downloads new versions by itself; Android still asks you to confirm each install.", fontSize = CrushType.Caption, color = CrushColors.TextDim) },
+        trailingContent = { Text(if (auto == "true") "On" else "Off", fontSize = CrushType.Label) },
+    )
 }
 
 @Composable

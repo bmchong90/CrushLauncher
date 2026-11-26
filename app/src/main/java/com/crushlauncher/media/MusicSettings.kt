@@ -22,10 +22,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.crushlauncher.apps.ConfirmDialog
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.settings.ActionRow
 import com.crushlauncher.ui.settings.ChoiceRow
+import com.crushlauncher.ui.settings.GroupLabel
 import com.crushlauncher.ui.settings.Note
 import com.crushlauncher.ui.settings.PrefChoice
 import com.crushlauncher.ui.settings.SwitchRow
@@ -34,9 +38,10 @@ import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val SOURCES = listOf(MusicSource.Off to "None", MusicSource.Spotify to "Spotify", MusicSource.Device to "Any app on this TV")
+private val SOURCES = listOf(MusicSource.Device to "Any app on this TV", MusicSource.Off to "None", MusicSource.Spotify to "Advanced: Spotify account")
 
-internal const val SPOTIFY_GUIDE = "github.com/bmchong90/CrushLauncher/blob/main/docs/SHIELD_SETUP.md"
+internal fun hasListenerAccess(context: Context): Boolean =
+    NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
 /** Opens Android's notification access screen; false when this TV build has none. */
 internal fun openNotificationAccess(context: Context): Boolean = try {
@@ -57,7 +62,8 @@ fun MusicSettings() {
     val account by Spotify.account.collectAsState()
     val np by Spotify.nowPlaying.collectAsState()
     val source by Music.source.collectAsState()
-    val ready by Music.ready.collectAsState()
+    var access by remember { mutableStateOf(hasListenerAccess(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { access = hasListenerAccess(context) } // back from the system screen
     var noScreen by remember { mutableStateOf(false) }
     val fallback by Audio.usingFallback.collectAsState()
     val reactive = prefs.string("music.reactive", "false").collectAsState("false").value == "true"
@@ -76,26 +82,31 @@ fun MusicSettings() {
         ChoiceRow("Source", SOURCES[at].second, { Music.setSource(SOURCES[(at + 1) % SOURCES.size].first) }, Modifier.focusRequester(sourceRow),
             description = when (source) {
                 MusicSource.Off -> "No music card or glow."
-                MusicSource.Spotify -> "Needs a Spotify Premium account linked from your PC."
+                MusicSource.Spotify -> "Needs Spotify Premium, linked from a computer."
                 MusicSource.Device -> "YouTube, the Spotify app, Stremio and others. No account needed."
             })
         when (source) {
-            MusicSource.Device -> ActionRow(
-                "Notification access", { noScreen = !openNotificationAccess(context) }, // some TV builds ship without this screen
-                value = if (ready) "Allowed" else "Not allowed",
-                description = if (noScreen) "This TV has no screen for it; the setup guide has another way." else "Only what is playing and the play, pause, next and previous keys. Notifications are not read.",
-            )
-            MusicSource.Spotify -> when (val l = link) {
-                Link.NotLinked -> Note("Spotify is not linked. Link it from your PC; the steps are at $SPOTIFY_GUIDE")
+            MusicSource.Device -> when {
+                access -> Note("Can see what is playing. Notifications are not read.")
+                noScreen -> Note("To show music from any app, this TV needs a one-time setting from a computer (see the setup guide in the README).")
                 else -> ActionRow(
-                    "Spotify", { confirmUnlink = true },
-                    value = if (l is Link.Error) "Linked, but: ${l.message}" else "Linked" + (account?.let { " as $it" } ?: ""),
-                    description = np?.deviceName?.let { "Last device: $it. OK to unlink." } ?: "OK to unlink.", chevron = false,
+                    "Allow access to see what's playing", { noScreen = !openNotificationAccess(context) }, // some TV builds ship without this screen
+                    description = "Only what is playing and the play, pause, next and previous keys.",
                 )
+            }
+            MusicSource.Spotify -> {
+                GroupLabel("Advanced")
+                when (val l = link) {
+                    Link.NotLinked -> Note("Spotify is not linked. Link it from a computer; the steps are in the setup guide in the README.")
+                    else -> ActionRow(
+                        "Spotify", { confirmUnlink = true },
+                        value = if (l is Link.Error) "Linked, but: ${l.message}" else "Linked" + (account?.let { " as $it" } ?: ""),
+                        description = np?.deviceName?.let { "Last device: $it. OK to unlink." } ?: "OK to unlink.", chevron = false,
+                    )
+                }
             }
             MusicSource.Off -> {}
         }
-        if (source == MusicSource.Device && noScreen) Note(SPOTIFY_GUIDE)
         if (source != MusicSource.Off) {
             ToggleRow("Sound-reactive visuals", reactive, {
                 val granted = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -110,7 +121,7 @@ fun MusicSettings() {
             SwitchRow("music.tintBackdrop", "Album-colour glow", "A glow along the bottom of Home that moves with the music.")
             if (glow) PrefChoice("Glow sensitivity", "music.glowSensitivity", GLOW_SENSITIVITY, default = 1)
             SwitchRow("music.channel", "Music channel", "Show the wallpaper channel above the rows while music plays")
-            if (stripOn) SwitchRow("music.showWidget", "Music in the strip", "A small now-playing pill with play and pause.")
+            if (stripOn) SwitchRow("music.showWidget", "Music card", "The now-playing card in the top bar.") // the card only exists inside the live strip
         }
     }
 

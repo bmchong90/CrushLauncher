@@ -23,9 +23,9 @@ enum class MusicSource(val key: String) { Off(""), Spotify("spotify"), Device("d
 private const val K_SOURCE = "music.source"
 private const val ABSENT = "-"
 
-/** The saved choice; with none saved yet, an already linked Spotify keeps working as before. */
+/** The saved choice; with none saved yet, an already linked Spotify keeps working, otherwise any app on the TV. */
 internal fun sourceOf(pref: String, spotifyLinked: Boolean): MusicSource =
-    if (pref == ABSENT) (if (spotifyLinked) MusicSource.Spotify else MusicSource.Off)
+    if (pref == ABSENT) (if (spotifyLinked) MusicSource.Spotify else MusicSource.Device)
     else MusicSource.entries.firstOrNull { it.key == pref } ?: MusicSource.Off
 
 /** What the UI reads and controls; it forwards to the chosen source. */

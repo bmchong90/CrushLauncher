@@ -13,6 +13,8 @@ class SetupFlowTest {
         assertEquals(SetupStep.Stocks, stepBefore(s, SetupStep.Listings))
         assertEquals(SetupStep.Location, stepBefore(s, SetupStep.Location)) // Back on the first step stays
         assertNull(stepAfter(s, s.last())) // past the last step: finished
-        assertEquals(5, s.size)
+        assertEquals(6, s.size)
+        assertEquals(SetupStep.Extras, stepAfter(s, SetupStep.Music))
+        assertEquals(SetupStep.Look, stepAfter(s, SetupStep.Extras))
     }
 }
