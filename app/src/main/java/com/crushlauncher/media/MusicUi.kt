@@ -263,7 +263,9 @@ internal fun glowGain(pref: String?) = when (pref) { "low" -> 0.9f; "high" -> 2.
 internal fun waveCrest(level: Float, layer: Int, shape: Float) =
     (0.03f + (WAVE_MAX - 0.03f) * level.coerceIn(0f, 1f)) * (1f - 0.18f * layer) * shape.coerceIn(0f, 1f)
 
-private val HIT_DECAY = floatArrayOf(0.18f, 0.15f, 0.12f, 0.1f)
+// Bass punches hardest; the mids (where the voice sits) pulse softer and longer, so they follow syllables; the treble edges barely flick.
+private val HIT_DECAY = floatArrayOf(0.18f, 0.22f, 0.24f, 0.28f)
+private val HIT_SCALE = floatArrayOf(1f, 0.75f, 0.6f, 0.3f)
 
 /** How hard a band hit is: its level's jump above its recent average, scaled to 0..1 (0 when it isn't rising). */
 internal fun bandHit(level: Float, avg: Float): Float = ((level - avg * 1.1f) * 2.5f).coerceIn(0f, 1f)
@@ -306,10 +308,10 @@ private class WaveBand {
         fun g(d: Float, c: Float, s: Float) = exp(-((d - c) / s) * ((d - c) / s))
         for (k in 0 until COLS) {
             val d = abs(k / (COLS - 1f) - 0.5f) * 2f // 0 centre, 1 edge
-            val a = g(d, 0f, 0.28f); val b = g(d, 0.38f, 0.22f); val c = g(d, 0.68f, 0.18f); val e = g(d, 1f, 0.2f)
+            val a = g(d, 0f, 0.26f); val b = g(d, 0.4f, 0.24f); val c = g(d, 0.7f, 0.22f); val e = g(d, 1f, 0.13f) // mids (the voice) get the width, treble a thin edge
             val s = a + b + c + e
             wb[k] = a / s; wlm[k] = b / s; whm[k] = c / s; wt[k] = e / s
-            rel[k] = 0.45f - 0.3f * d * d
+            rel[k] = 0.45f - 0.12f * d * d // the edges fall back a little quicker than the centre, never jittery
         }
         var n = 0
         for (k in 0 until COLS - 1) for (r in 0..1) {
@@ -332,14 +334,15 @@ private class WaveBand {
         last = t
         // Each band against its own recent peak, so the edges (highs) are as lively as the centre (bass).
         val nb = bandNorm(l.bass, peaks, 0, dt); val nl = bandNorm(l.lowMid, peaks, 1, dt)
-        val nh = bandNorm(l.highMid, peaks, 2, dt); val nt = bandNorm(l.treble, peaks, 3, dt)
+        // Treble against a higher floor: faint hiss and cymbal wash must not read as full level at the edges.
+        val nh = bandNorm(l.highMid, peaks, 2, dt); val nt = bandNorm(l.treble, peaks, 3, dt, floor = 0.15f) * 0.7f
         val sounding = l.bass + l.lowMid + l.highMid + l.treble > 0.002f
         env = if (sounding) min(1f, env + dt.coerceIn(0f, 0.1f) * 1000f / RAMP_MS) else max(0f, env - dt.coerceIn(0f, 0.1f) / 0.8f)
         val ease = env * env * (3f - 2f * env)
         for (k in 0 until COLS) { // raw levels, so the attack is quick; the release is slow in the centre, quick at the edges
             // The capture is mono: the two sides get their own flutter so they never move as a mirror image.
             val side = if (k < COLS / 2) 0f else 1.7f
-            val flutter = 1f + 0.25f * wt[k] * sin(t * 11f + k * 0.9f + side) + 0.15f * whm[k] * sin(t * 6.3f + k * 0.5f + side)
+            val flutter = 1f + 0.08f * wt[k] * sin(t * 4.1f + k * 0.9f + side) + 0.06f * whm[k] * sin(t * 2.7f + k * 0.5f + side)
             val target = (wb[k] * nb + wlm[k] * nl + whm[k] * nh + wt[k] * nt) * flutter * 0.85f
             own[k] = attackRelease(own[k], (target * gain * ease).coerceIn(0f, 1f), dt, rel[k])
         }
@@ -348,7 +351,7 @@ private class WaveBand {
         for (b in 0 until 4) {
             val n = when (b) { 0 -> nb; 1 -> nl; 2 -> nh; else -> nt }
             bandAvg[b] += (n - bandAvg[b]) * (1f - exp(-d / 0.35f))
-            kicks[b] = max(kicks[b] * exp(-d / HIT_DECAY[b]), bandHit(n, bandAvg[b]) * gain * ease)
+            kicks[b] = max(kicks[b] * exp(-d / HIT_DECAY[b]), bandHit(n, bandAvg[b]) * HIT_SCALE[b] * gain * ease)
         }
         for (k in 0 until COLS) hits[k] = wb[k] * kicks[0] + wlm[k] * kicks[1] + whm[k] * kicks[2] + wt[k] * kicks[3]
         for (j in 0 until LAYERS) {
