@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "Audio"
-private const val FRAME_MS = 40L // 25 fps
+private const val FRAME_MS = 25L // 40 fps: less delay between a hit and the picture
 private const val SILENT_MS = 4_000L
 private val SILENT_BANDS = List(BAR_BANDS) { 0f }
 

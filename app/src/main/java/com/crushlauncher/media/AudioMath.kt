@@ -79,7 +79,7 @@ fun ribbonBrightness(l: AudioLevels) = (0.6f + 0.15f * l.mid + 0.4f * l.beat).co
 fun ribbonThickness(l: AudioLevels) = 0.24f + 0.14f * l.bass + 0.06f * l.beat
 
 /** Bass against its own short moving average; call once per frame (~25 per second). */
-class BeatDetector(private val window: Int = 24) {
+class BeatDetector(private val window: Int = 38) { // ~1 s of 25 ms frames
     private val hist = FloatArray(window)
     private var i = 0
     private var filled = 0
@@ -95,7 +95,7 @@ class BeatDetector(private val window: Int = 24) {
         i = (i + 1) % window
         if (filled < window) filled++
         if (cooldown > 0) cooldown--
-        if (hit) { env = 1f; cooldown = 6 } else env *= 0.86f
+        if (hit) { env = 1f; cooldown = 10 } else env *= 0.91f // ~250 ms between hits, the same decay per second as before
         return env
     }
 }

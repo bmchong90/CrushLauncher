@@ -332,14 +332,16 @@ private class WaveBand {
             val target = (wb[k] * nb + wlm[k] * nl + whm[k] * nh + wt[k] * nt) * flutter * 0.85f
             own[k] = attackRelease(own[k], (target * gain * ease).coerceIn(0f, 1f), dt, rel[k])
         }
-        kick = max(kick * exp(-dt.coerceIn(0f, 0.1f) / 0.2f), (l.beat * gain * 0.5f).coerceIn(0f, 1f))
+        // A bass hit: jumps at once, gone in ~0.15 s, so the centre punches up on the beat rather than swelling after it.
+        kick = max(kick * exp(-dt.coerceIn(0f, 0.1f) / 0.15f), (l.beat * gain * 0.6f).coerceIn(0f, 1f))
         for (j in 0 until LAYERS) {
             for (k in 0 until COLS) {
                 val u = k / (COLS - 1f)
                 // A slow wave runs along the width, so the shape moves even when the level holds.
                 val run = 0.32f * sin(twoPi * 1.6f * u - t * (1.3f + 0.35f * j) + j * 2.1f)
                 val centre = 1f - abs(u - 0.5f) * 2f
-                val lvl = (own[k] * (1f + run) + kick * 0.35f * centre * centre).coerceIn(0f, 1f)
+                // The steady level leaves headroom (x0.7) so a hit can still lift the centre clearly above it.
+                val lvl = (own[k] * (1f + run) * 0.7f + kick * 0.6f * centre * centre).coerceIn(0f, 1f)
                 // Long wavelengths, each layer drifting sideways at its own speed and direction.
                 val shape = 0.66f + 0.22f * sin(twoPi * 1.1f * u + t * (0.55f + 0.15f * j) * (if (j == 1) -1f else 1f) + j * 2.1f) +
                     0.12f * sin(twoPi * 2.3f * u - t * (0.45f + 0.1f * j) + j * 1.3f)
