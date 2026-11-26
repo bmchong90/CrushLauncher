@@ -356,7 +356,7 @@ fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift:
         val nb = if (raw.bands.size == BAR_BANDS) { for (k in 0 until BAR_BANDS) bands[k] = raw.bands[k]; BAR_BANDS }
         else { bands[0] = raw.bass; bands[1] = raw.lowMid; bands[2] = raw.highMid; bands[3] = raw.treble; 4 }
         val hit = glow.hit()
-        val c1 = glow.c1.value; val c2 = glow.c2.value
+        val c1 = glow.c1.value.toArgb(); val c2 = glow.c2.value.toArgb()
         val twoPi = 2f * PI.toFloat()
         for (i in 0 until n) {
             val u = i / n.toFloat()
@@ -364,13 +364,13 @@ fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift:
             own[i] = attackRelease(own[i], (spectrumLevel(u, HALO_REPEATS, bands, nb) * 1.5f).coerceIn(0f, 1f), dt)
             val lvl = (own[i] * ripple + 0.3f * hit).coerceIn(0f, 1f)
             val reach = haloReach(lvl) * 1.3f * dens
-            val c = lerp(c1, c2, 0.5f + 0.5f * sin(twoPi * u + t * 0.15f))
+            val c = rgbMix(c1, c2, 0.5f + 0.5f * sin(twoPi * u + t * 0.15f))
             val a = ((0.10f + 0.30f * lvl) * 0.6f * f).coerceIn(0f, 1f)
             for (r in 0 until rr) {
                 val d = if (HALO_POS[r] < 0f) HALO_POS[r] * inner else HALO_POS[r] * reach
                 val k = (rr * i + r) * 2
                 verts[k] = px[i] + nx[i] * d; verts[k + 1] = py[i] + ny[i] * d
-                cols[rr * i + r] = c.copy(alpha = a * HALO_ALPHA[r]).toArgb()
+                cols[rr * i + r] = withAlpha(c, a * HALO_ALPHA[r])
             }
         }
         translate(0f, yShift()) {

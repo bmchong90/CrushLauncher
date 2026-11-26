@@ -223,6 +223,18 @@ fun MusicBackdrop(modifier: Modifier = Modifier, mix: () -> Float = { 1f }, over
     Canvas(modifier.fillMaxSize()) { band.draw(this, levels(), time.value, fade * mix(), c0, c1, c2) }
 }
 
+/** RGB (no alpha) of [a] mixed towards [b] by [f] in plain sRGB: cheap enough per vertex (Compose's colour lerp goes through Oklab). */
+internal fun rgbMix(a: Int, b: Int, f: Float): Int {
+    val g = f.coerceIn(0f, 1f)
+    val r = ((a shr 16) and 0xFF) + ((((b shr 16) and 0xFF) - ((a shr 16) and 0xFF)) * g).toInt()
+    val gr = ((a shr 8) and 0xFF) + ((((b shr 8) and 0xFF) - ((a shr 8) and 0xFF)) * g).toInt()
+    val bl = (a and 0xFF) + (((b and 0xFF) - (a and 0xFF)) * g).toInt()
+    return (r shl 16) or (gr shl 8) or bl
+}
+
+/** [rgb] with alpha [a] (0..1) as an ARGB int. */
+internal fun withAlpha(rgb: Int, a: Float): Int = ((a.coerceIn(0f, 1f) * 255f + 0.5f).toInt() shl 24) or (rgb and 0xFFFFFF)
+
 private const val COLS = 72
 private const val LAYERS = 3
 private const val WAVE_MAX = 0.35f // the crest never rises above this share of the screen height
@@ -287,8 +299,8 @@ private class WaveBand(screen: Boolean = false) {
         }
     }
 
-    private fun palette(u: Float, c0: Color, c1: Color, c2: Color) =
-        if (u < 0.5f) lerp(c1, c0, (u / 0.5f).coerceIn(0f, 1f)) else lerp(c0, c2, ((u - 0.5f) / 0.5f).coerceIn(0f, 1f))
+    private fun palette(u: Float, c0: Int, c1: Int, c2: Int) =
+        if (u < 0.5f) rgbMix(c1, c0, u / 0.5f) else rgbMix(c0, c2, (u - 0.5f) / 0.5f)
 
     fun draw(scope: DrawScope, l: AudioLevels, t: Float, fade: Float, c0: Color, c1: Color, c2: Color) {
         if (fade <= 0.003f) return
@@ -296,6 +308,7 @@ private class WaveBand(screen: Boolean = false) {
         val h = scope.size.height
         val canvas = scope.drawContext.canvas.nativeCanvas
         val twoPi = 2f * PI.toFloat()
+        val i0 = c0.toArgb(); val i1 = c1.toArgb(); val i2 = c2.toArgb()
         val dt = if (last < 0f) 1f else t - last
         last = t
         // Each band against its own recent peak, so the edges (highs) are as lively as the centre (bass).
@@ -322,14 +335,14 @@ private class WaveBand(screen: Boolean = false) {
                 val crest = h * waveCrest(lvl, j, shape)
                 val shimmer = 1f + 0.25f * l.treble * (0.5f + 0.5f * sin(t * 3.1f + u * 9f + j * 1.7f))
                 val a = (fade * (0.08f + 0.13f * lvl) * (1f - 0.2f * j) * shimmer).coerceIn(0f, 1f)
-                val c = palette((u + 0.07f * sin(t * 0.12f + j * 2f)).coerceIn(0f, 1f), c0, c1, c2)
+                val c = palette((u + 0.07f * sin(t * 0.12f + j * 2f)).coerceIn(0f, 1f), i0, i1, i2)
                 val x = u * w
                 verts[6 * k] = x; verts[6 * k + 1] = h
                 verts[6 * k + 2] = x; verts[6 * k + 3] = h - 0.45f * crest
                 verts[6 * k + 4] = x; verts[6 * k + 5] = h - crest
-                cols[3 * k] = c.copy(alpha = a).toArgb()
-                cols[3 * k + 1] = c.copy(alpha = a * 0.55f).toArgb()
-                cols[3 * k + 2] = c.copy(alpha = 0f).toArgb()
+                cols[3 * k] = withAlpha(c, a)
+                cols[3 * k + 1] = withAlpha(c, a * 0.55f)
+                cols[3 * k + 2] = c and 0xFFFFFF
             }
             canvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, verts.size, verts, 0, null, 0, cols, 0, idx, 0, idx.size, paint)
         }

@@ -31,4 +31,11 @@ class WaveTest {
         assertTrue(bandNorm(0.05f, peak, 0, 0.03f) in 0.45f..0.55f)
         assertTrue(bandNorm(0.01f, FloatArray(1), 0, 0.03f) < 0.2f) // near silence stays small
     }
+
+    @Test
+    fun plainColourMixMatchesTheEnds() {
+        assertEquals(0x102030, rgbMix(0xFF102030.toInt(), 0xFFF0E0D0.toInt(), 0f))
+        assertEquals(0xF0E0D0, rgbMix(0xFF102030.toInt(), 0xFFF0E0D0.toInt(), 1f))
+        assertEquals(0x80102030.toInt(), withAlpha(0x102030, 128f / 255f))
+    }
 }
