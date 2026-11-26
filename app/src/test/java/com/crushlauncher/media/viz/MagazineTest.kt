@@ -119,4 +119,15 @@ class MagazineTest {
         assertEquals(0f, dimAlpha("off"), 0f)
         assertTrue(dimAlpha("low") < dimAlpha("medium") && dimAlpha("medium") < dimAlpha("high"))
     }
+
+    @Test
+    fun aLonePageIsCentred() {
+        assertEquals(0f, singleShift(1, 2, 1000f), 0f)
+        assertTrue(singleShift(0, null, 1000f) > 0f) // the cover (left) moves right
+        assertEquals(-singleShift(0, null, 1000f), singleShift(null, 5, 1000f), 0f)
+        val o = FloatArray(3)
+        sheetPose(o, 0, -1, 0f, 0f, 0f, 1000f, 600f, shift = 100f)
+        val base = FloatArray(3).also { sheetPose(it, 0, -1, 0f, 0f, 0f, 1000f, 600f) }
+        assertEquals(base[1] + 100f, o[1], 1e-3f)
+    }
 }

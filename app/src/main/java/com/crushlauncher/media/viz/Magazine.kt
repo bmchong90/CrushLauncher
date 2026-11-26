@@ -199,7 +199,7 @@ private fun Spreads(
             if (c != null && c.isAttached) {
                 val w = c.size.width.toFloat(); val h = c.size.height.toFloat()
                 val t = time.value
-                sheetPose(bpose, shown, turnTo, turn.value, if (began[0] < 0f) 0f else (t - began[0]) * 1000f / SPREAD_MS, eased().bass, w, h)
+                sheetPose(bpose, shown, turnTo, turn.value, if (began[0] < 0f) 0f else (t - began[0]) * 1000f / SPREAD_MS, eased().bass, w, h, singleShift(cur.first, cur.second, w), singleShift(nxt.first, nxt.second, w))
                 val sh = (w / ASPECT).roundToInt()
                 val top = ((c.size.height - sh) / 2).toFloat()
                 val o = c.positionInWindow() - origin
@@ -226,7 +226,7 @@ private fun Spreads(
         Box(Modifier.fillMaxSize().graphicsLayer {
             val t = time.value
             if (began[0] < 0f) began[0] = t
-            sheetPose(pose, shown, turnTo, turn.value, (t - began[0]) * 1000f / SPREAD_MS, eased().bass, size.width, size.height)
+            sheetPose(pose, shown, turnTo, turn.value, (t - began[0]) * 1000f / SPREAD_MS, eased().bass, size.width, size.height, singleShift(cur.first, cur.second, size.width), singleShift(nxt.first, nxt.second, size.width))
             scaleX = pose[0]; scaleY = pose[0]
             translationX = pose[1]; translationY = pose[2]
         }.layout { m, c ->

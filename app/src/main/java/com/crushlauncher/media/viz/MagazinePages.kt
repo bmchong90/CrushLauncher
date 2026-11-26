@@ -62,12 +62,20 @@ internal fun driftOffsetY(n: Int, p: Float, travel: Float) = driftY(n) * (driftP
  * centre): the drift of spread [shown] at progress [p], gliding to the start of [turnTo] while a turn ([turn] 0..1) runs, [bass] swelling it.
  * The sharp view and the top bar's blurred copy both use this, so they cannot drift apart.
  */
-internal fun sheetPose(out: FloatArray, shown: Int, turnTo: Int, turn: Float, p: Float, bass: Float, w: Float, h: Float) {
+/** X shift (px) that puts a page shown alone in the middle of the screen: a lone left page moves right, a lone right page left. */
+internal fun singleShift(left: Int?, right: Int?, w: Float): Float = when {
+    left != null && right == null -> w * SHEET_SCALE / 4f
+    left == null && right != null -> -w * SHEET_SCALE / 4f
+    else -> 0f
+}
+
+/** [shift] and [nextShift]: [singleShift] of the shown and the target spread, blended across a turn like the drift. */
+internal fun sheetPose(out: FloatArray, shown: Int, turnTo: Int, turn: Float, p: Float, bass: Float, w: Float, h: Float, shift: Float = 0f, nextShift: Float = 0f) {
     val travelX = w * (SHEET_SCALE - 1f) * 0.9f
     val travelY = kotlin.math.max(0f, w / ASPECT * SHEET_SCALE - h) * 0.9f
     val b = if (turnTo >= 0) turn * turn * (3f - 2f * turn) else 0f
     out[0] = SHEET_SCALE * (1f + 0.004f * bass)
-    out[1] = driftOffsetX(shown, p, travelX) * (1f - b) + (if (b > 0f) driftOffsetX(turnTo, 0f, travelX) * b else 0f)
+    out[1] = (driftOffsetX(shown, p, travelX) + shift) * (1f - b) + (if (b > 0f) (driftOffsetX(turnTo, 0f, travelX) + nextShift) * b else 0f)
     out[2] = driftOffsetY(shown, p, travelY) * (1f - b) + (if (b > 0f) driftOffsetY(turnTo, 0f, travelY) * b else 0f)
 }
 
