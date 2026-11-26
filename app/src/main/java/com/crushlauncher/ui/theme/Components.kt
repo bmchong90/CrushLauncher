@@ -34,6 +34,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -484,3 +489,31 @@ object CrushIcons {
     val Note = icon("note", "M9,18V6l10,-2v12 M9,18a2.5,2.5 0 1 1 -5,0a2.5,2.5 0 1 1 5,0z M19,16a2.5,2.5 0 1 1 -5,0a2.5,2.5 0 1 1 5,0z")
     val Pin = icon("pin", "M12,21s-6,-5.5 -6,-11a6,6 0 0 1 12,0c0,5.5 -6,11 -6,11z", "M10,10a2,2 0 1 0 4,0a2,2 0 1 0 -4,0z")
 }
+
+/**
+ * Text wider than its box drifts slowly to its end and back, pausing at each end; text that fits stays still. Only the
+ * draw layer moves (no recomposition while it runs). Put it on a single-line Text that has a bounded width.
+ */
+fun Modifier.pingPongMarquee(speed: Dp = 16.dp, pauseMs: Long = 2_000): Modifier = composed {
+    val overflow = remember { mutableIntStateOf(0) }
+    val shift = remember { Animatable(0f) }
+    val pxPerSec = with(LocalDensity.current) { speed.toPx() }
+    LaunchedEffect(overflow.intValue) {
+        shift.snapTo(0f)
+        val o = overflow.intValue.toFloat()
+        if (o <= 0f) return@LaunchedEffect
+        val ms = (o / pxPerSec * 1000).toInt().coerceAtLeast(800)
+        while (true) {
+            delay(pauseMs); shift.animateTo(-o, tween(ms, easing = CrushMotion.Ease))
+            delay(pauseMs); shift.animateTo(0f, tween(ms, easing = CrushMotion.Ease))
+        }
+    }
+    clipToBounds().layout { m, c ->
+        val p = m.measure(c.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+        val w = if (c.hasBoundedWidth) minOf(p.width, c.maxWidth) else p.width
+        val o = p.width - w
+        if (overflow.intValue != o) overflow.intValue = o
+        layout(maxOf(w, c.minWidth), p.height) { p.placeWithLayer(0, 0) { translationX = shift.value } }
+    }
+}
+

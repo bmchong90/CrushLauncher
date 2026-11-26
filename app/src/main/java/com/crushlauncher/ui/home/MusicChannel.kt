@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.crushlauncher.ui.theme.pingPongMarquee
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -149,7 +150,7 @@ fun rememberMusicChannel(): State<Boolean> {
 @Composable
 private fun SongLine(modifier: Modifier = Modifier) {
     val line by remember { Music.nowPlaying.map { s -> s?.let { listOf(it.title, it.artists).filter(String::isNotBlank).joinToString(" · ") }.orEmpty() }.distinctUntilChanged() }.collectAsState("")
-    Text(line, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+    Text(line, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier.pingPongMarquee())
 }
 
 /**
@@ -163,7 +164,7 @@ private fun Caption(vizId: String, modifier: Modifier = Modifier) {
         val i = info
         if (mag && i != null) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(i.title, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(i.title, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.pingPongMarquee())
                 i.published?.let { Text(it, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1) }
                 Text("driftmagarchive.com", fontSize = CrushType.Caption * 0.85f, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1)
             }

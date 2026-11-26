@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.crushlauncher.ui.theme.pingPongMarquee
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -126,8 +127,8 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
                             ?: Icon(CrushIcons.Note, null, Modifier.align(Alignment.Center).size(18.dp), tint = CrushColors.TextDim)
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(s?.title ?: "Nothing playing", Modifier.onLine(StripGrid.Line1), fontSize = CrushType.Label, fontWeight = FontWeight.Medium, color = if (s == null) CrushColors.TextDim else CrushColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(s?.artists.orEmpty(), Modifier.onLine(StripGrid.Line2), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s?.title ?: "Nothing playing", Modifier.onLine(StripGrid.Line1).pingPongMarquee(), fontSize = CrushType.Label, fontWeight = FontWeight.Medium, color = if (s == null) CrushColors.TextDim else CrushColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s?.artists.orEmpty(), Modifier.onLine(StripGrid.Line2).pingPongMarquee(), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
+import com.crushlauncher.ui.theme.pingPongMarquee
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import com.crushlauncher.ui.theme.CrushIcons
@@ -167,7 +168,7 @@ fun TimeWeatherWidget() {
             val feels = f.feelsLike?.let { "Feels ${it.roundToInt()}°" }.orEmpty()
             val rain = f.rainPct?.takeIf { it > 0 }?.let { "Rain $it%" }
             // shortcut: an ellipsis clips the caption when it outgrows the widest line (the rain part goes first); revisit if a longer caption should reflow.
-            Text(listOfNotNull(feels.takeIf { it.isNotEmpty() }, rain).joinToString(" · "), Modifier.stripExtra(strip).onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis) // tertiary
+            Text(listOfNotNull(feels.takeIf { it.isNotEmpty() }, rain).joinToString(" · "), Modifier.stripExtra(strip).onLine(StripGrid.Line4).pingPongMarquee(), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis) // tertiary
         }
         }) { items, c ->
             val main = items[0].measure(c.copy(minWidth = 0))
