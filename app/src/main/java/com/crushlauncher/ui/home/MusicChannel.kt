@@ -5,7 +5,10 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -170,9 +173,9 @@ private fun VizStage(id: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * The preview area while music plays: the current visualizer, dissolving into the page at the top and bottom. One focus stop
- * (UP from the apps row): with focus a control line fades in at the bottom left. LEFT/RIGHT switch visualizers, OK opens full screen,
- * DOWN steps onto the two small buttons (settings, full screen), UP from them back.
+ * The preview area while music plays: the current visualizer, dissolving into the page at the top and bottom. One row of controls
+ * at the bottom left (wallpaper chip, settings, full screen, next issue, dim), all reached sideways: LEFT/RIGHT move along it,
+ * OK acts, DOWN goes straight to the apps row and UP to the bar. The chip is the entry point and OK on it switches wallpaper.
  */
 @Composable
 fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequester, onFocus: (Boolean) -> Unit, onDown: () -> Unit, onUp: () -> Unit = {}, glow: () -> Float = { 0f }) {
@@ -183,11 +186,9 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
     val viz = Visualizers.byId(vizId)
     val self = requester
     val gear = remember { FocusRequester() }
-    val has = remember { BooleanArray(2) } // [0] focus anywhere inside, [1] on the area itself
+    val has = remember { BooleanArray(1) } // focus anywhere inside (read on dispose)
     var hasFocus by remember { mutableStateOf(false) }
-    var onArea by remember { mutableStateOf(false) } // focus on the area itself (LEFT/RIGHT switch), not on a button
-    var hint by remember { mutableStateOf<String?>(null) } // label of the focused button
-    val pill by animateFloatAsState(if (onArea) 1f else 0f, tween(200), label = "channel-pill")
+    var hint by remember { mutableStateOf<String?>(null) } // label of the focused control
     var full by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var faded by remember { mutableStateOf(false) } // the overlay has gone quiet after IDLE_FADE_MS without a key
@@ -211,22 +212,9 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
             }
         }
     }
-    if (focusable) keys = keys.focusRequester(self)
-        .onFocusChanged { has[0] = it.hasFocus; has[1] = it.isFocused; onArea = it.isFocused; hasFocus = it.hasFocus; onFocus(it.hasFocus) }
-        .onKeyEvent { e -> // after the buttons have had their say, so only the area itself gets here with LEFT/RIGHT/OK
-            val d = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
-            val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
-            val down = e.key == Key.DirectionDown
-            when {
-                !has[1] -> false
-                d != 0 -> { if (e.type == KeyEventType.KeyDown) switch(d); true }
-                ok -> { if (e.type == KeyEventType.KeyUp) full = true; true } // on key up, so the dialog does not see the press that opened it
-                e.key == Key.DirectionUp -> { if (e.type == KeyEventType.KeyDown) onUp(); true } // nothing above the full-screen channel but the bar
-                down && overlay > 0.5f -> { if (e.type == KeyEventType.KeyDown) runCatching { gear.requestFocus() }; true }
-                else -> false
-            }
-        }
-        .focusable()
+    keys = keys.onFocusChanged { has[0] = it.hasFocus; hasFocus = it.hasFocus; onFocus(it.hasFocus) }
+    // While faded the controls are not stops (a focused one keeps focus); with focusable off none is.
+    val hidden = !focusable || faded
     Box(Modifier.fillMaxSize().then(keys)) {
         if (!full) Box(Modifier.fillMaxSize().graphicsLayer { alpha = LOOK_ALPHA; compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
@@ -241,44 +229,33 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
         Column(Modifier.align(Alignment.BottomStart).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M + RowsLap).fillMaxWidth(0.5f)
             .graphicsLayer { alpha = overlay; translationY = (1f - overlay) * 8.dp.toPx() },
             verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
-            // The title is a soft pill while the area has focus (LEFT/RIGHT active); the padding is there either way, so nothing moves.
-            Row(Modifier.drawBehind { drawRoundRect(Color.White.copy(alpha = 0.16f * pill), cornerRadius = CornerRadius(size.height / 2)) }
-                .padding(horizontal = CrushSpace.M, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                val chevron = CrushColors.Text.copy(alpha = 0.35f + 0.65f * pill)
-                Text("‹", fontSize = CrushType.Heading, color = chevron)
-                Text(viz.name, fontSize = CrushType.Heading, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = CrushSpace.M))
-                Text("›", fontSize = CrushType.Heading, color = chevron)
-            }
-            Row(Modifier.padding(start = CrushSpace.M, bottom = CrushSpace.Xs), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Visualizers.all.forEach { v ->
-                    Box(Modifier.size(6.dp).drawBehind { drawCircle(CrushColors.Text, alpha = if (v.id == viz.id) 0.95f else 0.3f) })
-                }
-            }
             Caption(vizId, Modifier.padding(start = CrushSpace.M))
-            Row(Modifier.padding(top = CrushSpace.S).onPreviewKeyEvent { e ->
-                when (e.key) { // UP back to the area, DOWN on to the apps row (below the fold until focus gets there)
-                    Key.DirectionUp -> { if (e.type == KeyEventType.KeyDown) runCatching { self.requestFocus() }; true }
+            Row(Modifier.onPreviewKeyEvent { e ->
+                val first = hint == WALL; val last = hint == SUN
+                when (e.key) { // DOWN straight to the apps row (below the fold until focus gets there), UP to the bar, the ends stay put
+                    Key.DirectionUp -> { if (e.type == KeyEventType.KeyDown) onUp(); true }
                     Key.DirectionDown -> { if (e.type == KeyEventType.KeyDown) onDown(); true }
+                    Key.DirectionLeft -> first
+                    Key.DirectionRight -> last
                     else -> false
                 }
-            }, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
-                // Hidden buttons are not stops, but a focused one keeps focus while the overlay fades.
-                val reachable = Modifier.focusProperties { canFocus = overlay > 0.5f || (hasFocus && !onArea) }
+            }, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
                 val seen = { label: String, on: Boolean -> if (on) hint = label else if (hint == label) hint = null }
-                LabeledIcon(CrushIcons.Settings, "Settings", { settings = true }, reachable.focusRequester(gear), seen)
-                LabeledIcon(Fullscreen, "Full screen", { full = true }, reachable, seen)
+                WallpaperChip(viz.name, Visualizers.all.indexOf(viz), { switch(1) }, hidden, Modifier.focusRequester(self), seen)
+                LabeledIcon(CrushIcons.Settings, "Settings", { settings = true }, hidden, Modifier.focusRequester(gear), seen)
+                LabeledIcon(Fullscreen, "Full screen", { full = true }, hidden, Modifier, seen)
                 val issueCount by MagazineCaption.issues.collectAsState()
-                if (vizId == "magazine" && issueCount > 1) LabeledIcon(NextIssue, "Next issue", { MagazineCaption.skip.value++ }, reachable, seen)
+                if (vizId == "magazine" && issueCount > 1) LabeledIcon(NextIssue, "Next issue", { MagazineCaption.skip.value++ }, hidden, Modifier, seen)
                 // OK steps through the dim levels; the line under the buttons names the new one at once.
                 val dimPref by remember { prefs.string(K_DIM, "low") }.collectAsState("low")
                 val at = DIM_CHOICES.indexOfFirst { it.second == dimPref }.takeIf { it >= 0 } ?: 1
                 LabeledIcon(Sun, dimLabel(dimPref), {
                     scope.launch { prefs.setString(K_DIM, DIM_CHOICES[(at + 1) % DIM_CHOICES.size].second) }
-                }, reachable, { _, on -> if (on) hint = SUN else if (hint == SUN) hint = null })
+                }, hidden, Modifier, { _, on -> if (on) hint = SUN else if (hint == SUN) hint = null })
             }
             // One fixed line for the focused button's name: it never changes the size of anything.
             val sunPref by remember { prefs.string(K_DIM, "low") }.collectAsState("low")
-            Crossfade(hint, Modifier.height(18.dp).padding(start = CrushSpace.S), animationSpec = tween(150), label = "hint") { h ->
+            Crossfade(hint, Modifier.height(18.dp).padding(start = CrushSpace.M), animationSpec = tween(150), label = "hint") { h ->
                 if (h != null) Text(if (h == SUN) dimLabel(sunPref) else h, fontSize = CrushType.Caption, color = CrushColors.Text, maxLines = 1)
             }
         }
@@ -288,14 +265,42 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
 }
 
 private const val SUN = "\u0000sun" // marks the dim button, whose label follows the pref
+private const val WALL = "Next wallpaper" // the chip: first in the row
 
-/** A small icon button: a dark disc for readability, a clearly filled one while focused. Its label is reported through [seen] and shown on the channel's one fixed line. */
+/** A control that is no stop while [hidden], unless it holds focus already. */
+private fun Modifier.stop(hidden: Boolean, focused: Boolean) = focusProperties { canFocus = !hidden || focused }
+
+/** The wallpaper chip: name (crossfaded, the width of the longest so nothing shifts) and one dot per wallpaper; OK moves to the next. */
 @Composable
-private fun LabeledIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier, seen: (String, Boolean) -> Unit) {
+private fun WallpaperChip(name: String, at: Int, onClick: () -> Unit, hidden: Boolean, modifier: Modifier, seen: (String, Boolean) -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val fill by animateFloatAsState(if (focused) 1f else 0f, tween(150), label = "chip-fill")
+    val ink = androidx.compose.ui.graphics.lerp(CrushColors.Text, CrushColors.Background, fill)
+    Row(modifier.stop(hidden, focused).onFocusChanged { focused = it.hasFocus; seen(WALL, it.hasFocus) }
+        .height(32.dp)
+        .drawBehind { drawRoundRect(Color.Black.copy(alpha = 0.35f), cornerRadius = CornerRadius(size.height / 2)); drawRoundRect(Color.White.copy(alpha = 0.92f * fill), cornerRadius = CornerRadius(size.height / 2)) }
+        .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
+        .padding(horizontal = CrushSpace.M), verticalAlignment = Alignment.CenterVertically) {
+        Box(contentAlignment = Alignment.CenterStart) {
+            Visualizers.all.forEach { Text(it.name, fontSize = CrushType.Label, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.alpha(0f)) }
+            Crossfade(name, animationSpec = tween(SWITCH_MS), label = "chip-name") { Text(it, fontSize = CrushType.Label, fontWeight = FontWeight.Medium, color = ink, maxLines = 1) }
+        }
+        Row(Modifier.padding(start = CrushSpace.S), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Visualizers.all.indices.forEach { i -> Box(Modifier.size(5.dp).drawBehind { drawCircle(ink, alpha = if (i == at) 0.95f else 0.3f) }) }
+        }
+    }
+}
+
+/** A small icon button: a dark disc for readability, a filled white one with a dark icon while focused. Its label is reported through [seen] and shown on the channel's one fixed line. */
+@Composable
+private fun LabeledIcon(icon: ImageVector, label: String, onClick: () -> Unit, hidden: Boolean, modifier: Modifier, seen: (String, Boolean) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val fill by animateFloatAsState(if (focused) 1f else 0f, tween(150), label = "button-fill")
-    CrushIconButton(icon, label, onClick, modifier.onFocusChanged { focused = it.hasFocus; seen(label, it.hasFocus) }
-        .drawBehind { drawCircle(Color.Black.copy(alpha = 0.35f)); drawCircle(Color.White, alpha = 0.3f * fill) }, size = 32.dp)
+    Box(modifier.stop(hidden, focused).onFocusChanged { focused = it.hasFocus; seen(label, it.hasFocus) }.size(32.dp)
+        .drawBehind { drawCircle(Color.Black.copy(alpha = 0.35f)); drawCircle(Color.White, alpha = 0.92f * fill) }
+        .clickable(remember { MutableInteractionSource() }, null, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, Modifier.size(18.dp), tint = androidx.compose.ui.graphics.lerp(CrushColors.Text, CrushColors.Background, fill))
+    }
 }
 
 /** The visualizer alone, with the song line; LEFT/RIGHT still switch, BACK returns. */
