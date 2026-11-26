@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -156,7 +157,11 @@ class TvProviderSource(context: Context) : ContentSource {
     override fun rows(): Flow<List<ContentRow>> =
         combine(merge(tick.map { }, changes()), settingsFlow(prefs)) { _, s -> s }
             .mapLatest { s -> runCatching { load(s) }.getOrDefault(emptyList()) }
+            .distinctUntilChanged { a, b -> stable(a) == stable(b) }
             .flowOn(Dispatchers.IO)
+
+    // ContentItem holds an Intent (no equals), so compare everything else.
+    private fun stable(rows: List<ContentRow>) = rows.map { r -> r.copy(items = r.items.map { it.copy(intent = null) }) }
 
     private fun load(s: ChannelPrefs): List<ContentRow> {
         if (!hasTvListings(app)) return emptyList()

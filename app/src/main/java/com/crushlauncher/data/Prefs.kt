@@ -9,10 +9,12 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.crushlauncher.apps.recordRecent
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import java.io.IOException
 
 @Serializable
 data class AppRow(val id: String, val name: String, val packages: List<String>)
@@ -43,6 +45,7 @@ class Prefs(context: Context) {
 
     fun string(key: String, default: String): Flow<String> =
         store.data.map { it[stringPreferencesKey(key)] ?: default }
+            .catch { if (it is IOException) emit(default) else throw it }
 
     suspend fun setString(key: String, value: String) {
         store.edit { it[stringPreferencesKey(key)] = value }

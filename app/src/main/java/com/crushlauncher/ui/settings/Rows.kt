@@ -2,12 +2,14 @@ package com.crushlauncher.ui.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -36,6 +38,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
@@ -56,7 +59,9 @@ import kotlinx.coroutines.launch
 // Calm: no outlines, the focused row only gets a soft fill.
 
 private val RowShape = RoundedCornerShape(8.dp)
-private val FocusFill = Color.White.copy(alpha = 0.09f)
+private val FocusFill = Color.White.copy(alpha = 0.16f)
+private val CurrentFill = Color.White.copy(alpha = 0.07f)
+private val RowPad = 16.dp
 
 @Composable
 internal fun RowBase(
@@ -72,10 +77,11 @@ internal fun RowBase(
         modifier.fillMaxWidth()
             .graphicsLayer { if (lifted) { scaleX = 1.02f; scaleY = 1.02f } }
             .clip(RowShape)
-            .background(if (lifted) CrushColors.Accent.copy(alpha = 0.26f) else if (focused) FocusFill else if (selected) CrushColors.Accent.copy(alpha = 0.14f) else Color.Transparent)
+            .background(if (lifted) CrushColors.Accent.copy(alpha = 0.26f) else if (focused) FocusFill else if (selected) CurrentFill else Color.Transparent)
             .onFocusChanged { focused = it.hasFocus }
             .tvClick(onClick, onLongClick)
-            .padding(horizontal = CrushSpace.M - 4.dp, vertical = 7.dp),
+            .heightIn(min = 40.dp)
+            .padding(horizontal = RowPad, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CrushSpace.M),
         content = content,
@@ -85,8 +91,8 @@ internal fun RowBase(
 @Composable
 private fun RowScope.Titles(title: String, description: String?, dim: Boolean = false) {
     Column(Modifier.weight(1f)) {
-        Text(title, fontSize = CrushType.Body, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (dim) CrushColors.TextDim else CrushColors.Text)
-        description?.let { Text(it, fontSize = CrushType.Label, color = CrushColors.TextDim) }
+        Text(title, fontSize = CrushType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (dim) CrushColors.TextDim else CrushColors.Text)
+        description?.let { Text(it, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 
@@ -101,10 +107,10 @@ internal fun ToggleRow(title: String, on: Boolean, onChange: (Boolean) -> Unit, 
 internal fun ChoiceRow(title: String, value: String, onClick: () -> Unit, modifier: Modifier = Modifier, description: String? = null) =
     RowBase(onClick, modifier) {
         Titles(title, description)
-        Text(value, fontSize = CrushType.Body, color = CrushColors.TextDim, maxLines = 1)
+        Text(value, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1)
     }
 
-/** [value] sits before the arrow; [chevron] false for rows that act in place (Back, Check for updates). */
+/** [value] sits before the arrow; [chevron] false for rows that act in place (Check for updates). */
 @Composable
 internal fun ActionRow(
     title: String,
@@ -116,28 +122,37 @@ internal fun ActionRow(
     enabled: Boolean = true,
 ) = RowBase(if (enabled) onClick else ({}), modifier) {
     Titles(title, description, dim = !enabled)
-    value?.let { Text(it, fontSize = CrushType.Body, color = CrushColors.TextDim, maxLines = 1) }
-    if (chevron) Text("›", fontSize = CrushType.Body, color = CrushColors.TextDim)
+    value?.let { Text(it, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1) }
+    if (chevron) Text("›", fontSize = CrushType.Label, color = CrushColors.TextDim)
 }
 
 @Composable
 internal fun GroupLabel(text: String) =
-    Text(text, fontSize = CrushType.Label, color = CrushColors.TextDim, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = CrushSpace.M - 4.dp, top = CrushSpace.M, bottom = 2.dp))
+    Text(text.uppercase(), fontSize = 12.sp, color = CrushColors.TextDim, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.padding(start = RowPad, top = 20.dp, bottom = CrushSpace.Xs))
 
 @Composable
 internal fun Note(text: String) =
-    Text(text, fontSize = CrushType.Label, color = CrushColors.TextDim, modifier = Modifier.padding(horizontal = CrushSpace.M - 4.dp, vertical = 2.dp))
+    Text(text, fontSize = CrushType.Label, color = CrushColors.TextDim, modifier = Modifier.padding(horizontal = RowPad, vertical = CrushSpace.Xs))
 
-/** A choice stored in a pref: OK cycles [choices] (label to stored value); [indexOf] maps the stored text to the current index. */
+/** A choice stored in a pref: OK cycles 2-3 [choices] (label to stored value), or opens a small list for more; [indexOf] maps the stored text to the current index. */
 @Composable
 internal fun PrefChoice(
     title: String, key: String, choices: List<Pair<String, String>>, modifier: Modifier = Modifier,
-    description: String? = null, indexOf: (String?) -> Int = { s -> choices.indexOfFirst { it.second == s }.coerceAtLeast(0) },
+    description: String? = null, default: Int = 0, indexOf: (String?) -> Int = { s -> choices.indexOfFirst { it.second == s }.takeIf { it >= 0 } ?: default },
 ) {
     val prefs = rememberPrefs()
     val scope = rememberCoroutineScope()
+    var listing by remember { mutableStateOf(false) }
     val current = indexOf(prefs.string(key, "").collectAsState("").value).coerceIn(0, choices.lastIndex)
-    ChoiceRow(title, choices[current].first, { scope.launch { prefs.setString(key, choices[(current + 1) % choices.size].second) } }, modifier, description)
+    fun set(i: Int) { scope.launch { prefs.setString(key, choices[i].second) } }
+    ChoiceRow(title, choices[current].first, { if (choices.size > 3) listing = true else set((current + 1) % choices.size) }, modifier, description)
+    if (listing) CrushDialog(title, { listing = false }, autoFocus = false) {
+        val now = remember { FocusRequester() }
+        LaunchedEffect(Unit) { awaitFrame(); runCatching { now.requestFocus() } }
+        choices.forEachIndexed { i, (label, _) ->
+            DialogRow(if (i == current) "$label  ✓" else label, if (i == current) Modifier.focusRequester(now) else Modifier) { set(i); listing = false }
+        }
+    }
 }
 
 /** One-level navigation inside a section: [current] is the open sub-screen id, null for the section's own page. */
@@ -174,15 +189,14 @@ internal fun SubHost(nav: SubNav, sub: @Composable (String) -> Unit, main: @Comp
 internal fun SubNav.Link(id: String, title: String, value: String? = null, description: String? = null) =
     ActionRow(title, { open(id) }, Modifier.focusRequester(req(id)), description, value)
 
-/** "‹ Back" is always the first row; BACK does the same. */
+/** BACK steps out. [back] is the page's content group: focusing it lands on the first row that is there, so rows that vanish can hand focus to it. */
 @Composable
 internal fun SubNav.Screen(title: String, content: @Composable ColumnScope.() -> Unit) {
     BackHandler { close() }
     LaunchedEffect(Unit) { awaitFrame(); runCatching { back.requestFocus() } }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        ActionRow("‹ Back", ::close, Modifier.focusRequester(back), chevron = false)
-        Text(title, fontSize = CrushType.Heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = CrushSpace.M - 4.dp, top = CrushSpace.S, bottom = CrushSpace.Xs))
-        content()
+    Column {
+        Text(title, fontSize = CrushType.Heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = RowPad, top = CrushSpace.S, bottom = CrushSpace.S))
+        Column(Modifier.focusRequester(back).focusGroup(), verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs / 2), content = content)
     }
 }
 
@@ -207,7 +221,7 @@ internal fun <T : Any> ReorderList(
     val latest by rememberUpdatedState(items)
     val rows = remember { mutableMapOf<Any, FocusRequester>() }
     BackHandler(enabled = lifted != null) { lifted = null }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs / 2)) {
         items.forEach { item ->
             val k = id(item)
             key(k) {

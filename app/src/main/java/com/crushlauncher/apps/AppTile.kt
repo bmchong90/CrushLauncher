@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import android.graphics.Canvas
 import android.graphics.drawable.AdaptiveIconDrawable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import com.crushlauncher.ui.theme.tvClick
@@ -56,7 +57,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import com.crushlauncher.ui.theme.CrushIcons
 import com.crushlauncher.ui.theme.CrushCard
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
@@ -116,6 +119,8 @@ fun AppTile(
     onLongClick: () -> Unit = {},
     onFocused: () -> Unit = {},
     modifier: Modifier = Modifier,
+    rowActive: Boolean = false,
+    favorite: Boolean = false, // a small accent dot in the corner (All apps)
 ) {
     val context = LocalContext.current
     val art by produceState<AppArt?>(artCache.get(app.packageName), app.packageName) {
@@ -147,8 +152,9 @@ fun AppTile(
                 Text(app.label, fontSize = CrushType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             }
         }
-        // Unfocused tiles sit slightly back so a white banner never glares on the dark page.
-        if (!focused) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)))
+        if (favorite) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(6.dp).background(CrushColors.Accent.copy(alpha = 0.7f), CircleShape))
+        // Unfocused tiles sit back so a white banner never glares, and further while the row holds focus so the focused one leads.
+        if (!focused) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (rowActive) UNFOCUSED_SHADE else 0.2f)))
     }
 }
 
@@ -177,8 +183,8 @@ private fun loadPhoneIcon(context: Context, packageName: String, intent: Intent?
 }
 
 /**
- * The phone-style twin of [AppTile]: same click, long press, focus and ambient colour; the app's icon and its name beneath.
- * The focused icon grows and its name appears; while [rowActive] (the row holds focus) the other icons dim and their names hide.
+ * The phone-style twin of [AppTile]: same click, long press, focus and ambient colour. The focused icon grows and its name
+ * shows small beneath it; while [rowActive] (the row holds focus) the other icons fade well back.
  */
 @Composable
 fun AppIconTile(
@@ -196,16 +202,55 @@ fun AppIconTile(
     val art by produceState<AppArt?>(artCache.get(app.packageName), app.packageName) {
         value = withContext(Dispatchers.IO) { loadAppArt(context, app.packageName, app.launchIntent) }
     }
+    IconTileFrame(app.label, art?.glow ?: CrushColors.Accent, onClick, onLongClick, onFocused, modifier, rowActive) {
+        icon?.let { Image(it, null, Modifier.fillMaxSize()) }
+    }
+}
+
+/** The last tile of the favorites row: all apps, drawn as a card or an icon to match the row. */
+@Composable
+fun AllAppsTile(icons: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, rowActive: Boolean = false) {
+    if (icons) IconTileFrame("All apps", CrushColors.Accent, onClick, {}, {}, modifier, rowActive) {
+        Box(Modifier.fillMaxSize().background(CrushColors.Surface), contentAlignment = Alignment.Center) {
+            Icon(CrushIcons.Apps, null, Modifier.fillMaxSize(0.42f), tint = CrushColors.TextDim)
+        }
+    } else {
+        var focused by remember { mutableStateOf(false) }
+        CrushCard(
+            glow = CrushColors.Accent, onClick = onClick,
+            modifier = modifier.width(LocalSizes.current.card).aspectRatio(16f / 9f).onFocusChanged { focused = it.hasFocus; if (it.hasFocus) Ambient.color = CrushColors.Accent },
+        ) {
+            Column(
+                Modifier.fillMaxSize().background(CrushColors.Surface),
+                verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(CrushIcons.Apps, null, Modifier.size(LocalSizes.current.card * 0.16f), tint = CrushColors.TextDim)
+                Text("All apps", fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
+            }
+            if (!focused && rowActive) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = UNFOCUSED_SHADE)))
+        }
+    }
+}
+
+/** How dark an unfocused card sits while its row holds focus. */
+internal const val UNFOCUSED_SHADE = 0.45f
+
+/** What an icon tile is apart from its picture: the slot, the grow on focus, the small name under the focused one, the fade of the rest. */
+@Composable
+private fun IconTileFrame(
+    label: String, glow: Color, onClick: () -> Unit, onLongClick: () -> Unit, onFocused: () -> Unit, modifier: Modifier, rowActive: Boolean,
+    picture: @Composable () -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.4f else 1f, CrushMotion.snap(), label = "icon-scale")
     val lift by animateFloatAsState(if (focused) 1f else 0f, CrushMotion.snap(), label = "label-lift")
-    val iconAlpha by animateFloatAsState(if (rowActive && !focused) 0.6f else 1f, CrushMotion.fade(160), label = "icon-alpha")
-    val labelAlpha by animateFloatAsState(if (focused || !rowActive) 1f else 0f, CrushMotion.fade(160), label = "label-alpha")
+    val iconAlpha by animateFloatAsState(if (rowActive && !focused) 0.35f else 1f, CrushMotion.fade(160), label = "icon-alpha")
+    val labelAlpha by animateFloatAsState(if (focused) 1f else 0f, CrushMotion.fade(160), label = "label-alpha")
     val ratio = LocalSizes.current.card / 144.dp // rows resized in the row menu scale their icons too
     val iconDp = PhoneIconDp * ratio
     val iconShape = RoundedCornerShape(12.dp * ratio)
-    val labelDp = 20.dp // fixed, so focus never changes the row's height
-    val glow = art?.glow ?: CrushColors.Accent
+    val labelDp = 16.dp // fixed, so focus never changes the row's height
     if (focused) LaunchedEffect(glow) { Ambient.color = glow }
     Box(Modifier.width(PhoneTileDp * ratio).zIndex(if (focused) 1f else 0f)) {
         // The icon grows 0.2 x its size past each edge of its slot: the top padding keeps that room, and the label moves down past the bottom.
@@ -218,22 +263,19 @@ fun AppIconTile(
                 Modifier.size(iconDp)
                     .graphicsLayer { scaleX = scale; scaleY = scale; alpha = iconAlpha }
                     .clip(iconShape),
-            ) {
-                icon?.let { Image(it, null, Modifier.fillMaxSize()) }
-            }
+            ) { picture() }
             Text(
-                app.label, fontSize = if (focused) CrushType.Label else CrushType.Caption, fontWeight = if (focused) FontWeight.SemiBold else null,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                color = if (focused) CrushColors.Text else CrushColors.TextDim,
-                // Unbounded so a focused name can spill past the item (centred, the row does not reflow); widthIn bounds it to 1.8x.
+                label, fontSize = CrushType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                color = CrushColors.Text,
+                // Unbounded so a long name can spill past the item (centred, the row does not reflow); widthIn bounds it to 1.8x.
                 modifier = Modifier.height(labelDp).clearAndSetSemantics { }.wrapContentWidth(unbounded = true)
-                    .widthIn(max = if (focused) PhoneTileDp * 1.8f else PhoneTileDp - CrushSpace.Xs * 2)
+                    .widthIn(max = PhoneTileDp * 1.8f)
                     .graphicsLayer { alpha = labelAlpha; translationY = (iconDp * 0.2f * lift).toPx() },
             )
         }
-        // The focus target lies over the drawing, not around it: a Surface clips to its bounds, and the grown icon and a long name go past them.
+        // The focus target is the icon slot, over the drawing rather than around it (a Surface would clip the grown icon): its centre is the icon.s.
         Box(
-            modifier.matchParentSize().semantics { contentDescription = app.label }
+            Modifier.align(Alignment.TopCenter).padding(top = CrushSpace.S + iconDp * 0.2f).then(modifier).size(iconDp).semantics { contentDescription = label }
                 .onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocused() }
                 .tvClick(onClick, onLongClick),
         )

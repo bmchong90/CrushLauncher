@@ -17,6 +17,7 @@ import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.theme.CrushTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Hosts Compose in a DreamService; a Service is no LifecycleOwner, so it plays that role itself. */
 class CrushDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
@@ -37,7 +38,7 @@ class CrushDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwne
 
         // shortcut: blocking read on the main thread (tiny DataStore file), upgrade if it ever shows up as jank.
         val first = Screensavers.all.first().id
-        val id = runCatching { runBlocking { Prefs(this@CrushDreamService).string("screensaver.id", first).first() } }
+        val id = runCatching { runBlocking { withTimeoutOrNull(2_000) { Prefs(this@CrushDreamService).string("screensaver.id", first).first() } ?: first } }
             .getOrDefault(first)
         val view = ComposeView(this).apply {
             setContent { CrushTheme(sized = false) { Screensavers.byId(id).content() } }

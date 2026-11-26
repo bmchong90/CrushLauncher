@@ -45,7 +45,6 @@ object CrushColors {
     val OnAccent = Color(0xFF0B0C0F)
     val Text = Color(0xFFEEEEEA)
     val TextDim = Color(0xB3EEEEEA) // 70%: 4.5:1 and better on the dark scrim, also over a bright photo
-    val Scrim = Color(0xE6000000)
     val Up = Color(0xFF6FBF8E)
     val Down = Color(0xFFE07A7A)
     val Hairline = Color.White.copy(alpha = 0.09f) // glass edge

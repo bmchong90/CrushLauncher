@@ -29,8 +29,6 @@ import kotlin.math.abs
  */
 class MediaAccessService : NotificationListenerService()
 
-const val MEDIA_ACCESS_ADB = "adb shell cmd notification allow_listener com.crushlauncher/com.crushlauncher.media.MediaAccessService"
-
 private const val POLL_MS = 1_000L
 private const val ART_MAX_PX = 600
 

@@ -32,11 +32,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
-import com.crushlauncher.ui.theme.Bezel
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.tv.material3.Text
 import com.crushlauncher.apps.AppEntry
 import kotlinx.coroutines.android.awaitFrame
@@ -48,7 +52,7 @@ internal fun resolveSection(id: String?): Pair<String?, String?> = when (id) {
     null -> null to null
     "livestrip", "apps" -> "home" to null
     "tickers", "rows", "feed" -> "home" to id
-    "city" -> "general" to "city"
+    "city" -> "home" to "city"
     "appearance" -> "look" to null
     "spotify" -> "music" to null
     else -> id to null
@@ -81,28 +85,24 @@ fun SettingsScreen(
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.L)) {
-        Text("Settings", fontSize = CrushType.Title, fontWeight = FontWeight.SemiBold)
+        Text("Settings", fontSize = CrushType.Heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = CrushSpace.M))
         Spacer(Modifier.height(CrushSpace.M))
         Row(Modifier.fillMaxSize()) {
             // Compact rows so every section fits at 1080p; the rail scrolls with focus if more are added.
             Column(Modifier.fillMaxWidth(0.24f).fillMaxHeight().focusGroup().verticalScroll(rememberScrollState())) {
-                RowBase(
-                    onClick = onBack,
-                    modifier = Modifier.focusProperties { right = content },
-                ) { Text("‹ Back", fontSize = CrushType.Body) }
                 sections.forEachIndexed { i, s ->
                     RowBase(
                         onClick = { runCatching { content.requestFocus() } },
-                        selected = i == index,
+                        selected = inContent && i == index, // a quiet "you are here" mark only while focus is in the page; never beside a focused rail row
                         modifier = Modifier
                             .focusRequester(titles[i])
                             .focusProperties { right = content }
                             .onFocusChanged { if (it.isFocused) selected = i },
-                    ) { Text(s.title, fontSize = CrushType.Body) }
+                    ) { Text(s.title, fontSize = CrushType.Label) }
                 }
             }
-            Spacer(Modifier.width(32.dp))
-            Bezel(Modifier.fillMaxSize(), radius = 24.dp) {
+            Spacer(Modifier.width(CrushSpace.L))
+            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.04f))) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -114,8 +114,11 @@ fun SettingsScreen(
                         .padding(CrushSpace.M),
                 ) {
                     key(index) {
-                        CompositionLocalProvider(LocalInitialSub provides (if (index == initial) pendingSub else null)) {
-                            sections.getOrNull(index)?.content?.invoke()
+                        // Re-entering from the rail returns to the row you left; per section, so a stale pinned row never outlives its page.
+                        Box(Modifier.focusRestorer()) {
+                            CompositionLocalProvider(LocalInitialSub provides (if (index == initial) pendingSub else null)) {
+                                sections.getOrNull(index)?.content?.invoke()
+                            }
                         }
                     }
                 }

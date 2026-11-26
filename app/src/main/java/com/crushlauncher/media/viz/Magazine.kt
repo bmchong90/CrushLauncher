@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import android.os.SystemClock
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -118,14 +120,19 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
     val context = LocalContext.current
     val setting by remember { Prefs(context).string("music.magazine.issue", DEFAULT_ISSUE) }.collectAsState(DEFAULT_ISSUE)
     val issues = remember(setting) { issuePlaylist(setting) }
-    var at by remember(issues) { mutableIntStateOf(if (issues.size > 1) kotlin.random.Random.nextInt(issues.size) else 0) } // a random issue each start
+    // A random issue each start, unless this picks up from the magazine that just went away.
+    var at by remember(issues) {
+        mutableIntStateOf(issues.indexOf(MagResume.issue.takeIf { MagResume.fresh() }).takeIf { it >= 0 } ?: if (issues.size > 1) kotlin.random.Random.nextInt(issues.size) else 0)
+    }
     val issue = issues[at]
     LaunchedEffect(issues) {
         MagazineCaption.issues.value = issues.size
         var seen = MagazineCaption.skip.value
         MagazineCaption.skip.collect { if (it != seen) { seen = it; at = (at + 1) % issues.size } }
     }
-    val fetched by produceState<Pair<List<String>, IssueInfo?>?>(null, issue) {
+    var retry by remember { mutableIntStateOf(0) }
+    var fails by remember { mutableIntStateOf(0) }
+    val fetched by produceState<Pair<List<String>, IssueInfo?>?>(null, issue, retry) {
         value = null
         value = withContext(Dispatchers.IO) {
             runCatching { val html = httpGet(issue, BROWSER_UA); pageUrls(html) to issueInfo(html, issue) }.getOrDefault(emptyList<String>() to null)
@@ -136,7 +143,9 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
     LaunchedEffect(loaded) {
         if (loaded == null) return@LaunchedEffect
         MagazineCaption.info.value = loaded.second.takeIf { loaded.first.isNotEmpty() }
-        if (loaded.first.isEmpty() && issues.size > 1) { delay(5_000); at = (at + 1) % issues.size } // an issue that won't load is skipped
+        if (loaded.first.isNotEmpty()) { fails = 0; return@LaunchedEffect }
+        delay(retryDelayMs(++fails)) // offline: back off; an issue that won't load is skipped, a lone one is tried again
+        if (issues.size > 1) at = (at + 1) % issues.size else retry++
     }
     val spreadList = remember(list) { spreads(list.size) }
     val bitmaps = remember(list) { mutableStateMapOf<Int, ImageBitmap>() }
@@ -158,10 +167,13 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
                 }?.asImageBitmap()
             }?.also { bitmaps[p] = it } != null
         }
-        if (!ensure(0)) return@LaunchedEffect // stays on the aurora
+        // Picking up from the magazine that just went away: its spread, else the cover.
+        val from = if (MagResume.fresh(self = true) && MagResume.issue == issue) MagResume.spread.coerceIn(0, spreadList.lastIndex) else 0
+        if (from > 0 && ensure(from)) shown = from
+        else if (!ensure(0)) return@LaunchedEffect // stays on the aurora
         ready = true
         var count = spreadList.size // a spread that fails to load is the end of the issue
-        if (count > 1) ensure(1) // one spread ahead, never the whole issue
+        if (count > 1) ensure((shown + 1) % count) // one spread ahead, never the whole issue
         while (true) {
             delay(if (shown == 0) COVER_MS else SPREAD_MS)
             var next = shown + 1
@@ -183,6 +195,10 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
             if (next + 1 < count || issues.size == 1) ensure(ahead)
         }
     }
+
+    // Where it is, once it shows pages, so a magazine built alongside or right after this one (full screen) carries on from here.
+    SideEffect { if (ready) { MagResume.issue = issue; MagResume.spread = shown } }
+    DisposableEffect(Unit) { MagResume.alive++; onDispose { MagResume.alive--; MagResume.at = SystemClock.elapsedRealtime() } }
 
     // The page colours drive the bar and the bottom glow: once per shown spread, from the tiny bitmaps, off the main thread.
     val owner = remember { Any() }
@@ -211,6 +227,20 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
 }
 
 private const val AURORA_AFTER_MS = 4_000L
+
+/**
+ * The issue and spread a magazine is showing (kept up to date while it shows pages). A new one picks up there while another is
+ * still composed or one went away less than [RESUME_MS] ago: opening or closing full screen builds the new one before or after
+ * the old one is gone.
+ */
+private object MagResume {
+    var issue: String? = null
+    var spread = 0
+    var alive = 0
+    var at = 0L // when the last one went away
+    /** [self]: the asking magazine is composed already, so it doesn't count as another. */
+    fun fresh(self: Boolean = false) = alive > (if (self) 1 else 0) || SystemClock.elapsedRealtime() - at < RESUME_MS
+}
 
 @Composable
 private fun Spreads(
@@ -242,7 +272,7 @@ private fun Spreads(
             if (c != null && c.isAttached) {
                 val w = c.size.width.toFloat(); val h = c.size.height.toFloat()
                 val t = time.value
-                sheetPose(bpose, shown, turnTo, turn.value, if (began[0] < 0f) 0f else (t - began[0]) * 1000f / SPREAD_MS, eased().bass, w, h, singleShift(cur.first, cur.second, w), singleShift(nxt.first, nxt.second, w))
+                sheetPose(bpose, shown, turnTo, turn.value, if (began[0] < 0f) 0f else (t - began[0]) * 1000f / SPREAD_MS, w, h, singleShift(cur.first, cur.second, w), singleShift(nxt.first, nxt.second, w))
                 val sh = (w / ASPECT).roundToInt()
                 val top = ((c.size.height - sh) / 2).toFloat()
                 val o = c.positionInWindow() - origin
@@ -274,7 +304,7 @@ private fun Spreads(
         Box(Modifier.fillMaxSize().graphicsLayer {
             val t = time.value
             if (began[0] < 0f) began[0] = t
-            sheetPose(pose, shown, turnTo, turn.value, (t - began[0]) * 1000f / SPREAD_MS, eased().bass, size.width, size.height, singleShift(cur.first, cur.second, size.width), singleShift(nxt.first, nxt.second, size.width))
+            sheetPose(pose, shown, turnTo, turn.value, (t - began[0]) * 1000f / SPREAD_MS, size.width, size.height, singleShift(cur.first, cur.second, size.width), singleShift(nxt.first, nxt.second, size.width))
             scaleX = pose[0]; scaleY = pose[0]
             translationX = pose[1]; translationY = pose[2]
         }.layout { m, c ->

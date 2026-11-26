@@ -44,6 +44,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -98,8 +104,12 @@ internal fun NameDialog(title: String, initial: String, onName: (String) -> Unit
 
 private enum class Mode { Main, Rows }
 
+/**
+ * [onMove], when given, offers "Move": the menu closes and the tile goes into its moving state in the row it was opened from.
+ * [fromRow], when given (a custom row of the user's), offers "Remove from" it.
+ */
 @Composable
-fun AppMenu(app: AppEntry, onDismiss: () -> Unit) {
+fun AppMenu(app: AppEntry, onMove: (() -> Unit)? = null, fromRow: AppRow? = null, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
@@ -112,6 +122,22 @@ fun AppMenu(app: AppEntry, onDismiss: () -> Unit) {
     }
     var mode by remember { mutableStateOf(Mode.Main) }
     var newRow by remember { mutableStateOf(false) }
+    val rowReq = remember { FocusRequester() }
+    val want = remember { arrayOfNulls<FocusRequester>(1) } // where focus goes once the list has changed
+    // A long press opens this dialog while OK is still held: its repeats land on the first row and the release would click it.
+    // After such a repeat (no fresh press first) the next click is swallowed.
+    val stale = remember { BooleanArray(1) }
+    val watch = Modifier.onPreviewKeyEvent { e ->
+        if (e.type == KeyEventType.KeyDown && (e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter)) {
+            stale[0] = e.nativeKeyEvent.repeatCount > 0
+        }
+        false
+    }
+    @Composable
+    fun Item(text: String, destructive: Boolean = false, req: FocusRequester? = null, onClick: () -> Unit) =
+        DialogRow(text, (if (req != null) watch.focusRequester(req) else watch), destructive) {
+            if (stale[0]) stale[0] = false else onClick()
+        }
     fun start(intent: Intent) {
         runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         onDismiss()
@@ -126,19 +152,20 @@ fun AppMenu(app: AppEntry, onDismiss: () -> Unit) {
             scope.launch {
                 prefs.setAppRows(prefs.appRows.first() + AppRow(UUID.randomUUID().toString(), name, listOf(pkg)))
             }
+            want[0] = rowReq; mode = Mode.Main // done: back to the main menu, on the entry we came from
         }, onDismiss = { newRow = false })
         return
     }
 
     val idx = favorites.indexOf(pkg)
     if (mode == Mode.Rows) {
-        CrushDialog("Add to row", { mode = Mode.Main }) {
+        CrushDialog("Add to row", { want[0] = rowReq; mode = Mode.Main }) {
             rows.forEach { row ->
-                DialogRow((if (pkg in row.packages) "✓  " else "     ") + row.name) {
+                Item((if (pkg in row.packages) "✓  " else "     ") + row.name) {
                     scope.launch { prefs.setAppRows(toggleInRow(prefs.appRows.first(), row.id, pkg)) }
                 }
             }
-            DialogRow("New row") { newRow = true }
+            Item("New row") { newRow = true }
         }
         return
     }
@@ -147,16 +174,23 @@ fun AppMenu(app: AppEntry, onDismiss: () -> Unit) {
     CrushDialog(app.label, onDismiss, icon = {
         art?.let { Image(it.image, null, Modifier.height(36.dp).aspectRatio(it.image.width.toFloat() / it.image.height).clip(RoundedCornerShape(8.dp))) }
     }) {
-        if (idx < 0) DialogRow("Add to favorites") { editFavorites { toggleFavorite(it, pkg) } }
-        if (idx >= 0) {
-            DialogRow(if (idx > 0) "Move left" else "Move left (already first)") { editFavorites { moveLeft(it, pkg) } }
-            DialogRow(if (idx < favorites.lastIndex) "Move right" else "Move right (already last)") { editFavorites { moveRight(it, pkg) } }
-        }
-        DialogRow("Add to row") { mode = Mode.Rows }
-        DialogRow("App info") { start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))) }
+        if (idx < 0) Item("Add to favorites") { editFavorites { toggleFavorite(it, pkg) }; onDismiss() }
+        if (onMove != null) Item("Move") { onDismiss(); onMove() }
+        Item("Add to row", req = rowReq) { mode = Mode.Rows }
+        Item("App info") { start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))) }
         DialogGap()
-        if (idx >= 0) DialogRow("Remove from favorites", destructive = true) { editFavorites { toggleFavorite(it, pkg) } }
-        DialogRow("Hide app", destructive = true) { scope.launch { prefs.setHidden(prefs.hidden.first() + pkg); onDismiss() } }
-        if (!isSystem) DialogRow("Uninstall", destructive = true) { start(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))) }
+        if (idx >= 0) Item("Remove from favorites", destructive = true) { editFavorites { toggleFavorite(it, pkg) }; onDismiss() }
+        if (fromRow != null) Item("Remove from ${fromRow.name}", destructive = true) {
+            scope.launch { prefs.setAppRows(toggleInRow(prefs.appRows.first(), fromRow.id, pkg)) }
+            onDismiss()
+        }
+        Item("Hide", destructive = true) { scope.launch { prefs.setHidden(prefs.hidden.first() + pkg); onDismiss() } }
+        if (!isSystem) Item("Uninstall", destructive = true) { start(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))) }
+        LaunchedEffect(favorites) {
+            val target = want[0] ?: return@LaunchedEffect
+            withFrameNanos { }
+            want[0] = null
+            runCatching { target.requestFocus() }
+        }
     }
 }

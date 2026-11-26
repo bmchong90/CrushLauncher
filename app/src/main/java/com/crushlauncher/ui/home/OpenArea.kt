@@ -94,7 +94,7 @@ internal val SoftFade: Array<Pair<Float, Color>> = Array(5) { i ->
  * Up to [count] articles mixed across the sources: only "rss" ones (social posts are not articles) unless there are
  * none; items with a summary first, then newest; each source's best taken in turn so no one source fills the pool.
  */
-fun pickArticles(sources: List<FeedSource>, byId: Map<String, List<FeedItem>>, count: Int = 8): List<FeedItem> {
+fun pickArticles(sources: List<FeedSource>, byId: Map<String, List<FeedItem>>, count: Int = 30): List<FeedItem> {
     fun lists(types: Set<String>) = sources.filter { it.type in types }.mapNotNull { byId[it.id] }.filter { it.isNotEmpty() }
     val chosen = lists(setOf("rss")).ifEmpty { lists(sources.map { it.type }.toSet()) }
     val ranked = chosen.map { l -> l.sortedWith(compareBy({ it.summary.isBlank() }, { -it.publishedAt })) }.sortedByDescending { it.first().publishedAt }
@@ -117,8 +117,8 @@ class Articles(val pool: List<FeedItem>, val at: Int, val focused: State<Boolean
 fun rememberArticles(focused: State<Boolean>, reading: State<FeedItem?>, visible: () -> Boolean): Articles? {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
-    val on = prefs.string("home.openArea", "headlines").collectAsState("headlines").value != "empty"
-    val raw = prefs.string("feed.sources", DEFAULT_SOURCES_JSON).collectAsState(null).value
+    val on = remember { prefs.string("home.openArea", "headlines") }.collectAsState("headlines").value != "empty"
+    val raw = remember { prefs.string("feed.sources", DEFAULT_SOURCES_JSON) }.collectAsState(null).value
     val sources = remember(raw, on) { if (on && raw != null) parseSources(raw) else emptyList() }
     refreshWhileStarted(sources, 60_000L) { if (visible()) FeedData.refresh(sources) }
     val all by FeedData.items.collectAsState()
@@ -209,7 +209,8 @@ fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.Xs + 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                repeat(articles.pool.size) { Box(Modifier.size(5.dp).background(Color.White.copy(alpha = if (it == articles.at) (if (isFocused) 0.8f else 0.4f) else 0.15f), CircleShape)) }
+                // Up to 30 articles: a counter, not a dot each.
+                if (articles.pool.size > 1) Text("${articles.at + 1} / ${articles.pool.size}", fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = if (isFocused) 0.9f else 0.55f), maxLines = 1)
                 Text("Read", fontSize = CrushType.Caption, fontWeight = FontWeight.Medium, color = CrushColors.Text,
                     modifier = Modifier.padding(start = CrushSpace.S)
                         .graphicsLayer { alpha = pill; scaleX = 0.9f + 0.1f * pill; scaleY = scaleX }

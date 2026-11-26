@@ -476,6 +476,7 @@ private fun square(x: Int, y: Int) =
 
 /** Thin vector line icons, no icon dependency. */
 object CrushIcons {
+    val Fullscreen = icon("fullscreen", "M4,9V4h5 M20,9V4h-5 M4,15v5h5 M20,15v5h-5")
     val Apps = icon("apps", square(4, 4), square(13, 4), square(4, 13), square(13, 13))
     val Settings = icon(
         "settings",

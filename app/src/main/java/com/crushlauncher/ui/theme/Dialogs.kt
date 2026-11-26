@@ -1,6 +1,7 @@
 package com.crushlauncher.ui.theme
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -41,8 +42,9 @@ private class Entry { val requester = FocusRequester(); val back = FocusRequeste
 private val LocalEntry = compositionLocalOf { Entry() }
 
 /**
- * The one dialog shell: a bezel, a title, a "‹ Back" row first, then [content] (rows from [DialogRow], destructive ones last after
- * a [DialogGap]). Focus starts on the first non-destructive row unless [autoFocus] is off (a dialog with its own text field).
+ * The one dialog shell: a plain dark panel, a title, then [content] (rows from [DialogRow], destructive ones last after
+ * a [DialogGap]); BACK closes it. Focus starts on the first non-destructive row unless [autoFocus] is off (a dialog with its own text
+ * field). With no safe row at all, a quiet Cancel goes last and takes the focus, so a destructive row is never where focus starts.
  */
 @Composable
 fun CrushDialog(
@@ -50,18 +52,18 @@ fun CrushDialog(
     width: Dp = 340.dp, showBack: Boolean = true, content: @Composable ColumnScope.() -> Unit,
 ) {
     val entry = remember(title) { Entry() }
-    // With no safe row at all (only a destructive one), Back is the safest place to start.
+    // With no safe row at all (only a destructive one), Cancel is the safest place to start.
     LaunchedEffect(entry) { if (autoFocus) runCatching { (if (entry.claimed) entry.requester else entry.back).requestFocus() } }
     ScaledDialog(onDismissRequest = onBack) {
-        Bezel(Modifier.width(width), radius = 24.dp) {
+        Box(Modifier.width(width).background(CrushColors.Dialog, RoundedCornerShape(18.dp))) {
             CompositionLocalProvider(LocalEntry provides entry) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(CrushSpace.M), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(Modifier.padding(start = CrushSpace.S, bottom = CrushSpace.S), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CrushSpace.M)) {
                         icon?.invoke()
                         Text(title, fontSize = CrushType.Heading, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    if (showBack) DialogRow("‹  Back", back = true, onClick = onBack)
                     content()
+                    if (showBack && !entry.claimed) DialogRow("Cancel", back = true, onClick = onBack) // claimed is set while content composes, just above
                 }
             }
         }
@@ -88,7 +90,7 @@ fun DialogRow(text: String, modifier: Modifier = Modifier, destructive: Boolean 
             .padding(horizontal = CrushSpace.S + 2.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, fontSize = CrushType.Body, color = if (focused || destructive) tint else CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, fontSize = CrushType.Label, color = if (focused || destructive) tint else CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

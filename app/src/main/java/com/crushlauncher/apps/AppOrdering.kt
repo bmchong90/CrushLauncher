@@ -13,8 +13,18 @@ fun <T> moveItem(list: List<T>, item: T, delta: Int): List<T> {
     return list.toMutableList().apply { removeAt(from); add(to, item) }
 }
 
-fun moveLeft(list: List<String>, pkg: String) = moveItem(list, pkg, -1)
-fun moveRight(list: List<String>, pkg: String) = moveItem(list, pkg, 1)
+/**
+ * Moves [pkg] one place left ([delta] -1) or right (+1) among the entries of [stored] that are [shown], stepping over the others
+ * (hidden or uninstalled apps keep their spot). At either end, or for an unknown package, the list is unchanged.
+ */
+fun moveAmong(stored: List<String>, shown: Set<String>, pkg: String, delta: Int): List<String> {
+    val visible = stored.filter { it in shown }
+    val at = visible.indexOf(pkg)
+    if (at < 0) return stored
+    val other = visible.getOrNull(at + delta) ?: return stored
+    val rest = stored - pkg
+    return rest.toMutableList().apply { add(rest.indexOf(other) + if (delta > 0) 1 else 0, pkg) }
+}
 
 fun recordRecent(recents: List<String>, pkg: String, cap: Int = 12): List<String> =
     (listOf(pkg) + recents.filter { it != pkg }).take(cap)

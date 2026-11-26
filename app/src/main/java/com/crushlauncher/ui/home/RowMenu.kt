@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,7 +31,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -37,19 +43,20 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import com.crushlauncher.ui.theme.icon
 import com.crushlauncher.apps.ConfirmDialog
-import com.crushlauncher.apps.NameDialog
 import com.crushlauncher.apps.deleteRow
 import com.crushlauncher.apps.moveItem
 import com.crushlauncher.apps.moveRow
-import com.crushlauncher.apps.renameRow
 import com.crushlauncher.content.tvprovider.KEY_WATCH_NEXT
 import com.crushlauncher.content.tvprovider.saveAppEnabled
 import com.crushlauncher.content.tvprovider.saveChannelOverride
@@ -63,6 +70,7 @@ import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.theme.CrushMotion
 import com.crushlauncher.ui.theme.CrushSizes
 import com.crushlauncher.ui.theme.CrushSpace
+import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.LocalSizes
 import com.crushlauncher.ui.theme.sizeIndex
 import kotlinx.coroutines.android.awaitFrame
@@ -72,35 +80,23 @@ import kotlin.math.roundToInt
 
 enum class RowKind { Favorites, Recent, Custom, Channel, WatchNext, Feed }
 
-enum class RowAct { Size, Style, AllApps, MoveUp, MoveDown, Rename, Delete, Details, HideRow, TurnOffApp, Settings }
+enum class RowAct { MoveUp, MoveDown, HideRow, Delete }
 
-/** What a row's menu offers, in order. Only what applies: apps rows have a style, content rows have details and a source app. */
+/** What a row's menu offers, in order: moving it, then taking it away. Favorites has neither, so it has no menu. */
 fun rowActions(kind: RowKind): List<RowAct> = when (kind) {
-    RowKind.Favorites -> listOf(RowAct.Size, RowAct.Style, RowAct.AllApps)
-    RowKind.Recent -> listOf(RowAct.Size, RowAct.Style, RowAct.AllApps, RowAct.HideRow)
-    RowKind.Custom -> listOf(RowAct.Size, RowAct.Style, RowAct.AllApps, RowAct.MoveUp, RowAct.MoveDown, RowAct.Rename, RowAct.Delete)
-    RowKind.Channel -> listOf(RowAct.Size, RowAct.Details, RowAct.MoveUp, RowAct.MoveDown, RowAct.HideRow, RowAct.TurnOffApp, RowAct.Settings)
-    RowKind.WatchNext -> listOf(RowAct.Size, RowAct.Details, RowAct.HideRow, RowAct.Settings)
-    RowKind.Feed -> listOf(RowAct.Size, RowAct.Details, RowAct.HideRow, RowAct.Settings)
+    RowKind.Favorites -> emptyList()
+    RowKind.Custom -> listOf(RowAct.MoveUp, RowAct.MoveDown, RowAct.Delete)
+    RowKind.Channel -> listOf(RowAct.MoveUp, RowAct.MoveDown, RowAct.HideRow)
+    RowKind.Recent, RowKind.WatchNext, RowKind.Feed -> listOf(RowAct.HideRow)
 }
-
-/** The next value in [values], wrapping round: one OK press steps a setting. An unknown current value counts as the first. */
-fun <T> stepValue(values: List<T>, current: T): T = values[(values.indexOf(current).coerceAtLeast(0) + 1) % values.size]
 
 /** Top of a block [height] tall, centred on [center] and kept [margin] clear of both screen edges (the top edge wins if it cannot fit). */
 fun barTop(center: Float, height: Float, screen: Float, margin: Float): Float =
     (center - height / 2).coerceIn(margin, maxOf(margin, screen - margin - height))
 
-internal val SizeValues = listOf("", "small", "medium", "large")
-internal val StyleValues = listOf("", "cards", "icons")
-
-private fun valueLabel(raw: String) = if (raw.isEmpty()) "Default" else raw.replaceFirstChar { it.uppercase() }
-
 /** How far Home slides right to free room for the bar. */
 val BarWidth = 190.dp
 
-/** Where the middle of a row's cards is, below the row's top: for the hint and the bar. */
-fun cardsMid(card: Dp): Dp = 29.dp + card * (9f / 32f * ACTIVE_ROW)
 
 /** [title] heads the bar; for a content row [iconPkg] is the app "Turn off" acts on. */
 class RowInfo(val id: String, val kind: RowKind, val title: String, val iconPkg: String? = null)
@@ -112,6 +108,10 @@ class RowStart {
     var focusedBy by mutableStateOf<FocusRequester?>(null)
     var last = requester // the entry point that had focus last: where focus returns when the menu closes
     val focused get() = focusedBy != null
+    /** Vertical centre of the first item, in root px (-1 until placed): the hint and the menu centre on it. Read it in layout only. */
+    val mid = mutableFloatStateOf(-1f)
+    /** The row's top, in root px. */
+    val top = mutableFloatStateOf(0f)
 }
 
 /** Marks an entry point of the row: the first item, or another one given as [r]. */
@@ -120,13 +120,13 @@ fun Modifier.rowStart(s: RowStart, r: FocusRequester = s.requester): Modifier {
     DisposableEffect(s, r) { onDispose { if (s.focusedBy === r) s.focusedBy = null } } // a scrolled-away item reports no focus change
     return focusRequester(r).onFocusChanged {
         if (it.hasFocus) { s.focusedBy = r; s.last = r } else if (s.focusedBy === r) s.focusedBy = null
-    }
+    }.then(if (r === s.requester) Modifier.onGloballyPositioned { s.mid.floatValue = it.positionInRoot().y + it.size.height / 2f } else Modifier)
 }
 
-/** A fresh LEFT press on the first item opens the menu; key repeats (holding LEFT to run back) never do. */
-fun Modifier.rowMenuKey(s: RowStart, open: () -> Unit) = onPreviewKeyEvent { e ->
+/** A fresh LEFT press on the first item opens the menu; key repeats (holding LEFT to run back) never do, nor does any press while [blocked] (a tile is being moved). */
+fun Modifier.rowMenuKey(s: RowStart, blocked: () -> Boolean = { false }, open: () -> Unit) = onPreviewKeyEvent { e ->
     val fresh = e.key == Key.DirectionLeft && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0
-    (fresh && s.focused).also { if (it) open() }
+    (fresh && s.focused && !blocked()).also { if (it) open() }
 }
 
 /** The row's own card size, if the row menu set one; absent = the global size. */
@@ -136,48 +136,52 @@ fun rowSizes(raw: String): CrushSizes {
     return if (raw.isEmpty()) base else base.copy(card = CARD_DP[sizeIndex(raw)].dp)
 }
 
-/** Three dim dots in the left margin while the row's first item has focus. */
+/** Three dim dots in the left margin, level with the middle of the first item, while it has focus. */
 @Composable
 fun RowHint(s: RowStart, modifier: Modifier = Modifier) {
-    val a = animateFloatAsState(if (s.focused) 0.5f else 0f, CrushMotion.fade(160), label = "row-hint")
-    Canvas(modifier.size(4.dp, 14.dp).graphicsLayer { alpha = a.value }) {
-        repeat(3) { drawCircle(CrushColors.Text, 1.5.dp.toPx(), Offset(size.width / 2, 1.5.dp.toPx() + it * 5.5.dp.toPx())) }
+    val a = animateFloatAsState(if (s.focused) 0.75f else 0f, CrushMotion.fade(160), label = "row-hint")
+    Canvas(modifier.layout { m, c ->
+        val p = m.measure(c)
+        // Placed in layout from the measured item, so it stays centred on cards and icons of any shape.
+        layout(p.width, p.height) { p.place(0, (s.mid.floatValue - s.top.floatValue - p.height / 2f).roundToInt()) }
+    }.size(4.dp, 16.dp).graphicsLayer { alpha = a.value }) {
+        repeat(3) { drawCircle(CrushColors.Text, 2.dp.toPx(), Offset(size.width / 2, 2.dp.toPx() + it * 6.dp.toPx())) }
     }
 }
 
 /**
- * The row's menu: plain text in the space Home frees by sliding right, centred on the active row ([anchorY] is the middle of
- * its cards, in root pixels). Focus is trapped in it; BACK or RIGHT closes it. [onClose] says whether the row is gone (hidden,
- * deleted), so Home can move focus to a neighbour instead of back to the row.
+ * The row's menu: a short list in the space Home frees by sliding right, centred on the active row's first item ([anchorY], root
+ * px). Focus is trapped in it; RIGHT or BACK closes it and focus goes back to the row. The move entries stay listed at the ends
+ * (dimmed, inert) while another can move, so the list never reshuffles under focus; with none usable they are left out. [onClose] says whether the row is gone, so Home can pick a neighbour.
  */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun RowMenu(
     info: RowInfo, open: Boolean, anchorY: () -> Float, screenH: Int, appRows: List<AppRow>, channelRowIds: List<String>,
-    onOpenAllApps: () -> Unit, onOpenSection: (String) -> Unit, modifier: Modifier = Modifier, onClose: (removed: Boolean) -> Unit,
+    modifier: Modifier = Modifier, onClose: (removed: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
     val id = info.id
-    val size = prefs.string("row.size.$id", "").collectAsState("").value
-    val style = prefs.string("row.style.$id", "").collectAsState("").value
-    val details = prefs.string("row.details.$id", "true").collectAsState("true").value == "true"
     val shown by animateFloatAsState(if (open) 1f else 0f, CrushMotion.fade(160), label = "bar")
-    val first = remember { FocusRequester() }
     var removed by remember { mutableStateOf(false) }
-    var sub by remember { mutableStateOf<RowAct?>(null) }
-    LaunchedEffect(open) { if (open) { awaitFrame(); runCatching { first.requestFocus() } } } // also when reopened while still sliding away
+    val closing = remember { BooleanArray(1) } // read by the focus trap at the moment focus moves, not a frame later
+    var confirmDelete by remember { mutableStateOf(false) }
 
-    fun close() { if (open) onClose(removed) }
-    fun gone() { removed = true; onClose(true) }
-    fun set(key: String, value: String) { scope.launch { prefs.setString(key, value) } }
+    fun close() { if (open) { closing[0] = true; onClose(removed) } }
+    fun gone() { removed = true; closing[0] = true; onClose(true) }
     BackHandler(open) { close() }
 
     val channel = id.removePrefix("tv-channel-").toLongOrNull()
-    val appLabel = remember(info.iconPkg) { info.iconPkg?.let { runCatching { context.packageManager.getApplicationInfo(it, 0).loadLabel(context.packageManager).toString() }.getOrNull() } }
     val pos = if (channel != null) channelRowIds.indexOf(id) else appRows.indexOfFirst { it.id == id }
     val last = if (channel != null) channelRowIds.lastIndex else appRows.lastIndex
+    fun usable(a: RowAct) = !(a == RowAct.MoveUp && pos <= 0) && !(a == RowAct.MoveDown && pos >= last)
+    // With nothing to move past (a single row of its kind) the move entries are left out, not shown dead.
+    val acts = rowActions(info.kind).let { all -> if (usable(RowAct.MoveUp) || usable(RowAct.MoveDown)) all else all.filter { it != RowAct.MoveUp && it != RowAct.MoveDown } }
+    val reqs = remember(info.kind) { List(acts.size) { FocusRequester() } }
+    fun focusFirstUsable() = runCatching { reqs[acts.indexOfFirst(::usable).coerceAtLeast(0)].requestFocus() }
+    LaunchedEffect(open) { if (open) { closing[0] = false; awaitFrame(); focusFirstUsable() } } // also when reopened while still sliding away
 
     fun move(delta: Int) = scope.launch {
         if (channel != null) {
@@ -186,9 +190,6 @@ fun RowMenu(
         } else prefs.setAppRows(moveRow(prefs.appRows.first(), id, delta))
     }
 
-    val acts = rowActions(info.kind)
-    val gapAt = acts.indexOfFirst { it == RowAct.HideRow || it == RowAct.TurnOffApp || it == RowAct.Delete } // the hide/delete ones go last, set apart
-    // Custom rows have Rename before Move; everything else already reads: Size, Style or Details, Move, then the gap.
     Column(
         modifier
             .layout { m, c ->
@@ -196,8 +197,9 @@ fun RowMenu(
                 layout(p.width, screenH) { p.place(0, barTop(anchorY(), p.height.toFloat(), screenH.toFloat(), 24.dp.toPx()).roundToInt()) }
             }
             .graphicsLayer { alpha = shown; translationX = (shown - 1f) * 24.dp.toPx() }
-            .width(BarWidth).padding(start = CrushDims.ScreenPadding, end = CrushSpace.S)
-            .focusProperties { exit = { FocusRequester.Cancel } } // UP and DOWN stop at the ends; the way out is RIGHT or BACK
+            .width(BarWidth).padding(start = CrushDims.ScreenPadding - MenuInset, end = CrushSpace.S)
+            // UP and DOWN stop at the ends; the way out is RIGHT or BACK. Once closing, focus must be free to go back to the row.
+            .focusProperties { exit = { if (closing[0]) FocusRequester.Default else FocusRequester.Cancel } }
             .focusGroup()
             .onPreviewKeyEvent { e ->
                 when {
@@ -207,74 +209,67 @@ fun RowMenu(
                     else -> false
                 }
             },
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(info.title, fontSize = 11.sp, color = CrushColors.TextDim.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = CrushSpace.S))
-        BarOption("‹  Back", null, onClick = ::close, modifier = Modifier)
+        Text(info.title, fontSize = CrushType.Label, fontWeight = FontWeight.Medium, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = MenuInset, bottom = CrushSpace.S))
         acts.forEachIndexed { i, act ->
-            val (text, value) = when (act) {
-                RowAct.Size -> "Size" to valueLabel(size)
-                RowAct.Style -> "Style" to valueLabel(style)
-                RowAct.AllApps -> "All apps" to null
-                RowAct.MoveUp -> "Move up" to (if (pos == 0) "first" else null)
-                RowAct.MoveDown -> "Move down" to (if (pos == last) "last" else null)
-                RowAct.Rename -> "Rename" to null
-                RowAct.Delete -> "Delete row" to null
-                RowAct.Details -> "Details" to if (details) "On" else "Off"
-                RowAct.HideRow -> "Hide this row" to null
-                RowAct.TurnOffApp -> "Turn off ${appLabel ?: "this app"}" to null
-                RowAct.Settings -> "Row settings" to null
+            if (i > 0 && (act == RowAct.HideRow || act == RowAct.Delete)) Spacer(Modifier.height(CrushSpace.S)) // taking the row away sits apart
+            val enabled = usable(act)
+            val (icon, text) = when (act) {
+                RowAct.MoveUp -> ArrowUp to "Move up"
+                RowAct.MoveDown -> ArrowDown to "Move down"
+                RowAct.HideRow -> Hide to "Hide row"
+                RowAct.Delete -> Trash to "Delete row"
             }
-            if (i == gapAt && i > 0) Spacer(Modifier.height(CrushSpace.S))
-            BarOption(
-                text, value,
-                onClick = {
-                    when (act) {
-                        RowAct.Size -> set("row.size.$id", stepValue(SizeValues, size))
-                        RowAct.Style -> set("row.style.$id", stepValue(StyleValues, style))
-                        RowAct.Details -> set("row.details.$id", (!details).toString())
-                        RowAct.AllApps -> { onOpenAllApps(); close() }
-                        RowAct.MoveUp -> move(-1)
-                        RowAct.MoveDown -> move(1)
-                        RowAct.Rename, RowAct.Delete -> sub = act
-                        RowAct.HideRow -> {
-                            scope.launch {
-                                when (info.kind) {
-                                    RowKind.Recent -> prefs.setString("home.showRecents", "false")
-                                    RowKind.WatchNext -> prefs.setString(KEY_WATCH_NEXT, "false")
-                                    RowKind.Feed -> prefs.setString("feed.enabled", "false")
-                                    else -> channel?.let { saveChannelOverride(prefs, it, false) }
-                                }
+            MenuOption(icon, text, enabled, Modifier.focusRequester(reqs[i]), ::focusFirstUsable) {
+                when (act) {
+                    RowAct.MoveUp -> move(-1)
+                    RowAct.MoveDown -> move(1)
+                    RowAct.Delete -> confirmDelete = true
+                    RowAct.HideRow -> {
+                        scope.launch {
+                            when (info.kind) {
+                                RowKind.Recent -> prefs.setString("home.showRecents", "false")
+                                RowKind.WatchNext -> prefs.setString(KEY_WATCH_NEXT, "false")
+                                RowKind.Feed -> prefs.setString("feed.enabled", "false")
+                                else -> channel?.let { saveChannelOverride(prefs, it, false) }
                             }
-                            gone()
                         }
-                        RowAct.TurnOffApp -> { info.iconPkg?.let { p -> scope.launch { saveAppEnabled(prefs, p, false) } }; gone() }
-                        RowAct.Settings -> { onOpenSection(if (info.kind == RowKind.Feed) "feed" else "rows"); close() }
+                        gone()
                     }
-                },
-                modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
-            )
+                }
+            }
         }
     }
-    when (sub) {
-        RowAct.Rename -> NameDialog("Rename row", info.title, { n -> scope.launch { prefs.setAppRows(renameRow(prefs.appRows.first(), id, n)) } }, { sub = null })
-        RowAct.Delete -> ConfirmDialog("Delete \"${info.title}\"?", { scope.launch { prefs.setAppRows(deleteRow(prefs.appRows.first(), id)) }; gone() }, { sub = null })
-        else -> {}
-    }
+    if (confirmDelete) ConfirmDialog("Delete \"${info.title}\"?", { scope.launch { prefs.setAppRows(deleteRow(prefs.appRows.first(), id)) }; gone() }, { confirmDelete = false })
 }
 
-/** One line of the bar: light text, the focused one full strength and nudged right. A value follows the label, dimmer. */
+private val MenuInset = 10.dp // the options' text lines up with the screen padding; their highlight reaches a little past it
+private val ArrowUp = icon("arrow-up", "M12,19V5 M6.5,10.5l5.5,-5.5l5.5,5.5")
+private val ArrowDown = icon("arrow-down", "M12,5v14 M6.5,13.5l5.5,5.5l5.5,-5.5")
+private val Hide = icon("hide", "M3,12s3.5,-6 9,-6s9,6 9,6s-3.5,6 -9,6s-9,-6 -9,-6z", "M12,9.5a2.5,2.5 0 1,0 0.01,0z", "M4.5,4.5l15,15")
+private val Trash = icon("trash", "M5,7h14 M10,7V5h4v2 M7,7l0.8,12h8.4l0.8,-12")
+
+/** One option: a small icon and a label; the focused one gets a soft filled highlight and full-strength text. A disabled one is dim and inert. */
 @Composable
-private fun BarOption(text: String, value: String?, onClick: () -> Unit, modifier: Modifier) {
+private fun MenuOption(icon: ImageVector, text: String, enabled: Boolean, modifier: Modifier, onDisabled: () -> Unit, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val f by animateFloatAsState(if (focused) 1f else 0f, CrushMotion.fade(120), label = "bar-option")
+    LaunchedEffect(enabled) { if (!enabled && focused) onDisabled() }
+    val f by animateFloatAsState(if (focused) 1f else 0f, CrushMotion.fade(120), label = "menu-option")
+    val ink = when { !enabled -> CrushColors.TextDim.copy(alpha = 0.5f); focused -> CrushColors.Text; else -> CrushColors.TextDim }
     Row(
-        modifier.fillMaxWidth().height(26.dp)
-            .graphicsLayer { translationX = 4.dp.toPx() * f }
+        modifier.fillMaxWidth().height(30.dp)
+            .drawBehind { drawRoundRect(Color.White, alpha = 0.1f * f, cornerRadius = CornerRadius(8.dp.toPx())) }
+            // A disabled option is no stop, unless it holds focus (it just became disabled): then focus moves on first, so it is never lost.
+            .focusProperties { canFocus = enabled || focused }
             .onFocusChanged { focused = it.hasFocus }
-            .clickable(remember { MutableInteractionSource() }, null, onClick = onClick),
+            .clickable(remember { MutableInteractionSource() }, null) { if (enabled) onClick() }
+            .padding(horizontal = MenuInset),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CrushSpace.S),
     ) {
-        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Normal, color = if (focused) CrushColors.Text else CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        value?.let { Text(it, fontSize = 12.sp, color = CrushColors.TextDim.copy(alpha = 0.6f), maxLines = 1, modifier = Modifier.padding(start = CrushSpace.S)) }
+        Icon(icon, null, Modifier.size(14.dp), tint = ink)
+        Text(text, fontSize = CrushType.Label, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

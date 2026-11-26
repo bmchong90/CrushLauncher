@@ -18,9 +18,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
+import com.crushlauncher.apps.ConfirmDialog
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.settings.ActionRow
 import com.crushlauncher.ui.settings.rememberPrefs
@@ -35,9 +38,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-/** City search (Open-Meteo geocoding): a field, Search, and one button per match. [extra] sits beside Search. */
+/** City search (Open-Meteo geocoding): a field, Search, and one button per match. [extra] sits beside Search; [searchFocus] focuses Search. */
 @Composable
-fun CityPicker(onPicked: (City) -> Unit, modifier: Modifier = Modifier, extra: @Composable () -> Unit = {}) {
+fun CityPicker(onPicked: (City) -> Unit, modifier: Modifier = Modifier, searchFocus: FocusRequester = remember { FocusRequester() }, extra: @Composable () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<City>>(emptyList()) }
@@ -45,7 +48,7 @@ fun CityPicker(onPicked: (City) -> Unit, modifier: Modifier = Modifier, extra: @
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) { // the focused field grows; keep it off the button
             CrushField(query, { query = it }, "City name", Modifier.width(320.dp))
-            CrushButton(onClick = {
+            CrushButton(modifier = Modifier.focusRequester(searchFocus), onClick = {
                 val q = query.trim()
                 if (q.isEmpty()) return@CrushButton
                 status = "Searching..."
@@ -65,6 +68,7 @@ fun CityPicker(onPicked: (City) -> Unit, modifier: Modifier = Modifier, extra: @
         results.forEach { c ->
             CrushButton(onClick = {
                 onPicked(c)
+                runCatching { searchFocus.requestFocus() } // the results are about to vanish
                 results = emptyList(); query = ""
             }) { Text(listOfNotNull(c.name, c.region, c.country).joinToString(", "), fontSize = CrushType.Label) }
         }
@@ -127,6 +131,7 @@ internal fun TickersScreen(nav: SubNav) {
     var searched by remember { mutableStateOf("") } // the query the results below belong to
     var hits by remember { mutableStateOf<List<SymbolHit>>(emptyList()) }
     var status by remember { mutableStateOf("") }
+    var resetting by remember { mutableStateOf(false) }
     fun search() {
         val q = query.trim()
         if (q.isEmpty()) return
@@ -161,8 +166,12 @@ internal fun TickersScreen(nav: SubNav) {
         }
         val raw = searched.uppercase()
         if (hits.isEmpty() && raw.isNotEmpty() && status != "Searching..." && tickers.none { it.symbol == raw }) {
-            ActionRow("Add $raw anyway", { save(tickers + Ticker(raw, tickerLabel(raw, null, null))) }, chevron = false)
+            ActionRow("Add $raw anyway", {
+                runCatching { nav.back.requestFocus() } // this row is about to vanish
+                save(tickers + Ticker(raw, tickerLabel(raw, null, null)))
+            }, chevron = false)
         }
-        ActionRow("Reset to defaults", { scope.launch { prefs.setString("tickers.symbols", "") } }, chevron = false)
+        ActionRow("Reset to defaults", { resetting = true }, chevron = false)
     }
+    if (resetting) ConfirmDialog("Reset tickers to defaults?", { scope.launch { prefs.setString("tickers.symbols", "") } }, { resetting = false })
 }

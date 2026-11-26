@@ -17,8 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
@@ -56,7 +56,7 @@ fun DriftingClock() {
     val drift = driftAt(now)
     val x by animateFloatAsState(drift.x, spec, label = "x")
     val y by animateFloatAsState(drift.y, spec, label = "y")
-    val a by animateFloatAsState(drift.alpha, spec, label = "alpha")
+    val a = animateFloatAsState(drift.alpha, spec, label = "alpha")
 
     val date = Date(now)
     val time = SimpleDateFormat(if (is24h == "true") "HH:mm" else "h:mm", Locale.getDefault()).format(date)
@@ -64,7 +64,7 @@ fun DriftingClock() {
 
     Layout(
         content = {
-            Column(Modifier.alpha(a), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.graphicsLayer { alpha = a.value }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(time, fontSize = 120.sp, color = Color.White)
                 Text(day, fontSize = CrushType.Title, color = Color.White)
             }

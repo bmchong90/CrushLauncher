@@ -12,6 +12,7 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.crushlauncher.data.Prefs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,7 +41,10 @@ import java.net.URLEncoder
 
 private const val TAG = "Spotify"
 
-internal val musicScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+// One stray exception in a fire-and-forget launch must not take the launcher process down.
+internal val musicScope = CoroutineScope(
+    SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Log.e(TAG, "uncaught in musicScope", e) },
+)
 
 /** Runs [body] in [musicScope] while at least one consumer holds the lease. */
 internal class Lease(private val body: suspend () -> Unit) {
@@ -71,6 +75,7 @@ object Spotify {
     private const val TOKEN_URL = "https://accounts.spotify.com/api/token"
     private const val POLL_MS = 5_000L
     private const val PICKER_EVERY_MS = 300_000L
+    private const val REFUSED_BACKOFF_MS = 300_000L
     private val APP_PACKAGES = listOf("com.spotify.tv.android", "com.spotify.music")
 
     private val _link = MutableStateFlow<Link>(Link.NotLinked)
@@ -170,7 +175,11 @@ object Spotify {
         var r = send(token() ?: return null.also { _link.value = Link.NotLinked })
         if (r.code == 401) {
             r = send(token(force = true) ?: return null.also { _link.value = Link.NotLinked })
-            if (r.code == 401) { _link.value = Link.Error("Spotify refused the sign-in. Link again."); return null }
+            if (r.code == 401) {
+                _link.value = Link.Error("Spotify refused the sign-in. Link again.")
+                backoffUntil = now() + REFUSED_BACKOFF_MS // stop refreshing the token on every poll
+                return null
+            }
         }
         if (r.code == 429) backoffUntil = now() + (r.retryAfterSec ?: 5L) * 1000
         return r

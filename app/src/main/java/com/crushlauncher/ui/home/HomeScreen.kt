@@ -1,6 +1,12 @@
 package com.crushlauncher.ui.home
 
+import com.crushlauncher.apps.moveAmong
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -96,6 +102,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.crushlauncher.apps.AppEntry
 import com.crushlauncher.apps.AppMenu
+import com.crushlauncher.apps.AllAppsTile
 import com.crushlauncher.apps.AppIconTile
 import com.crushlauncher.apps.AppTile
 import com.crushlauncher.ui.theme.CrushDialog
@@ -158,7 +165,7 @@ private const val CURTAIN_FADE_MS = 450
 private val Keyline = 132.dp
 private val DockShift = 16.dp
 private val BottomFade = 56.dp
-private const val OpenAreaFraction = 0.48f
+private const val OpenAreaFraction = 0.56f // tall enough that the row under the apps only peeks in at the bottom
 /** The first row starts this far up inside the open area's faded bottom, on top of it. The area keeps its own text above this. */
 internal val RowsLap = 40.dp
 /** Music mode, apps row focused: how far the wallpaper follows the rows up (0.5 = half their distance), and where the row's dark gradient starts above it. */
@@ -197,30 +204,31 @@ fun HomeScreen(
         val byPkg = apps.associateBy { it.packageName }
         fun resolve(pkgs: List<String>) = pkgs.mapNotNull { byPkg[it] }
         buildList {
-            val pinned = resolve(favorites) // nothing pinned yet: every app shows, under a plain "Apps" title
-            add(AppSection("favorites", if (pinned.isEmpty()) "Apps" else "Favorites", pinned.ifEmpty { apps }))
+            // Favorites only; the row ends in an "All apps" tile, the way to everything else.
+            add(AppSection("favorites", "Favorites", resolve(favorites)))
             if (showRecents) resolve(recents).takeIf { it.isNotEmpty() }?.let { add(AppSection("recent", "Recent", it)) }
             appRows.forEach { r -> resolve(r.packages).takeIf { it.isNotEmpty() }?.let { add(AppSection(r.id, r.name, it)) } }
         }
     }
     val prefs = remember { Prefs(context) }
-    val feedOn = prefs.string("feed.enabled", "false").collectAsState("false").value == "true"
-    val globalIcons = prefs.string("apps.style", "cards").collectAsState("cards").value == "icons"
+    val feedOn = prefs.pref("feed.enabled", "false") == "true"
+    val globalIcons = prefs.pref("apps.style", "cards") == "icons"
     val rowKeys = sections.map { it.id } + (if (feedOn) listOf("feed") else emptyList()) + rows.map { it.id }
     // The rows get the State itself (never the value) and derive their own Boolean, so only the old and the new active row recompose.
     val focusedRowState = remember { mutableStateOf<String?>(null) }
     var focusedRow by focusedRowState
     val focusedIndex = rowKeys.indexOf(focusedRow).coerceAtLeast(0)
     val inContent = focusedIndex > 0
-    val barScroll = parseBarScroll(prefs.string("bar.scroll", "pinned").collectAsState("pinned").value)
+    val barScroll = parseBarScroll(prefs.pref("bar.scroll", "pinned"))
     var inBar by remember { mutableStateOf(false) }
-    val bar = barState(focusedIndex, inBar, parseBarHome(prefs.string("bar.home", "expanded").collectAsState("expanded").value), barScroll)
+    val bar = barState(focusedIndex, inBar, parseBarHome(prefs.pref("bar.home", "expanded")), barScroll)
     // Pinned: the compact island floats at the top while the rows scroll, so the keyline sits as if docked plus the island's top margin.
     val pinned = barScroll == BarScroll.Pinned && inContent
     val pinLift = if (pinned) (BarReserve - BarHeight) * barScale(LocalSizes.current.textScale) else 0.dp
     val docked = animateFloatAsState(if (bar == BarState.Docked || pinned) 1f else 0f, CrushMotion.snap(), label = "bar-docked") // read in draw only
     // Read in layout and draw only, so animating the area never recomposes Home.
     val open = animateFloatAsState(if (inContent) 0f else 1f, CrushMotion.snap(), label = "open-area")
+    val channelSeen by remember { androidx.compose.runtime.derivedStateOf { open.value > 0.02f } } // the channel animates only while it shows
     val areaFocused = remember { mutableStateOf(false) }
     val reading = remember { mutableStateOf<FeedItem?>(null) }
     val articles = rememberArticles(areaFocused, reading) { open.value > 0.5f }
@@ -235,17 +243,16 @@ fun HomeScreen(
     val barReq = remember { FocusRequester() }
     // Full screen while the channel or the bar has focus; on the apps row the channel steps back so the row is in view.
     val grow = animateFloatAsState(if (channelOn && (channelFocus.value || inBar)) 1f else 0f, CrushMotion.snap(), label = "channel-grow")
-    var menuApp by remember { mutableStateOf<AppEntry?>(null) }
+    var menuApp by remember { mutableStateOf<Pair<AppEntry, String>?>(null) } // the app and the row it was opened from
+    var moving by remember { mutableStateOf<String?>(null) } // "row|package" of the tile in its moving state
+    val moveLock = remember { Mutex() } // one move at a time, each on the stored list the last one wrote
     var menuItem by remember { mutableStateOf<ContentItem?>(null) }
     var menuRow by remember { mutableStateOf<RowInfo?>(null) }
     var barOpen by remember { mutableStateOf(false) } // the row menu bar is out (menuRow stays set a moment longer, while it slides away)
     val barShift = animateFloatAsState(if (barOpen) 1f else 0f, CrushMotion.snap(), label = "bar-shift")
     val barPx = with(LocalDensity.current) { BarWidth.toPx() }
-    // Middle of the menu row's cards in root px. Plain fields: the bar reads the state in layout only, so scrolling never recomposes.
-    val barAnchor = remember { mutableFloatStateOf(0f) }
-    val rowY = remember { mutableMapOf<String, Float>() }
     val barRow = remember { arrayOfNulls<String>(1) }
-    LaunchedEffect(resetSignal) { if (resetSignal > 0) { barOpen = false; menuRow = null } } // HOME closes the bar
+    LaunchedEffect(resetSignal) { if (resetSignal > 0) { barOpen = false; menuRow = null; menuApp = null; menuItem = null; moving = null } } // HOME closes the bar and the menus
     val starts = remember { mutableMapOf<String, RowStart>() }
     fun startOf(id: String) = starts.getOrPut(id) { RowStart() }
     // "row|item" of the tile that last had focus. Not state, so moving focus does not recompose Home.
@@ -256,13 +263,12 @@ fun HomeScreen(
     val listState = rememberLazyListState(prefetchStrategy = remember { RowsPrefetch() })
     val firstFavorite = remember { FocusRequester() }
     val rescue = remember { FocusRequester() }
-    val firstApps = sections.first().apps
 
     // Start curtain: opaque page colour over everything, lifted once (eased) when the first rows are composed and the music state is
     // known, or after CURTAIN_MAX_MS. Draw only, never takes input or focus; the fade-ins underneath jump to their end state meanwhile.
     var curtainOn by remember { mutableStateOf(!StartReveal.done) }
     val curtain = remember { Animatable(1f) }
-    val appsUp = rememberUpdatedState(firstApps.isNotEmpty())
+    val appsUp = rememberUpdatedState(apps.isNotEmpty()) // the app list has loaded (favorites may still be empty: the row then holds All apps)
     val musicReady = Music.ready.collectAsState()
     val musicNow = Music.nowPlaying.collectAsState()
     if (curtainOn) LaunchedEffect(Unit) {
@@ -287,10 +293,13 @@ fun HomeScreen(
         }
         if (at() == null) listState.animateScrollToItem(focusedIndex, -rest)
     }
-    // Initial focus, and again whenever HOME is pressed.
-    LaunchedEffect(firstApps.isNotEmpty(), resetSignal) {
-        if (firstApps.isEmpty()) return@LaunchedEffect
-        if (resetSignal > 0) for (n in 0 until 60) { // refused while the row scroll above is running
+    // BACK anywhere below the apps row, or in the bar, goes back to the top like HOME does (on the apps row it does nothing).
+    var backTop by remember { mutableIntStateOf(0) }
+    BackHandler(enabled = inContent || inBar) { backTop++ }
+    // Initial focus, and again whenever HOME (or BACK, above) is pressed.
+    LaunchedEffect(apps.isNotEmpty(), resetSignal, backTop) {
+        if (apps.isEmpty()) return@LaunchedEffect
+        if (resetSignal > 0 || backTop > 0) for (n in 0 until 60) { // refused while the row scroll above is running
             try { listState.scrollToItem(0); break } catch (e: CancellationException) { ensureActive(); awaitFrame() }
         }
         awaitFrame()
@@ -307,6 +316,7 @@ fun HomeScreen(
             rows.forEach { r -> r.items.forEachIndexed { i, it -> put("${r.id}|${it.id}", r.id to i) } }
         }
     }
+    LaunchedEffect(layout) { if (moving != null && moving !in layout) moving = null } // the tile was hidden or uninstalled
     val prevLayout = remember { arrayOf(layout) }
     val prevKeys = remember { arrayOf(rowKeys) }
     val lostSlot = lastTile[0]?.takeIf { it !in layout }?.let { prevLayout[0][it] }
@@ -345,26 +355,23 @@ fun HomeScreen(
         val start = startOf(key)
         val size = prefs.pref("row.size.$key", "")
         CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec, LocalSizes provides rowSizes(size)) {
-            // While a lower row is active the others step back, so it stands out.
-            val lit = remember(key, rowKeys) { derivedStateOf { focusedRowState.value == key || rowKeys.indexOf(focusedRowState.value) <= 0 } }
-            val dim = animateFloatAsState(if (lit.value) 1f else 0.45f, CrushMotion.fade(), label = "row")
-            val mid = with(LocalDensity.current) { cardsMid(LocalSizes.current.card).toPx() }
+            // Only the active row (at the top, the apps row) is at full strength; the rest sit well back, so it stands out.
+            val lit = remember(key, rowKeys) { derivedStateOf { focusedRowState.value == key || (rowKeys.indexOf(focusedRowState.value) <= 0 && key == rowKeys.firstOrNull()) } }
+            val dim = animateFloatAsState(if (lit.value) 1f else 0.3f, CrushMotion.fade(), label = "row")
+            val hasMenu = rowActions(info.kind).isNotEmpty()
             Box(
-                Modifier.rowMenuKey(start) {
+                (if (hasMenu) Modifier.rowMenuKey(start, { moving != null }) {
                     if (key == "feed") lastTile[0] = "feed|first"
                     barRow[0] = key
-                    barAnchor.floatValue = (rowY[key] ?: 0f) + mid
                     menuRow = info
                     barOpen = true
-                }.onFocusChanged { if (it.hasFocus) focusedRow = key }.onGloballyPositioned {
-                    val y = it.positionInRoot().y
-                    rowY[key] = y
-                    if (barRow[0] == key) barAnchor.floatValue = y + mid
-                }.graphicsLayer { alpha = dim.value },
+                } else Modifier).onFocusChanged { if (it.hasFocus) focusedRow = key }
+                    .onGloballyPositioned { start.top.floatValue = it.positionInRoot().y }
+                    .graphicsLayer { alpha = dim.value },
             ) {
                 Column { content(start) }
-                // In the margin, level with the middle of the cards.
-                RowHint(start, Modifier.align(Alignment.TopStart).padding(start = CrushDims.ScreenPadding / 2 - 2.dp, top = cardsMid(LocalSizes.current.card)))
+                // In the margin, level with the middle of the first item.
+                if (hasMenu) RowHint(start, Modifier.align(Alignment.TopStart).padding(start = CrushDims.ScreenPadding / 2 - 2.dp))
             }
         }
     }
@@ -374,7 +381,6 @@ fun HomeScreen(
         // Keeps dim text readable over a bright photo (darker where the rows are); both gradients are drawn dithered, so the dark page does not band.
         Box(Modifier.fillMaxSize().softLight().ditheredBackground(wallpaperScrim))
         RowsBackdrop(open)
-        com.crushlauncher.media.MusicWash()
         // Everything but the wallpaper slides right and steps back while the row menu bar is out; one layer, read at draw time.
         Box(Modifier.fillMaxSize().graphicsLayer { translationX = barPx * barShift.value; alpha = 1f - 0.45f * barShift.value }) {
         ArticleImage(if (channelOn) null else articles, open, Modifier.align(Alignment.TopEnd))
@@ -411,7 +417,7 @@ fun HomeScreen(
             }.graphicsLayer { alpha = open.value }) {
                 Box(Modifier.padding(top = if (channelOn) 0.dp else barReserve)) { // the channel runs edge to edge, under the bar
                     val lost: () -> Unit = { scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } } }
-                    if (channelOn) MusicChannel(focusable = !inContent, onLost = lost, requester = channelReq, onFocus = { channelFocus.value = it }, onDown = { runCatching { firstFavorite.requestFocus() } }, onUp = { runCatching { barReq.requestFocus() } })
+                    if (channelOn) CompositionLocalProvider(com.crushlauncher.media.LocalAnimate provides channelSeen) { MusicChannel(focusable = !inContent, onLost = lost, requester = channelReq, onFocus = { channelFocus.value = it }, onDown = { runCatching { firstFavorite.requestFocus() } }, onUp = { runCatching { barReq.requestFocus() } }) }
                     else OpenArea(articles, { areaFocused.value = it }, { reading.value = it }, focusable = !inContent, onLost = lost)
                 }
             }
@@ -420,7 +426,7 @@ fun HomeScreen(
             Box(Modifier.layout { m, c ->
                 val p = m.measure(Constraints.fixed(c.maxWidth, screenHeight))
                 layout(0, 0) { p.place(0, -(((screenHeight * OpenAreaFraction + reserve) + (screenHeight - (screenHeight * OpenAreaFraction + reserve)) * grow.value) * open.value).roundToInt()) }
-            }) { MusicBackdrop(Modifier.fillMaxSize()) }
+            }) { MusicBackdrop(Modifier.fillMaxSize(), strength = { 0.5f + 0.5f * open.value }) } // half as bright over the content rows
             CompositionLocalProvider(LocalBringIntoViewSpec provides NoFocusScroll) { LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f).layout { m, c ->
@@ -451,14 +457,44 @@ fun HomeScreen(
                         ) {
                             itemsIndexed(section.apps, key = { _, a -> a.packageName }, contentType = { _, _ -> "app" }) { i, app ->
                                 val id = "${section.id}|${app.packageName}"
-                                var mod: Modifier = Modifier.zIndex(-i.toFloat()) // tiles grow to the right: each sits above its right neighbour
+                                val isMoving = moving == id
+                                // Tiles grow to the right: each sits above its right neighbour. A moving one sits above both, arrows and all.
+                                var mod: Modifier = Modifier.zIndex(if (isMoving) 1f else -i.toFloat())
+                                if (isMoving) {
+                                    val bring = remember { BringIntoViewRequester() }
+                                    LaunchedEffect(i) { bring.bringIntoView() } // keep it in view as it travels
+                                    // The menu has just closed: focus is not guaranteed on the tile, so ask for it. Losing it later ends the move.
+                                    val req = remember { FocusRequester() }
+                                    val had = remember { BooleanArray(1) }
+                                    LaunchedEffect(Unit) { repeat(10) { awaitFrame(); if (!had[0]) runCatching { req.requestFocus() } } }
+                                    val shown = section.apps.mapTo(HashSet()) { it.packageName }
+                                    mod = mod.focusRequester(req).onFocusChanged { if (it.hasFocus) had[0] = true else if (had[0]) moving = null }
+                                        .bringIntoViewRequester(bring).moving(i > 0, i < section.apps.lastIndex,
+                                        if (icons) 0.2f else 0f, if (icons) 0.2f else CrushFocus.CardScale - 1f, { d -> // icons grow from their centre, cards from their left edge
+                                        scope.launch {
+                                            moveLock.withLock {
+                                                val pkg = app.packageName
+                                                if (section.id == "favorites") prefs.setFavorites(moveAmong(prefs.favorites.first(), shown, pkg, d))
+                                                else prefs.setAppRows(prefs.appRows.first().map { if (it.id == section.id) it.copy(packages = moveAmong(it.packages, shown, pkg, d)) else it })
+                                            }
+                                        }
+                                    }) { moving = null }
+                                }
                                 if (top && i == 0) mod = mod.focusRequester(firstFavorite)
                                 if (i == 0) mod = mod.rowStart(start)
                                 if (section.id == rescueRow && i == rescueIdx.coerceAtMost(section.apps.lastIndex)) {
                                     mod = mod.focusRequester(rescue)
                                 }
-                                if (icons) AppIconTile(app, { onLaunch(app) }, { menuApp = app }, { lastTile[0] = id }, mod, active.value)
-                                else AppTile(app, { onLaunch(app) }, { menuApp = app }, { lastTile[0] = id }, mod)
+                                if (icons) AppIconTile(app, { onLaunch(app) }, { menuApp = app to section.id }, { lastTile[0] = id }, mod, active.value)
+                                else AppTile(app, { onLaunch(app) }, { menuApp = app to section.id }, { lastTile[0] = id }, mod, active.value)
+                            }
+                            if (top) item(key = "all-apps", contentType = "app") {
+                                // With no favorites yet it is the row's only tile, so it takes the row's entry point.
+                                val mod = if (section.apps.isEmpty()) Modifier.focusRequester(firstFavorite).rowStart(start) else Modifier
+                                if (section.apps.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CrushSpace.M)) {
+                                    AllAppsTile(icons, onOpenAllApps, mod, active.value)
+                                    Text("Hold OK on any app in All apps to add it here", fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1)
+                                } else AllAppsTile(icons, onOpenAllApps, mod, active.value)
                             }
                         }
                     }
@@ -510,17 +546,21 @@ fun HomeScreen(
             } }
         }
         // One quiet glass island: time and weather | music | tickers | actions. Expanded at home, docked or hidden further down.
-        LiveBar(bar, barScroll, showLiveStrip, onOpenAllApps, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart), barReq)
+        LiveBar(bar, barScroll, showLiveStrip, onOpenAllApps, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart), barReq) { if (channelOn) channelReq else firstFavorite }
         }
         menuRow?.let { info ->
             RowMenu(
-                info, barOpen, { barAnchor.floatValue }, constraints.maxHeight, appRows, rows.map { it.id }.filter { it.startsWith("tv-channel-") }, onOpenAllApps, onOpenSection,
+                info, barOpen, { barRow[0]?.let { startOf(it).mid.floatValue } ?: 0f }, constraints.maxHeight, appRows, rows.map { it.id }.filter { it.startsWith("tv-channel-") },
                 Modifier.align(Alignment.TopStart),
             ) { removed ->
                 barOpen = false
                 scope.launch {
                     // A removed row is handled by the rescue above; otherwise focus goes back to the entry point the menu was opened from.
-                    if (!removed) { awaitFrame(); val s = startOf(info.id); if (runCatching { s.last.requestFocus() }.isFailure) runCatching { s.requester.requestFocus() } }
+                    if (!removed) {
+                        val s = startOf(info.id)
+                        // Until the row really holds focus: a request can land before the row is attached again (a size or style change rebuilds it).
+                        repeat(4) { if (!s.focused) { awaitFrame(); if (runCatching { s.last.requestFocus() }.isFailure) runCatching { s.requester.requestFocus() } } }
+                    }
                     delay(250) // the bar slides away first
                     if (!barOpen) menuRow = null
                 }
@@ -529,7 +569,11 @@ fun HomeScreen(
         if (curtainOn) Spacer(Modifier.fillMaxSize().drawBehind { drawRect(CrushColors.Background, alpha = curtain.value) })
     }
 
-    menuApp?.let { AppMenu(it) { menuApp = null } }
+    menuApp?.let { (app, rowId) ->
+        // Favorites and the user's own rows can be reordered (Recent keeps its own order).
+        val movable = rowId != "recent" && (sections.firstOrNull { it.id == rowId }?.apps?.size ?: 0) > 1
+        AppMenu(app, if (movable) ({ moving = "$rowId|${app.packageName}" }) else null, appRows.firstOrNull { it.id == rowId }) { menuApp = null }
+    }
     menuItem?.let { item ->
         CrushDialog(item.title, { menuItem = null }) {
             DialogGap()

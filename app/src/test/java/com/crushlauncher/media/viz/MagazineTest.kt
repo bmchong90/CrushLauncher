@@ -39,15 +39,13 @@ class MagazineTest {
 
     @Test fun sheetPoseStartsAtDriftAndEndsAtTheTargetsStart() {
         val o = FloatArray(3)
-        sheetPose(o, 0, -1, 0f, 0f, 0f, 1000f, 600f)
+        sheetPose(o, 0, -1, 0f, 0f, 1000f, 600f)
         assertEquals(SHEET_SCALE, o[0], 1e-5f)
         assertEquals(0f, o[1], 1e-4f)
         assertEquals(-0.5f * 0.9f * (1000f / ASPECT * SHEET_SCALE - 600f), o[2], 1e-3f)
-        sheetPose(o, 0, 1, 1f, 0.5f, 0f, 1000f, 600f) // turn finished: the sheet sits at spread 1's start (drifting right)
+        sheetPose(o, 0, 1, 1f, 0.5f, 1000f, 600f) // turn finished: the sheet sits at spread 1's start (drifting right)
         assertEquals(-0.5f * 72f, o[1], 1e-3f)
         assertEquals(0f, o[2], 1e-3f)
-        sheetPose(o, 0, -1, 0f, 0f, 1f, 1000f, 600f)
-        assertEquals(SHEET_SCALE * 1.004f, o[0], 1e-5f)
     }
 
     @Test fun issueInfoFromThePage() {
@@ -108,7 +106,7 @@ class MagazineTest {
     }
 
     @Test fun visualizerStepWraps() {
-        assertEquals("aurora", Visualizers.step("magazine", 1).id)
+        assertEquals("drive", Visualizers.step("magazine", 1).id)
         assertEquals("aurora", Visualizers.step("magazine", -1).id)
         assertEquals("magazine", Visualizers.byId("gone").id)
     }
@@ -134,8 +132,8 @@ class MagazineTest {
         assertTrue(singleShift(0, null, 1000f) > 0f) // the cover (left) moves right
         assertEquals(-singleShift(0, null, 1000f), singleShift(null, 5, 1000f), 0f)
         val o = FloatArray(3)
-        sheetPose(o, 0, -1, 0f, 0f, 0f, 1000f, 600f, shift = 100f)
-        val base = FloatArray(3).also { sheetPose(it, 0, -1, 0f, 0f, 0f, 1000f, 600f) }
+        sheetPose(o, 0, -1, 0f, 0f, 1000f, 600f, shift = 100f)
+        val base = FloatArray(3).also { sheetPose(it, 0, -1, 0f, 0f, 1000f, 600f) }
         assertEquals(base[1] + 100f, o[1], 1e-3f)
     }
 
@@ -146,5 +144,17 @@ class MagazineTest {
         val urls = pageUrls(html)
         assertEquals(219, urls.size)
         assertEquals("https://driftmagarchive.com/media/issues/hyper-rev/2007-05-x-v1/pages/0219.webp?release=issues-hyper-rev-2007-05-x-v1", urls.last())
+    }
+
+    @Test fun retryBacksOffFromFiveSecondsToFiveMinutes() {
+        assertEquals(5_000L, retryDelayMs(1))
+        assertEquals(10_000L, retryDelayMs(2))
+        assertEquals(300_000L, retryDelayMs(7))
+        assertEquals(300_000L, retryDelayMs(500))
+    }
+
+    @Test fun pageCountIsCapped() {
+        val html = img("a-v1", "0001") + link(99999999)
+        assertEquals(MAX_PAGES, pageUrls(html).size)
     }
 }

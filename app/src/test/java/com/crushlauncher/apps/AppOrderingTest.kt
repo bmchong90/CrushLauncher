@@ -12,13 +12,21 @@ class AppOrderingTest {
         assertEquals(listOf("a"), toggleFavorite(listOf("a", "b"), "b"))
     }
 
-    @Test fun moveClampsAtEnds() {
+    @Test fun moveAmongShownClampsAtEnds() {
         val l = listOf("a", "b", "c")
-        assertEquals(listOf("b", "a", "c"), moveLeft(l, "b"))
-        assertEquals(l, moveLeft(l, "a"))
-        assertEquals(listOf("a", "c", "b"), moveRight(l, "b"))
-        assertEquals(l, moveRight(l, "c"))
-        assertEquals(l, moveRight(l, "zzz"))
+        val all = l.toSet()
+        assertEquals(listOf("b", "a", "c"), moveAmong(l, all, "b", -1))
+        assertEquals(l, moveAmong(l, all, "a", -1))
+        assertEquals(listOf("a", "c", "b"), moveAmong(l, all, "b", 1))
+        assertEquals(l, moveAmong(l, all, "c", 1))
+        assertEquals(l, moveAmong(l, all, "zzz", 1))
+    }
+
+    @Test fun moveAmongStepsOverHidden() {
+        val l = listOf("a", "x", "b", "c") // x is hidden
+        val shown = setOf("a", "b", "c")
+        assertEquals(listOf("b", "a", "x", "c"), moveAmong(l, shown, "b", -1)) // one visible place: before a
+        assertEquals(listOf("x", "b", "a", "c"), moveAmong(l, shown, "a", 1)) // after b
     }
 
     @Test fun recentsDedupeOrderAndCap() {

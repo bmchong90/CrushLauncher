@@ -8,6 +8,9 @@ import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,10 +46,17 @@ class AppRepository(context: Context) {
         refresh()
     }
 
-    fun close() = context.unregisterReceiver(receiver)
+    fun close() { context.unregisterReceiver(receiver); scope.cancel() }
+
+    private var loading: Job? = null
 
     private fun refresh() {
-        scope.launch { _apps.value = load() }
+        loading?.cancel() // a newer package event supersedes a load in flight
+        loading = scope.launch {
+            val list = runCatching { load() }.getOrNull() ?: return@launch // keep the old list
+            ensureActive() // a superseded load must not overwrite the newer one
+            _apps.value = list
+        }
     }
 
     private fun load(): List<AppEntry> {

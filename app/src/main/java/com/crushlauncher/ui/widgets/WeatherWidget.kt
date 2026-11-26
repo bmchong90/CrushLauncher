@@ -126,10 +126,10 @@ private val DimDot = CrushColors.TextDim.copy(alpha = 0.6f)
 fun TimeWeatherWidget() {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
-    val city = prefs.string("weather.city", "").collectAsState("").value
-    val lat = prefs.string("weather.lat", "").collectAsState("").value.toDoubleOrNull()
-    val lon = prefs.string("weather.lon", "").collectAsState("").value.toDoubleOrNull()
-    val unit = prefs.string("weather.unit", defaultUnit()).collectAsState(defaultUnit()).value
+    val city = remember { prefs.string("weather.city", "") }.collectAsState("").value
+    val lat = remember { prefs.string("weather.lat", "") }.collectAsState("").value.toDoubleOrNull()
+    val lon = remember { prefs.string("weather.lon", "") }.collectAsState("").value.toDoubleOrNull()
+    val unit = remember { prefs.string("weather.unit", defaultUnit()) }.collectAsState(defaultUnit()).value
     val shown = city.isNotBlank() && lat != null && lon != null
     refreshWhileStarted(listOf(shown, lat, lon, unit), 60_000L) {
         if (shown) LiveData.refreshWeather(lat!!, lon!!, unit)
@@ -168,7 +168,7 @@ fun TimeWeatherWidget() {
         if (f != null) {
             val feels = f.feelsLike?.let { "Feels ${it.roundToInt()}°" }.orEmpty()
             val rain = f.rainPct?.takeIf { it > 0 }?.let { "Rain $it%" }
-            Text(listOfNotNull(feels.takeIf { it.isNotEmpty() }, rain).joinToString(" · "), Modifier.stripExtra(strip).onLine(StripGrid.Line4).pingPongMarquee(), style = CrushType.Tabular, fontSize = 9.5.sp, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis) // tertiary
+            Text(listOfNotNull(feels.takeIf { it.isNotEmpty() }, rain).joinToString(" · "), Modifier.stripExtra(strip).onLine(StripGrid.Line4).pingPongMarquee(), style = CrushType.Tabular, fontSize = 11.sp, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis) // tertiary
         }
         }) { items, c ->
             val main = items[0].measure(c.copy(minWidth = 0))

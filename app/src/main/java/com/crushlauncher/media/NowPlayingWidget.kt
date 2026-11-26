@@ -52,6 +52,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
@@ -67,6 +69,7 @@ import com.crushlauncher.ui.widgets.StripGrid
 import com.crushlauncher.ui.widgets.StripIcon
 import com.crushlauncher.ui.widgets.StripStop
 import com.crushlauncher.ui.widgets.onLine
+import com.crushlauncher.ui.widgets.onLineCentered
 import com.crushlauncher.ui.widgets.stripExtra
 
 /**
@@ -75,23 +78,24 @@ import com.crushlauncher.ui.widgets.stripExtra
  * player buttons on line 3 and progress with times on line 4 (both revealed when the bar is expanded).
  */
 @Composable
-fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
+fun NowPlayingWidget(onOpenPlayer: () -> Unit, width: Dp = NowPlayingWidth, titleSize: TextUnit = CrushType.Label, ignoreShowPref: Boolean = false) {
     val context = LocalContext.current
     val show by remember { Prefs(context).string("music.showWidget", "true") }.collectAsState("true")
-    if (show != "true") return
+    if (show != "true" && !ignoreShowPref) return
     MusicActive()
     val strip = LocalStrip.current
     val source by Music.source.collectAsState()
     val ready by Music.ready.collectAsState()
     val s = Music.nowPlaying.collectAsState().value
     val setup = source == MusicSource.Off || !ready
+    // On the whole group, so play/pause also works while focus is on the prev/play/next buttons.
     val keys = Modifier.onKeyEvent { e ->
         val k = e.key
         if (e.type == KeyEventType.KeyDown && (k == Key.MediaPlayPause || k == Key.MediaPlay || k == Key.MediaPause)) { Music.toggle(); true } else false
     }
     val position by rememberPositionMs(s)
     var groupFocused by remember { mutableStateOf(false) }
-    val hint by animateFloatAsState(if (groupFocused) 1f else 0f, CrushMotion.fade(), label = "setup-hint")
+    val hint by animateFloatAsState(if (groupFocused && !strip.asleep) 1f else 0f, CrushMotion.fade(), label = "setup-hint")
     val glow = LocalMusicGlow.current
     val glass = glow != null && !setup && s != null
     val palette by Music.palette.collectAsState()
@@ -110,9 +114,9 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
         )
     }
     Column(
-        Modifier.then(if (setup) Modifier else Modifier.width(GroupWidth).padding(horizontal = 4.dp)).onFocusChanged { strip.inMusic = it.hasFocus; groupFocused = it.hasFocus }.focusGroup(),
+        Modifier.then(if (setup) Modifier else Modifier.width(width).padding(horizontal = 4.dp)).then(keys).onFocusChanged { strip.inMusic = it.hasFocus; groupFocused = it.hasFocus }.focusGroup(),
     ) {
-        if (setup) StripStop("music", { strip.openSection("spotify") }, keys) {
+        if (setup) StripStop("music", { strip.openSection("spotify") }) {
             Column {
                 Box(Modifier.height(StripGrid.Compact), contentAlignment = Alignment.CenterStart) { SetupIcon() }
                 // Always laid out and only faded in on focus, so nothing moves; the group is as wide as this caption.
@@ -120,14 +124,17 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
                 Box(Modifier.height(StripGrid.Line4.height))
             }
         } else {
-            StripStop("music", onOpenPlayer, keys) {
+            StripStop("music", onOpenPlayer) { lit ->
+                // Focused: a small full-screen mark in the card's top right says OK opens the player; the title always leaves room for it.
+                val mark by animateFloatAsState(if (lit) 1f else 0f, CrushMotion.fade(150), label = "full-mark")
+                Icon(CrushIcons.Fullscreen, "Open player", Modifier.align(Alignment.TopEnd).onLineCentered(StripGrid.Line1).size(12.dp).graphicsLayer { alpha = mark }, tint = CrushColors.TextDim)
                 Row(Modifier.fillMaxWidth().height(StripGrid.Compact), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(30.dp).clip(CrushFocus.TileShape).background(Color.White.copy(alpha = 0.06f))) {
                         s?.artUrl?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                             ?: Icon(CrushIcons.Note, null, Modifier.align(Alignment.Center).size(18.dp), tint = CrushColors.TextDim)
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(s?.title ?: "Nothing playing", Modifier.onLine(StripGrid.Line1).pingPongMarquee(), fontSize = CrushType.Label, fontWeight = FontWeight.Medium, color = if (s == null) CrushColors.TextDim else CrushColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s?.title ?: "Nothing playing", Modifier.onLine(StripGrid.Line1).padding(end = 16.dp).pingPongMarquee(), fontSize = titleSize, fontWeight = FontWeight.Medium, color = if (s == null) CrushColors.TextDim else CrushColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(s?.artists.orEmpty(), Modifier.onLine(StripGrid.Line2).pingPongMarquee(), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -159,8 +166,9 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit) {
     }
 }
 
-private val GroupWidth = 238.dp
-private val TimeSize = 10.5.sp // caption minus a step
+/** The group's width in the bar. */
+val NowPlayingWidth = 238.dp
+private val TimeSize = 11.sp
 private const val BARS = 4
 
 /** The placeholder's note icon with its accent dot. */

@@ -19,7 +19,7 @@ class ClockText(val time: String, val date: String)
 fun rememberClock(): ClockText {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
-    val h24 = prefs.string("clock.24h", "false").collectAsState("false").value == "true"
+    val h24 = remember { prefs.string("clock.24h", "false") }.collectAsState("false").value == "true"
     val now by produceState(LocalDateTime.now()) {
         while (true) {
             value = LocalDateTime.now()

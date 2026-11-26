@@ -9,7 +9,7 @@ import org.junit.Test
 class OpenAreaTest {
     private fun item(src: String, n: Int, at: Long, summary: String = "s") = FeedItem("$src$n", "$src$n", summary, "$src$n", null, src, src, at)
     private fun src(id: String, type: String = "rss") = FeedSource(id, id, type, "v")
-    private fun ids(s: List<FeedSource>, m: Map<String, List<FeedItem>>, count: Int = 8) = pickArticles(s, m, count).map { it.id }
+    private fun ids(s: List<FeedSource>, m: Map<String, List<FeedItem>>, count: Int = 30) = pickArticles(s, m, count).map { it.id }
 
     @Test fun mixesSourcesNewestFirstAndCaps() {
         val m = mapOf("a" to listOf(item("a", 1, 100), item("a", 2, 90), item("a", 3, 80)), "b" to listOf(item("b", 1, 95), item("b", 2, 10)), "c" to listOf(item("c", 1, 99)))
@@ -33,6 +33,15 @@ class OpenAreaTest {
     @Test fun completeArticlesComeFirstAcrossSources() {
         val m = mapOf("a" to listOf(item("a", 1, 100, summary = "")), "b" to listOf(item("b", 1, 50), item("b", 2, 40)))
         assertEquals(listOf("b1", "b2", "a1"), ids(listOf(src("a"), src("b")), m))
+    }
+
+    @Test fun poolHoldsThirtySpreadAcrossSources() {
+        val s = listOf("a", "b", "c", "d").map { src(it) }
+        val m = s.associate { x -> x.id to (1..20).map { item(x.id, it, 1000L - it * 10 - x.id.first().code) } }
+        val picked = pickArticles(s, m)
+        assertEquals(30, picked.size)
+        assertEquals(4, picked.map { it.sourceId }.toSet().size)
+        assertTrue(picked.groupingBy { it.sourceId }.eachCount().values.all { it in 7..8 }) // round-robin, not one source's run
     }
 
     @Test fun bbcThumbnailsAreRewrittenToLarger() {

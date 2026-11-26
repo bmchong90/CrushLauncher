@@ -65,25 +65,51 @@ class AudioMathTest {
         assertTrue(e.bass in 0f..1f && e.mid in 0f..1f && e.treble in 0f..1f)
     }
 
-    @Test fun smoothingRisesFasterThanItFalls() {
-        assertTrue(smooth(0f, 1f) > 1f - smooth(1f, 0f))
-    }
-
-    @Test fun steadyBassIsNoBeat() {
+    @Test fun steadyFluxIsNoBeat() {
         val d = BeatDetector()
         var last = 0f
-        repeat(40) { last = d.update(0.3f) }
+        repeat(120) { last = d.update(1f, 0.016f) }
         assertTrue(last < 0.1f)
     }
 
-    @Test fun spikeIsABeatThenDecaysAndCoolsDown() {
+    @Test fun fluxSpikeIsABeatThenDecaysAndCoolsDown() {
         val d = BeatDetector()
-        repeat(30) { d.update(0.2f) }
-        assertEquals(1f, d.update(0.9f), 0f)
-        val after = d.update(0.9f) // inside the cooldown: no new spike, just decay
-        assertTrue(after < 1f)
-        repeat(50) { d.update(0.2f) } // ~0.8 s of 16 ms frames
-        assertTrue(d.update(0.2f) < 0.1f)
+        repeat(60) { d.update(0.5f, 0.016f) }
+        assertEquals(1f, d.update(25f, 0.016f), 0f)
+        assertTrue(d.update(25f, 0.016f) < 1f) // inside the 150 ms refractory: no new hit, just decay
+        repeat(50) { d.update(0.5f, 0.016f) } // ~0.8 s
+        assertTrue(d.update(0.5f, 0.016f) < 0.1f)
+    }
+
+    /** A 1024-point FFT buffer with magnitude [m] at every bin in [bins]. */
+    private fun tone(bins: IntRange, m: Int) = ByteArray(1024).also { for (k in bins) it[2 * k] = m.toByte() }
+
+    @Test fun analyzerPutsAToneInItsBandAndSilenceAtZero() {
+        val a = Analyzer(1024, 44100)
+        var l = AudioLevels.Zero
+        repeat(30) { l = a.update(tone(20..21, 100), -20f, 0.016f) } // ~860-900 Hz
+        val peak = l.spectrum.indices.maxBy { l.spectrum[it] }
+        assertEquals(SPECTRUM_BANDS, l.spectrum.size)
+        assertTrue("peak band $peak", peak in 7..9)
+        assertTrue(l.spectrum[0] < 0.2f && l.spectrum[SPECTRUM_BANDS - 1] < 0.2f)
+        val quiet = Analyzer(1024, 44100).update(ByteArray(1024), -96f, 0.016f)
+        assertTrue(quiet.spectrum.all { it == 0f } && quiet.loudness == 0f)
+    }
+
+    @Test fun analyzerShowsAVolumeDrop() {
+        val a = Analyzer(1024, 44100)
+        var loud = AudioLevels.Zero
+        repeat(60) { loud = a.update(tone(1..200, 80), -14f, 0.016f) }
+        var soft = loud
+        repeat(30) { soft = a.update(tone(1..200, 20), -26f, 0.016f) } // 12 dB down, half a second later
+        assertTrue(soft.spectrum.average() < loud.spectrum.average() - 0.15)
+        assertTrue(soft.loudness < loud.loudness - 0.2f)
+    }
+
+    @Test fun analyzerCatchesAKick() {
+        val a = Analyzer(1024, 44100)
+        repeat(60) { a.update(tone(1..60, 20), -20f, 0.016f) }
+        assertTrue(a.update(tone(1..3, 120) .also { b -> for (k in 4..60) b[2 * k] = 20 }, -12f, 0.016f).beat > 0.9f)
     }
 
     @Test fun syntheticPulsesOnTheBeat() {

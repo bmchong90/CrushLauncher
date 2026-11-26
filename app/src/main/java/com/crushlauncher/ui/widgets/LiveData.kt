@@ -26,6 +26,7 @@ private const val WEATHER_EVERY_MS = 15 * 60_000L
 private const val QUOTES_EVERY_MS = 60_000L
 private const val WEATHER_RETRY_MS = 60_000L
 private const val MAX_BODY = 4 * 1024 * 1024
+private const val DEADLINE_NS = 20_000_000_000L // a slow-drip server beats the per-read timeout
 // Yahoo answers 429 to non-browser agents.
 internal const val BROWSER_UA =
     "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
@@ -38,17 +39,18 @@ internal fun httpGet(url: String, userAgent: String? = null): String {
         c.readTimeout = 8_000
         userAgent?.let { c.setRequestProperty("User-Agent", it) }
         if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")
-        return c.inputStream.use { readCapped(it, MAX_BODY) }
+        return c.inputStream.use { readCapped(it, MAX_BODY, System.nanoTime() + DEADLINE_NS) }
     } finally {
         c.disconnect()
     }
 }
 
 /** Throws past [max] bytes: a user-entered URL can point at anything, and running out of memory would crash-loop Home. */
-internal fun readCapped(input: InputStream, max: Int): String {
+internal fun readCapped(input: InputStream, max: Int, deadlineNs: Long = Long.MAX_VALUE): String {
     val out = ByteArrayOutputStream()
     val buf = ByteArray(16 * 1024)
     while (true) {
+        if (System.nanoTime() - deadlineNs > 0) error("response too slow")
         val n = input.read(buf)
         if (n < 0) return out.toString("UTF-8")
         if (out.size() + n > max) error("response too large")

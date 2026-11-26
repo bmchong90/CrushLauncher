@@ -2,6 +2,11 @@ package com.crushlauncher.media
 
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.log10
+import kotlin.math.log2
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -12,6 +17,10 @@ data class AudioLevels(
     val lowMid: Float = mid, val highMid: Float = mid,
     /** [BAR_BANDS] log-spaced band levels for the equalizer bars; empty unless they come from real capture. */
     val bands: List<Float> = emptyList(),
+    /** [SPECTRUM_BANDS] log-spaced levels (40 Hz - 16 kHz, low to high) from real capture, against a slow auto-gain; else empty. */
+    val spectrum: List<Float> = emptyList(),
+    /** How loud the output really is (0 silent .. 1 loud), from its RMS: follows the volume and the quiet passages. */
+    val loudness: Float = 0f,
 ) {
     companion object { val Zero = AudioLevels() }
 }
@@ -56,10 +65,6 @@ fun bandEnergies(fft: ByteArray, sampleRateHz: Int): AudioLevels {
     return AudioLevels(norm(bs, bc), norm(ms, mc), norm(ts, tc), 0f, norm(lms, lmc), norm(hms, hmc), if (bands.any { it > 0f }) bands else emptyList())
 }
 
-/** Fast attack, slow release. */
-// Per 16 ms capture frame; the same rise and fall per second as 0.6 / 0.15 at the original 40 ms frames.
-fun smooth(prev: Float, next: Float) = prev + (next - prev) * (if (next > prev) 0.31f else 0.063f)
-
 /**
  * Eases [prev] toward [target] for the draw side: exponential and frame-rate independent, slow attack and slower
  * release, so beats swell instead of flash and a drop to Zero fades. [dtSec] is clamped (first frame, long gaps).
@@ -79,25 +84,91 @@ fun ribbonBrightness(l: AudioLevels) = (0.6f + 0.15f * l.mid + 0.4f * l.beat).co
 
 fun ribbonThickness(l: AudioLevels) = 0.24f + 0.14f * l.bass + 0.06f * l.beat
 
-/** Bass against its own short moving average; call once per frame (~25 per second). */
-class BeatDetector(private val window: Int = 60) { // ~1 s of 16 ms frames
-    private val hist = FloatArray(window)
-    private var i = 0
-    private var filled = 0
-    private var sum = 0f
-    private var cooldown = 0
+/**
+ * Onsets from spectral flux (how many dB the low bands rose since the last frame) against the flux's own running mean and
+ * spread, the usual adaptive threshold; at most one hit per 150 ms. Returns a 0..1 envelope that falls back in ~150 ms.
+ */
+class BeatDetector {
+    private var mean = 0f
+    private var spread = 0f
+    private var since = 1f
     private var env = 0f
 
-    fun update(bass: Float): Float {
-        val avg = if (filled == 0) bass else sum / filled
-        val hit = cooldown == 0 && filled >= 4 && bass > avg * 1.35f + 0.04f
-        sum += bass - hist[i]
-        hist[i] = bass
-        i = (i + 1) % window
-        if (filled < window) filled++
-        if (cooldown > 0) cooldown--
-        if (hit) { env = 1f; cooldown = 16 } else env *= 0.942f // ~250 ms between hits, the same decay per second as before
+    fun update(flux: Float, dtSec: Float): Float {
+        val d = dtSec.coerceIn(0f, 0.1f)
+        since += d
+        val hit = since > 0.15f && flux > 1.5f * mean + 0.5f * sqrt(spread) + 2f
+        val a = 1f - exp(-d / 1f) // ~1 s memory
+        val diff = flux - mean
+        mean += a * diff
+        spread = (1f - a) * (spread + a * diff * diff)
+        if (hit) { env = 1f; since = 0f } else env *= exp(-d / 0.15f)
         return env
+    }
+}
+
+const val SPECTRUM_BANDS = 16
+private const val SPEC_LO = 40f
+private const val SPEC_HI = 16000f
+private const val RANGE_DB = 40f // a band this far under the reference reads as 0
+private const val REF_MIN_DB = 14f // the reference never sinks below this, so near-silence is never gained up to full
+private const val BEAT_BANDS = 5 // ~40-180 Hz, where the kick lives
+
+/**
+ * Turns successive `Visualizer.getFft` buffers into [AudioLevels] the way music analysers do: log-spaced bands in dB with a
+ * +3 dB/octave tilt (a mix falls off towards the highs; this makes a typical one read level), shown against a reference that
+ * rises at once and sinks over ~12 s (auto-gain that keeps a quiet song lively without hiding a drop in volume), plus the real
+ * [AudioLevels.loudness] from the measured RMS and spectral-flux beats. Unsmoothed: each consumer eases at its own speed.
+ */
+class Analyzer(n: Int, private val rateHz: Int) {
+    private val k0 = IntArray(SPECTRUM_BANDS)
+    private val k1 = IntArray(SPECTRUM_BANDS)
+    private val tilt = FloatArray(SPECTRUM_BANDS)
+    private val db = FloatArray(SPECTRUM_BANDS)
+    private val prev = FloatArray(SPECTRUM_BANDS)
+    private var ref = REF_MIN_DB
+    private var primed = false // no previous frame yet: the first one has nothing to rise from, so it is never a beat
+    private var loud = 0f
+    private val beats = BeatDetector()
+
+    init {
+        val half = (n / 2).coerceAtLeast(2)
+        val binHz = rateHz.coerceAtLeast(1).toFloat() / n.coerceAtLeast(4)
+        for (i in 0 until SPECTRUM_BANDS) {
+            val lo = SPEC_LO * (SPEC_HI / SPEC_LO).pow(i / SPECTRUM_BANDS.toFloat())
+            val hi = SPEC_LO * (SPEC_HI / SPEC_LO).pow((i + 1) / SPECTRUM_BANDS.toFloat())
+            k0[i] = (lo / binHz).roundToInt().coerceIn(1, half - 1) // at 1024 points the lowest bands share a bin
+            k1[i] = (hi / binHz).roundToInt().coerceIn(k0[i] + 1, half)
+            tilt[i] = 3f * log2(sqrt(lo * hi) / 1000f)
+        }
+    }
+
+    /** [rmsDb] is the output's RMS in dBFS, or null where the platform can't measure it (loudness then holds at 0.8). */
+    fun update(fft: ByteArray, rmsDb: Float?, dtSec: Float): AudioLevels {
+        val base = bandEnergies(fft, rateHz)
+        val d = dtSec.coerceIn(0f, 0.1f)
+        var top = -100f
+        for (i in 0 until SPECTRUM_BANDS) {
+            var p = 0f
+            for (k in k0[i] until k1[i]) {
+                if (2 * k + 1 >= fft.size) break
+                val re = fft[2 * k].toFloat(); val im = fft[2 * k + 1].toFloat()
+                p += re * re + im * im
+            }
+            db[i] = 10f * log10(p / (k1[i] - k0[i]) + 1e-4f) + tilt[i]
+            top = max(top, db[i])
+        }
+        val target = max(top, REF_MIN_DB)
+        ref += (target - ref) * (1f - exp(-d / (if (target > ref) 0.05f else 12f)))
+        var flux = 0f
+        if (primed) for (i in 0 until BEAT_BANDS) flux += max(0f, db[i] - prev[i])
+        primed = true
+        db.copyInto(prev)
+        val spectrum = List(SPECTRUM_BANDS) { ((db[it] - (ref - RANGE_DB)) / RANGE_DB).coerceIn(0f, 1f) }
+        // -50 dBFS RMS (barely audible) up to -12 dBFS (a loud master at full volume).
+        val want = rmsDb?.let { ((it + 50f) / 38f).coerceIn(0f, 1f) } ?: 0.8f
+        loud += (want - loud) * (1f - exp(-d / (if (want > loud) 0.05f else 0.3f)))
+        return base.copy(beat = beats.update(flux, d), spectrum = spectrum, loudness = loud)
     }
 }
 
@@ -113,6 +184,6 @@ fun syntheticLevels(bpm: Int, positionMs: Long): AudioLevels {
     val slow = sin(2 * PI * positionMs / (beatMs * 8)).toFloat()
     return AudioLevels(
         bass.coerceIn(0f, 1f), mid.coerceIn(0f, 1f), treble.coerceIn(0f, 1f), beat.coerceIn(0f, 1f),
-        (mid + 0.2f * slow).coerceIn(0f, 1f), (mid - 0.2f * slow).coerceIn(0f, 1f),
+        (mid + 0.2f * slow).coerceIn(0f, 1f), (mid - 0.2f * slow).coerceIn(0f, 1f), loudness = 0.75f, // no capture, so no real loudness
     )
 }

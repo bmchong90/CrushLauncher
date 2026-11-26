@@ -1,7 +1,7 @@
 package com.crushlauncher.dream
 
 import com.crushlauncher.ui.settings.ActionRow
-import com.crushlauncher.ui.settings.ChoiceRow
+import com.crushlauncher.ui.settings.PrefChoice
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -19,7 +19,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -37,13 +36,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Text
 import com.crushlauncher.data.Prefs
-import kotlinx.coroutines.launch
 
 @Composable
 fun ScreensaverSettings() {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
-    val scope = rememberCoroutineScope()
     val firstId = Screensavers.all.first().id
     val activeId by prefs.string("screensaver.id", firstId).collectAsState(firstId)
     val active = Screensavers.byId(activeId)
@@ -51,8 +48,7 @@ fun ScreensaverSettings() {
 
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         // Two savers: OK cycles. Past four this should open a list sub-screen.
-        val next = Screensavers.all[(Screensavers.all.indexOf(active) + 1) % Screensavers.all.size]
-        ChoiceRow("Screensaver", active.name, { scope.launch { prefs.setString("screensaver.id", next.id) } })
+        PrefChoice("Screensaver", "screensaver.id", Screensavers.all.map { it.name to it.id })
         ActionRow("Preview", { previewing = true })
         ActionRow("Set as system screensaver", {
             fun open(action: String) = context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

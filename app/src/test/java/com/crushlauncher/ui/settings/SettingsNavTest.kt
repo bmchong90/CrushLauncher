@@ -11,14 +11,14 @@ class SettingsNavTest {
         assertEquals("home" to "rows", resolveSection("rows"))
         assertEquals("home" to "feed", resolveSection("feed"))
         assertEquals("home" to "tickers", resolveSection("tickers"))
-        assertEquals("general" to "city", resolveSection("city"))
+        assertEquals("home" to "city", resolveSection("city"))
         assertEquals("music" to null, resolveSection("spotify"))
         assertEquals("updates" to null, resolveSection("updates"))
         assertEquals(null to null, resolveSection(null))
     }
 
     @Test fun everyShortcutTargetIsASection() {
-        val ids = listOf("general", "look", "home", "music", "screensaver", "updates", "system")
+        val ids = listOf("look", "home", "music", "screensaver", "updates", "system")
         listOf("livestrip", "rows", "feed", "apps", "tickers", "city", "appearance", "spotify", "updates").forEach {
             assert(resolveSection(it).first in ids) { it }
         }

@@ -1,5 +1,6 @@
 package com.crushlauncher.ui.widgets
 
+import androidx.compose.ui.focus.FocusDirection
 import com.crushlauncher.ui.theme.LocalSizes
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.animateColorAsState
@@ -70,7 +71,6 @@ import com.crushlauncher.media.Music
 import com.crushlauncher.media.rememberMusicGlow
 import com.crushlauncher.media.liquidGlass
 import com.crushlauncher.media.musicHalo
-import com.crushlauncher.media.spinBrush
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.theme.CrushIcons
@@ -80,6 +80,16 @@ import com.crushlauncher.update.UpdateState
 import com.crushlauncher.update.Updater
 import androidx.compose.runtime.collectAsState
 import kotlin.math.roundToInt
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalWindowInfo
+import com.crushlauncher.ui.home.IDLE_FADE_MS
+import com.crushlauncher.ui.home.wakeSwallows
+import kotlinx.coroutines.delay
 
 /** Padding of every stop above and below its lines; the bar adds [BarInset] outside it. */
 private val StopPad = 6.dp
@@ -150,6 +160,8 @@ class StripState {
     var openWeather: () -> Unit = {}
     /** True while focus is on the music stop or its buttons: the buttons are only reachable from there, so DOWN from any other stop leaves the strip. */
     var inMusic = false
+    /** No key for [IDLE_FADE_MS] with focus in the bar: the focused stop keeps focus but shows no highlight until the next key. */
+    var asleep by mutableStateOf(false)
     internal var last: String? = null
     internal val stops = HashMap<String, FocusRequester>()
 }
@@ -176,7 +188,7 @@ fun StripStop(
 ) {
     val strip = LocalStrip.current
     val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
+    val focused = source.collectIsFocusedAsState().value && !strip.asleep // asleep: shown as unfocused
     val fill by animateColorAsState(if (focused) Color.White.copy(alpha = 0.12f) else Color.Transparent, CrushMotion.fade(120), label = "stop")
     val requester = remember { FocusRequester() }
     if (track) DisposableEffect(id) {
@@ -201,8 +213,8 @@ fun StripStop(
 @Composable
 fun StripIcon(id: String, icon: ImageVector, description: String, onClick: () -> Unit, track: Boolean = true, size: Dp = 40.dp, quiet: Boolean = false, badge: Boolean = false) {
     StripStop(id, onClick, Modifier.size(size), track, padding = 0.dp, grows = false) { focused ->
-        val tint by animateColorAsState(if (!quiet || focused) CrushColors.Text else CrushColors.Text.copy(alpha = 0.3f), CrushMotion.fade(120), label = "icon-tint") // quiet: quaternary until focused
-        Icon(icon, description, Modifier.align(Alignment.Center).size(if (quiet) 15.dp else size * 0.55f), tint = tint)
+        val tint by animateColorAsState(if (!quiet || focused) CrushColors.Text else CrushColors.Text.copy(alpha = 0.45f), CrushMotion.fade(120), label = "icon-tint") // quiet: quaternary until focused
+        Icon(icon, description, Modifier.align(Alignment.Center).size(if (quiet) 17.dp else size * 0.55f), tint = tint)
         if (badge) Box(Modifier.align(Alignment.Center).offset(7.dp, (-7).dp).size(7.dp).background(CrushColors.Accent, CircleShape))
     }
 }
@@ -235,6 +247,8 @@ fun LiveBar(
     onFocusInside: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
+    /** Where DOWN out of the bar lands (the channel or the first row), instead of whatever lies geometrically below the stop. */
+    down: () -> FocusRequester = { FocusRequester.Default },
 ) {
     val strip = remember { StripState() }
     strip.openSection = onOpenSection
@@ -261,6 +275,17 @@ fun LiveBar(
     val update = Updater.state.collectAsState().value.let { it is UpdateState.Available || it is UpdateState.Ready }
     val glow = rememberMusicGlow()
     val scaled = Density(base.density * ts, base.fontScale / text)
+    // Sleep: 7 s without a key (and the window not under a dialog) hides the highlight; the next key only wakes it, so it neither moves nor acts.
+    var inside by remember { mutableStateOf(false) }
+    var keys by remember { mutableIntStateOf(0) }
+    val swallowUp = remember { BooleanArray(1) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(keys, inside, windowFocused) {
+        strip.asleep = false
+        if (inside && windowFocused) { delay(IDLE_FADE_MS); strip.asleep = true }
+    }
+    // Asleep counts as outside, so a compact home bar shrinks back with the highlight; waking re-expands it.
+    LaunchedEffect(inside, strip.asleep) { onFocusInside(inside && !strip.asleep) }
     CompositionLocalProvider(LocalStrip provides strip, LocalMusicGlow provides glow, LocalDensity provides scaled) {
         Box(
             modifier.fillMaxWidth()
@@ -277,8 +302,17 @@ fun LiveBar(
                     }
                 }
                 .liquidGlass(shape, d, glow)
-                .onFocusChanged { onFocusInside(it.hasFocus) }
+                .onFocusChanged { inside = it.hasFocus }
+                .onPreviewKeyEvent { e ->
+                    keys++
+                    when {
+                        strip.asleep && e.type == KeyEventType.KeyDown -> { strip.asleep = false; wakeSwallows(e.key).also { swallowUp[0] = it } }
+                        swallowUp[0] && e.type == KeyEventType.KeyUp -> { swallowUp[0] = false; true }
+                        else -> false
+                    }
+                }
                 .focusProperties {
+                    exit = { dir -> if (dir == FocusDirection.Down) down() else FocusRequester.Default }
                     enter = {
                         val id = strip.last ?: if (Music.nowPlaying.value?.isPlaying == true && Music.ready.value) "music" else "apps"
                         strip.stops[id] ?: FocusRequester.Default
@@ -287,16 +321,6 @@ fun LiveBar(
                 .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
                 .focusGroup(),
         ) {
-            // Music echo in its own layer, so the bar's text is not re-recorded while it animates: the card's arc at a third of its strength (the palette tint is part of the glass).
-            Box(
-                Modifier.matchParentSize().graphicsLayer {}.drawBehind {
-                    val live = glow.live.value
-                    if (live <= 0.001f) return@drawBehind
-                    val o = shape.createOutline(size, layoutDirection, this)
-                    val arc = 1f - d.value // docked: only the tint
-                    if (arc > 0.01f) drawOutline(o, spinBrush(o.bounds.center, androidx.compose.ui.graphics.lerp(glow.c1.value, Color.White, 0.3f), glow.angle(), 0f, 0.35f / 3f * live * arc), style = Stroke(1.dp.toPx()))
-                },
-            )
             // The text sits CrushDims.ScreenPadding + L from the screen edge whatever the glass does (docked it spans the full width).
             Row(Modifier.fillMaxSize().clipToBounds().padding(horizontal = (CrushDims.ScreenPadding + CrushSpace.L) / ts, vertical = BarInset)) {
                 if (showStrip) {

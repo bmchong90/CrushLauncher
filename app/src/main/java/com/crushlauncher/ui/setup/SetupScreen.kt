@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -47,7 +48,6 @@ import com.crushlauncher.content.tvprovider.KEY_ASKED
 import com.crushlauncher.content.tvprovider.READ_TV_LISTINGS
 import com.crushlauncher.content.tvprovider.hasTvListings
 import com.crushlauncher.data.Prefs
-import com.crushlauncher.ui.theme.Bezel
 import com.crushlauncher.ui.theme.CrushButton
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushListItem
@@ -55,11 +55,14 @@ import com.crushlauncher.ui.theme.CrushMotion
 import com.crushlauncher.ui.theme.CrushSpace
 import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.overallIndex
+import com.crushlauncher.media.SPOTIFY_GUIDE
+import com.crushlauncher.media.openNotificationAccess
 import com.crushlauncher.ui.widgets.CityPicker
 import com.crushlauncher.ui.widgets.defaultUnit
+import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.launch
 
-/** First-run setup: four short, skippable screens. Preferences are written as you go; Done (or Skip setup) only sets "setup.done". */
+/** First-run setup: four short, skippable screens. Preferences are written as you go; Done only sets "setup.done". */
 @Composable
 fun SetupScreen(onDone: () -> Unit) {
     val context = LocalContext.current
@@ -68,38 +71,47 @@ fun SetupScreen(onDone: () -> Unit) {
     var step by rememberSaveable { mutableStateOf(SetupStep.Location) }
     fun finish() { scope.launch { prefs.setString("setup.done", "true"); onDone() } }
     fun next() { stepAfter(SETUP_STEPS, step)?.let { step = it } ?: finish() }
-    // On the first step Back does nothing: leaving the launcher mid-setup would be a dead end.
-    BackHandler { step = stepBefore(SETUP_STEPS, step) }
+    // "false" means setup was re-run from Settings (a first run is unset): there, Back on step 1 leaves setup. On a first run it does nothing.
+    val rerun = prefs.string("setup.done", "").collectAsState("").value == "false"
+    BackHandler { if (step != SETUP_STEPS.first()) step = stepBefore(SETUP_STEPS, step) else if (rerun) finish() }
 
     val first = step == SETUP_STEPS.first()
     val last = step == SETUP_STEPS.last()
     Box(Modifier.fillMaxSize().background(CrushColors.Background), contentAlignment = Alignment.Center) {
-        Bezel(Modifier.width(680.dp)) {
-            Column(Modifier.padding(CrushSpace.L), verticalArrangement = Arrangement.spacedBy(CrushSpace.M)) {
+        run {
+            Column(Modifier.width(560.dp).padding(CrushSpace.L), verticalArrangement = Arrangement.spacedBy(CrushSpace.M)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CrushSpace.M)) {
                     if (!first) CrushButton(onClick = { step = stepBefore(SETUP_STEPS, step) }) { Text("‹  Back", fontSize = CrushType.Label) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         SETUP_STEPS.forEach {
-                            Box(Modifier.size(8.dp).background(if (it == step) CrushColors.Accent else CrushColors.Hairline, CircleShape))
+                            Box(Modifier.size(6.dp).background(if (it == step) CrushColors.Accent else CrushColors.Hairline, CircleShape))
                         }
+                            Text("Step ${SETUP_STEPS.indexOf(step) + 1} of ${SETUP_STEPS.size}", fontSize = CrushType.Caption, color = CrushColors.TextDim, modifier = Modifier.padding(start = CrushSpace.S))
                     }
                 }
                 val nextButton = remember { FocusRequester() }
+                val citySearch = remember { FocusRequester() }
                 AnimatedContent(
                     step,
                     transitionSpec = { fadeIn(tween(CrushMotion.ScreenMs)) togetherWith fadeOut(tween(CrushMotion.ScreenMs / 2)) },
                     label = "setupStep",
                 ) { s ->
                     val start = remember { FocusRequester() }
-                    // Step 1 starts on Next, so the TV keyboard does not pop up; the music step starts on the chosen source.
-                    LaunchedEffect(Unit) { runCatching { (if (s == SetupStep.Location) nextButton else start).requestFocus() } }
+                    var focusIn by remember { mutableStateOf(false) }
+                    // Step 1 starts on the city Search button (the field would pop up the TV keyboard); the music step starts on the chosen source.
+                    // A step with nothing to focus (Listings once access is allowed) falls back to Next.
+                    LaunchedEffect(Unit) {
+                        runCatching { (if (s == SetupStep.Location) citySearch else start).requestFocus() }
+                        awaitFrame()
+                        if (!focusIn) runCatching { nextButton.requestFocus() }
+                    }
                     Column(
-                        Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())
+                        Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()).onFocusChanged { focusIn = it.hasFocus }
                             .then(if (s == SetupStep.Music) Modifier else Modifier.focusRequester(start)).focusGroup(),
                         verticalArrangement = Arrangement.spacedBy(CrushSpace.S),
                     ) {
                         when (s) {
-                            SetupStep.Location -> LocationStep()
+                            SetupStep.Location -> LocationStep(citySearch)
                             SetupStep.Listings -> ListingsStep()
                             SetupStep.Music -> MusicStep(start)
                             SetupStep.Look -> LookStep()
@@ -108,7 +120,6 @@ fun SetupScreen(onDone: () -> Unit) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
                     CrushButton(onClick = ::next, Modifier.focusRequester(nextButton), primary = true) { Text(if (last) "Done" else "Next", fontSize = CrushType.Label) }
-                    if (!last) CrushButton(onClick = ::next) { Text("Skip", fontSize = CrushType.Label) }
                 }
             }
         }
@@ -117,8 +128,8 @@ fun SetupScreen(onDone: () -> Unit) {
 
 @Composable
 private fun Heading(title: String, line: String) {
-    Text(title, fontSize = CrushType.Title)
-    Text(line, fontSize = CrushType.Body, color = CrushColors.TextDim)
+    Text(title, fontSize = CrushType.Heading)
+    Text(line, fontSize = CrushType.Label, color = CrushColors.TextDim)
 }
 
 /** Reads a pref and writes it back; the same keys Settings uses. */
@@ -135,7 +146,7 @@ private fun pref(key: String, default: String): Pair<String, (String) -> Unit> {
 @Composable
 private fun PillChoice(label: String, options: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
-        Text(label, fontSize = CrushType.Body, modifier = Modifier.width(150.dp))
+        Text(label, fontSize = CrushType.Label, modifier = Modifier.width(150.dp))
         options.forEach { (text, value) ->
             CrushButton(onClick = { onPick(value) }, primary = value == current) { Text(text, fontSize = CrushType.Label) }
         }
@@ -143,22 +154,22 @@ private fun PillChoice(label: String, options: List<Pair<String, String>>, curre
 }
 
 @Composable
-private fun LocationStep() {
+private fun LocationStep(searchFocus: FocusRequester) {
     val (city, setCity) = pref("weather.city", "")
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
     val (unit, setUnit) = pref("weather.unit", defaultUnit())
     val (h24, setH24) = pref("clock.24h", "false")
-    Heading("Where are you?", if (city.isBlank()) "For the weather on Home. You can skip this." else "Weather city: $city")
-    CityPicker(onPicked = { c ->
+    Heading("Where are you?", if (city.isBlank()) "For the weather on Home. Optional." else "Weather: $city")
+    CityPicker(searchFocus = searchFocus, onPicked = { c ->
         scope.launch {
             prefs.setString("weather.city", c.name)
             prefs.setString("weather.lat", c.lat.toString())
             prefs.setString("weather.lon", c.lon.toString())
         }
     })
-    PillChoice("Temperature", listOf("°F" to "F", "°C" to "C"), unit, setUnit)
+    PillChoice("Temperature", listOf("°C" to "C", "°F" to "F"), unit, setUnit)
     PillChoice("Clock", listOf("12 h" to "false", "24 h" to "true"), h24, setH24)
 }
 
@@ -182,10 +193,10 @@ private fun ListingsStep() {
             )
         }
     }
-    Heading("Shows and videos", "Lets Home list what you were watching and what your apps recommend.")
-    if (granted) Text("Access allowed ✓", fontSize = CrushType.Body, color = CrushColors.Up)
+    Heading("Shows and videos", "Lets Home show what you were watching and app picks.")
+    if (granted) Text("Access allowed ✓", fontSize = CrushType.Label, color = CrushColors.Up)
     else {
-        if (denied) Text("Access was not allowed. Try again, or skip this step.", fontSize = CrushType.Label, color = CrushColors.TextDim)
+        if (denied) Text("Not allowed. Try again or press Next to skip.", fontSize = CrushType.Label, color = CrushColors.TextDim)
         CrushButton(onClick = {
             clickedAt = System.currentTimeMillis()
             scope.launch { prefs.setString(KEY_ASKED, "1") } // so Home does not ask a second time
@@ -196,30 +207,37 @@ private fun ListingsStep() {
 
 @Composable
 private fun MusicStep(start: FocusRequester) {
-    val (source, setSource) = pref("music.source", "")
-    Heading("Music", "Home can show what is playing.")
-    listOf("Spotify" to "spotify", "Any app" to "device", "Not now" to "").forEach { (label, value) ->
+    val (source, setSource) = pref("music.source", "-")
+    Heading("Music", "Show what is playing on Home.")
+    val options = listOf("Spotify" to "spotify", "Any app" to "device", "Not now" to "")
+    val focusOn = options.firstOrNull { it.second == source }?.second ?: options.first().second // unset: start on the first
+    options.forEach { (label, value) ->
         CrushListItem(
             selected = source == value,
             onClick = { setSource(value) },
-            headlineContent = { Text(label, fontSize = CrushType.Body) },
-            modifier = if (source == value) Modifier.focusRequester(start) else Modifier, // focus starts on the chosen source
+            headlineContent = { Text(label, fontSize = CrushType.Label) },
+            modifier = if (focusOn == value) Modifier.focusRequester(start) else Modifier,
             trailingContent = { if (source == value) Text("Selected", fontSize = CrushType.Label) },
         )
     }
+    val context = LocalContext.current
+    var noScreen by remember { mutableStateOf(false) }
     when (source) {
-        "spotify" -> "Link from your PC once (see the guide)"
-        "device" -> "Allow notification access in Settings > Music"
-        else -> null
-    }?.let { Text(it, fontSize = CrushType.Label, color = CrushColors.TextDim) }
+        "spotify" -> Text("Link from your PC once: $SPOTIFY_GUIDE", fontSize = CrushType.Label, color = CrushColors.TextDim)
+        "device" -> {
+            CrushButton(onClick = { noScreen = !openNotificationAccess(context) }) { Text("Open notification access", fontSize = CrushType.Label) }
+            if (noScreen) Text("This TV has no screen for it; the guide has another way: $SPOTIFY_GUIDE", fontSize = CrushType.Label, color = CrushColors.TextDim)
+        }
+    }
+    Text("You can do this later in Settings > Music.", fontSize = CrushType.Label, color = CrushColors.TextDim)
 }
 
 @Composable
 private fun LookStep() {
     val (style, setStyle) = pref("apps.style", "cards")
     val (overall, setOverall) = pref("size.overall", "")
-    Heading("Look", "Both apply right away and can be changed later.")
+    Heading("Look", "Applies now. Change anytime in Settings.")
     PillChoice("App rows", listOf("Cards" to "cards", "Icons" to "icons"), style, setStyle)
-    val sizes = listOf("Small" to "70", "Medium" to "80", "Large" to "90", "Largest" to "100")
+    val sizes = listOf("70%" to "70", "80%" to "80", "90%" to "90", "100%" to "100")
     PillChoice("Size", sizes, sizes[overallIndex(overall)].second, setOverall)
 }

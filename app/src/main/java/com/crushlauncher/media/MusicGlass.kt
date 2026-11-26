@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.crushlauncher.ui.theme.drawDitheredCircle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -267,11 +269,13 @@ private val IdleLevels: () -> AudioLevels = { AudioLevels.Zero }
 /** Keeps no audio tap and no clock while nothing plays; paused it dims and holds still. */
 @Composable
 fun rememberMusicGlow(): MusicGlow {
-    val np by Music.nowPlaying.collectAsState()
+    // 0 nothing, 1 paused, 2 playing: the state carries the position, so collecting it whole would recompose the bar on every poll.
+    fun stateOf(s: NowPlayingState?) = if (s == null) 0 else if (s.isPlaying) 2 else 1
+    val np by remember { Music.nowPlaying.map(::stateOf).distinctUntilChanged() }.collectAsState(stateOf(Music.nowPlaying.value)) // the real start value: no fade-in replay on return
     val ready by Music.ready.collectAsState()
     val colors by Music.palette.collectAsState()
-    val playing = ready && np?.isPlaying == true
-    val live = animateFloatAsState(if (!(ready && np != null)) 0f else if (playing) 1f else 0.4f, startFade(1200), label = "glow")
+    val playing = ready && np == 2
+    val live = animateFloatAsState(if (!(ready && np != 0)) 0f else if (playing) 1f else 0.4f, startFade(1200), label = "glow")
     val time = rememberClock(playing)
     val raw = if (playing) rememberAudioLevels() else IdleLevels
     val levels = rememberEased(raw, time)
@@ -355,7 +359,7 @@ fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift:
         val a = rr * i + r; val b = a + 1; val c = rr * j + r; val d = c + 1
         for (v in intArrayOf(a, b, c, b, d, c)) idx[m++] = v.toShort()
     } }
-    val own = glow.haloOwn; val bands = FloatArray(BAR_BANDS)
+    val own = glow.haloOwn; val bands = FloatArray(SPECTRUM_BANDS)
     // Screen blend: the halo only ever adds light to what is behind it (never a dark or opaque smear), and the bar's glass is drawn over it, so its text is untouched.
     val paint = android.graphics.Paint().apply { isDither = true; xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN) }
     val inner = 14.dp.toPx(); val dens = density
@@ -366,7 +370,7 @@ fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift:
         val dt = if (glow.haloLast < 0f) 1f else t - glow.haloLast
         glow.haloLast = t
         val raw = glow.raw()
-        val nb = if (raw.bands.size == BAR_BANDS) { for (k in 0 until BAR_BANDS) bands[k] = raw.bands[k]; BAR_BANDS }
+        val nb = if (raw.spectrum.size == SPECTRUM_BANDS) { for (k in 0 until SPECTRUM_BANDS) bands[k] = raw.spectrum[k] * (0.3f + 0.7f * raw.loudness); SPECTRUM_BANDS }
         else { bands[0] = raw.bass; bands[1] = raw.lowMid; bands[2] = raw.highMid; bands[3] = raw.treble; 4 }
         // Eases the motion in when the halo first appears (even mid-song), like the bottom glow; survives cache rebuilds.
         val env = kotlin.math.min(1f, glow.haloEnv + dt.coerceIn(0f, 0.1f) * 1000f / RAMP_MS).also { glow.haloEnv = it }

@@ -73,33 +73,47 @@ object Audio {
 
     /** Returns false when real capture failed or stayed silent; never returns while it works. */
     private suspend fun real(): Boolean {
+        var measured = false
+        var asPlayed = false
+        var made: Visualizer? = null
         val v = try {
-            Visualizer(0).apply {
+            Visualizer(0).also { made = it }.apply {
                 enabled = false
                 captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
+                // As played, the data follows the volume; the default normalises every buffer to full scale, so loud and quiet look alike.
+                asPlayed = runCatching { setScalingMode(Visualizer.SCALING_MODE_AS_PLAYED) == Visualizer.SUCCESS }.getOrDefault(false)
+                measured = runCatching { setMeasurementMode(Visualizer.MEASUREMENT_MODE_PEAK_RMS) == Visualizer.SUCCESS }.getOrDefault(false)
                 enabled = true
             }
         } catch (e: Exception) {
             Log.w(TAG, "Visualizer unavailable: ${e.javaClass.simpleName}")
+            runCatching { made?.release() } // setup threw after the native object existed
             return false
         }
         try {
             val buf = ByteArray(v.captureSize)
-            val rate = v.samplingRate / 1000 // reported in milliHertz
-            val beats = BeatDetector()
-            var cur = AudioLevels.Zero
+            val analyzer = Analyzer(v.captureSize, v.samplingRate / 1000) // reported in milliHertz
+            val peakRms = Visualizer.MeasurementPeakRms()
             var lastSound = System.currentTimeMillis()
+            var lastNs = System.nanoTime()
             while (true) {
                 if (v.getFft(buf) != Visualizer.SUCCESS) return false
-                val e = bandEnergies(buf, rate)
+                val ns = System.nanoTime()
+                val rms = if (measured && v.getMeasurementPeakRms(peakRms) == Visualizer.SUCCESS) peakRms.mRms / 100f else null // millibels
+                val l = analyzer.update(buf, rms, (ns - lastNs) / 1e9f)
+                lastNs = ns
                 val now = System.currentTimeMillis()
-                if (maxOf(e.bass, e.mid, e.treble) > 0.03f) { lastSound = now; captureWorks = true }
-                // Silent from the start may mean capture is blocked on this device: fall back to the tempo. Once it has
-                // worked, silence is genuine and the visuals rest.
-                if (!captureWorks && now - lastSound > SILENT_MS) return false
-                val bass = smooth(cur.bass, e.bass)
-                cur = AudioLevels(bass, smooth(cur.mid, e.mid), smooth(cur.treble, e.treble), beats.update(e.bass), smooth(cur.lowMid, e.lowMid), smooth(cur.highMid, e.highMid), e.bands.ifEmpty { SILENT_BANDS })
-                publish(cur)
+                if (maxOf(l.bass, l.mid, l.treble) > 0.01f) { lastSound = now; captureWorks = true }
+                if (!captureWorks && now - lastSound > SILENT_MS) {
+                    // Some boxes return zeros as played: try the normalised data once before giving up on capture.
+                    if (asPlayed && runCatching { v.enabled = false; v.setScalingMode(Visualizer.SCALING_MODE_NORMALIZED); v.enabled = true }.isSuccess) {
+                        asPlayed = false; lastSound = now; continue
+                    }
+                    // Silent from the start may mean capture is blocked on this device: fall back to the tempo. Once it has
+                    // worked, silence is genuine and the visuals rest.
+                    return false
+                }
+                publish(l.copy(bands = l.bands.ifEmpty { SILENT_BANDS }))
                 _fallback.value = false
                 delay(FRAME_MS)
             }
@@ -135,6 +149,6 @@ internal fun rampLevels(l: AudioLevels, progress: Float): AudioLevels {
     if (progress >= 1f) return l
     val p = progress.coerceIn(0f, 1f)
     val k = p * p * (3f - 2f * p)
-    return AudioLevels(l.bass * k, l.mid * k, l.treble * k, l.beat * k, l.lowMid * k, l.highMid * k, l.bands.map { it * k })
+    return AudioLevels(l.bass * k, l.mid * k, l.treble * k, l.beat * k, l.lowMid * k, l.highMid * k, l.bands.map { it * k }, l.spectrum.map { it * k }, l.loudness * k)
 }
 

@@ -149,7 +149,7 @@ fun TickersWidget() {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     // null until the stored list is read: starting with the defaults would fetch the wrong symbols, then get cancelled.
-    val raw = prefs.string("tickers.symbols", "").collectAsState(null).value
+    val raw = remember { prefs.string("tickers.symbols", "") }.collectAsState(null).value
     val tickers = remember(raw) { raw?.let(::parseTickers).orEmpty() }
     refreshWhileStarted(tickers, 10_000L) { if (tickers.isNotEmpty()) LiveData.refreshQuotes(tickers.map { it.symbol }) }
     val quotes = LiveData.quotes.collectAsState().value
@@ -243,6 +243,6 @@ private fun TickerItem(label: String, q: Quote) {
             style = CrushType.Tabular, fontSize = 15.sp, fontWeight = FontWeight.Normal, color = CrushColors.Text.copy(alpha = 0.92f), maxLines = 1, softWrap = false,
         )
         // Pulled up under the price (the taller sparkline pushed it down), so price and range read as one pair.
-        Text(rangeText(q), Modifier.stripExtra(strip).offset(y = -(SparkExtra - 1.dp)).onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = 9.5.sp, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, softWrap = false)
+        Text(rangeText(q), Modifier.stripExtra(strip).offset(y = -(SparkExtra - 1.dp)).onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = 11.sp, color = CrushColors.TextDim.copy(alpha = 0.55f), maxLines = 1, softWrap = false)
     }
 }

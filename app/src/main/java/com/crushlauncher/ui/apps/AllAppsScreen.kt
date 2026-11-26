@@ -15,7 +15,11 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
+import com.crushlauncher.data.Prefs
+import com.crushlauncher.ui.theme.CrushColors
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +45,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun AllAppsScreen(apps: List<AppEntry>, onLaunch: (AppEntry) -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    val favorites by remember { Prefs(context).favorites }.collectAsState(emptyList())
     var menu by remember { mutableStateOf<AppEntry?>(null) }
     var lastKey by remember { mutableStateOf<String?>(null) }
     var rescueIdx by remember { mutableIntStateOf(0) }
@@ -71,7 +77,8 @@ fun AllAppsScreen(apps: List<AppEntry>, onLaunch: (AppEntry) -> Unit, onBack: ()
         runCatching { rescue.requestFocus() }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = CrushDims.ScreenPadding, vertical = 24.dp)) {
-        Text("All apps", fontSize = CrushType.Title, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.padding(bottom = CrushSpace.S))
+        Text("All apps", fontSize = CrushType.Title, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.padding(bottom = CrushSpace.Xs))
+        Text("Hold OK on an app for options", fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, modifier = Modifier.padding(bottom = CrushSpace.S))
         LazyVerticalGrid(
             columns = GridCells.Adaptive(LocalSizes.current.card + 16.dp),
             contentPadding = PaddingValues(vertical = 16.dp, horizontal = 8.dp),
@@ -84,6 +91,7 @@ fun AllAppsScreen(apps: List<AppEntry>, onLaunch: (AppEntry) -> Unit, onBack: ()
                     onClick = { onLaunch(app) },
                     onLongClick = { menu = app },
                     onFocused = { lastKey = app.packageName },
+                    favorite = app.packageName in favorites,
                     modifier = if (i == (if (rescuing) rescueIdx else 0).coerceAtMost(apps.lastIndex)) Modifier.focusRequester(rescue) else Modifier,
                 )
             }

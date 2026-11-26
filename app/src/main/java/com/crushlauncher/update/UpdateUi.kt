@@ -9,7 +9,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -19,10 +18,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Text
 import com.crushlauncher.BuildConfig
-import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.settings.ActionRow
 import com.crushlauncher.ui.settings.Note
-import com.crushlauncher.ui.settings.ToggleRow
+import com.crushlauncher.ui.settings.SwitchRow
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushType
 import kotlinx.coroutines.launch
@@ -43,9 +41,6 @@ fun UpdateSettings() {
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    val prefs = remember { Prefs(context) }
-    val scope = rememberCoroutineScope()
-    val auto = prefs.string(Updater.PREF_AUTO, "false").collectAsState("false").value == "true"
     val busy = state is UpdateState.Checking || state is UpdateState.Downloading || state is UpdateState.Installing
     val s = state
 
@@ -56,6 +51,8 @@ fun UpdateSettings() {
         when {
             (s is UpdateState.Available || s is UpdateState.Ready) && !canInstall ->
                 ActionRow("Allow installs", { Updater.openInstallSettings(context) }, description = "Android asks once to let this app install updates.")
+            s is UpdateState.Downloading || s is UpdateState.Installing ->
+                ActionRow(if (s is UpdateState.Installing) "Installing…" else "Downloading…", {}, enabled = false, chevron = false)
             s is UpdateState.Available -> ActionRow("Update to ${s.version}", { Updater.downloadAndInstall(context) }, enabled = !busy, chevron = false)
             s is UpdateState.Ready -> ActionRow("Install", { Updater.downloadAndInstall(context) }, enabled = !busy, chevron = false)
         }
@@ -63,8 +60,7 @@ fun UpdateSettings() {
             Text(it, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 8, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
         }
         ActionRow("Check for updates", { Updater.check(force = true) }, enabled = !busy, chevron = false)
-        ToggleRow("Automatic updates", auto, { scope.launch { prefs.setString(Updater.PREF_AUTO, it.toString()) } },
-            description = "Downloads by itself; Android asks you to confirm the install.")
+        SwitchRow(Updater.PREF_AUTO, "Automatic updates", "Downloads by itself; Android asks you to confirm the install.", default = false)
     }
 }
 

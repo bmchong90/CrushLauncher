@@ -1,5 +1,11 @@
 package com.crushlauncher.ui.home
 
+import androidx.compose.ui.unit.sp
+import com.crushlauncher.media.NowPlayingWidth
+import com.crushlauncher.ui.widgets.barScale
+import com.crushlauncher.ui.theme.LocalSizes
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
 
 import androidx.compose.animation.core.Animatable
@@ -24,6 +30,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Row
+import com.crushlauncher.ui.widgets.StripGrid
+import com.crushlauncher.media.PlayerNav
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.util.lerp
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -86,12 +100,16 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.tv.material3.Icon
+import androidx.compose.runtime.CompositionLocalProvider
+import com.crushlauncher.media.LocalMusicGlow
+import com.crushlauncher.media.NowPlayingWidget
+import com.crushlauncher.media.rememberMusicGlow
+import com.crushlauncher.ui.widgets.LocalStrip
+import com.crushlauncher.ui.widgets.StripState
 import com.crushlauncher.media.viz.dimAlpha
 import com.crushlauncher.media.viz.dimLevel
 import com.crushlauncher.ui.settings.GroupLabel
 import com.crushlauncher.ui.settings.Note
-import com.crushlauncher.ui.settings.PrefChoice
-import com.crushlauncher.ui.settings.SwitchRow
 import com.crushlauncher.media.viz.DIM_CHOICES
 import com.crushlauncher.media.viz.K_DIM
 import com.crushlauncher.ui.theme.CrushColors
@@ -113,11 +131,11 @@ private const val K_ON = "music.channel"
 private const val K_VIZ = "music.channel.viz"
 private const val K_ISSUE = "music.magazine.issue"
 private const val SWITCH_MS = 600
-private val CaptionHeight = 58.dp // title, date and source lines of the archive: the tallest case
+private val ButtonH = 32.dp // the control row's chip and buttons
+private val HintH = 26.dp // the name line under them
 private const val LOOK_ALPHA = 0.85f // sits behind the UI in the channel; full screen shows it at full strength
-private val Fullscreen = icon("fullscreen", "M4,9V4h5 M20,9V4h-5 M4,15v5h5 M20,15v5h-5")
 private val NextIssue = icon("next-issue", "M6,6l6,6l-6,6 M13,6l6,6l-6,6")
-private val ChevronUp = icon("chevron-up", "M6,15l6,-6l6,6")
+private val Cycle = icon("cycle", "M19,12a7,7 0 0,0 -12,-4.9 M6.5,3.5v3.8h3.8", "M5,12a7,7 0 0,0 12,4.9 M17.5,20.5v-3.8h-3.8")
 private val Sun = icon("sun", "M12,8.5a3.5,3.5 0 1,0 0.01,0z", "M12,2.5v2 M12,19.5v2 M2.5,12h2 M19.5,12h2 M5.3,5.3l1.4,1.4 M17.3,17.3l1.4,1.4 M5.3,18.7l1.4,-1.4 M17.3,6.7l1.4,-1.4")
 
 /** Shows at once when music plays, hides only after it has been silent for [holdMs]: a track change never flaps it. */
@@ -130,6 +148,9 @@ internal class ChannelGate(private val holdMs: Long = HOLD_MS) {
     }
     companion object { const val HOLD_MS = 5_000L }
 }
+
+/** Set by [MusicChannel] while full screen or its settings are open: the channel stays held (paused music must not eject the user). */
+private object ChannelHold { val open = mutableStateOf(false) }
 
 /** True while the channel replaces the article: music playing (or paused less than 5 s) and the setting on. Changes rarely, so Home may read it. */
 @Composable
@@ -144,32 +165,57 @@ fun rememberMusicChannel(): State<Boolean> {
         held.value = gate.update(playing, SystemClock.elapsedRealtime())
         if (!playing && held.value) { delay(ChannelGate.HOLD_MS + 50); held.value = gate.update(false, SystemClock.elapsedRealtime()) }
     }
-    return remember { derivedStateOf { enabled.value == "true" && held.value } }
-}
-
-/** "Title · artist", read in its own composable so the position ticks of the player never recompose the caller. */
-@Composable
-private fun SongLine(modifier: Modifier = Modifier) {
-    val line by remember { Music.nowPlaying.map { s -> s?.let { listOf(it.title, it.artists).filter(String::isNotBlank).joinToString(" · ") }.orEmpty() }.distinctUntilChanged() }.collectAsState("")
-    Text(line, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier.pingPongMarquee())
+    return remember { derivedStateOf { enabled.value == "true" && (held.value || ChannelHold.open.value) } }
 }
 
 /**
- * The caption: the archive's name, edition and date (and its source, tiny) while Drift Mag Archive shows; the song otherwise.
- * Always [CaptionHeight] tall (the tallest case) and crossfaded, so switching wallpapers moves nothing around it.
+ * The top bar's music card on its own, for the full-screen wallpaper: cover, title and artist while the page rests, the player
+ * buttons and progress too while it is [open] (as the bar does when expanded). OK on the title opens the player, DOWN reaches the
+ * buttons; RIGHT and DOWN leave towards the wallpaper controls, the other ways stay put.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun MusicCard(requester: FocusRequester, toChip: FocusRequester, open: Boolean, onOpenPlayer: () -> Unit, modifier: Modifier = Modifier) {
+    val strip = remember { StripState() }
+    strip.expanded = open
+    val grow = animateFloatAsState(if (open) 1f else 0f, CrushMotion.snap(), label = "card-grow")
+    strip.grow = grow
+    strip.extra = animateFloatAsState(if (open) 1f else 0f, if (open) tween(260, delayMillis = 180, easing = CrushMotion.Ease) else tween(90), label = "card-extra")
+    // Sized as in the bar (the bar scales with the text size, half as much, instead of letting the text outgrow its lines).
+    val base = LocalDensity.current
+    val text = LocalSizes.current.textScale
+    val scaled = Density(base.density * barScale(text), base.fontScale / text)
+    CompositionLocalProvider(LocalStrip provides strip, LocalMusicGlow provides rememberMusicGlow(), LocalDensity provides scaled) {
+        // The widget always lays out all four lines; at rest only the first two (and the glass under them) show.
+        Box(modifier.clipToBounds().layout { m, c ->
+            val p = m.measure(c)
+            val h = lerp((StripGrid.Compact + 12.dp).toPx(), p.height.toFloat(), grow.value).roundToInt().coerceAtMost(p.height)
+            layout(p.width, h) { p.place(0, 0) } // top-aligned: the lower lines are what gets clipped
+        }.focusProperties {
+            enter = { strip.stops["music"] ?: FocusRequester.Default }
+            exit = { dir -> if (dir == FocusDirection.Right || dir == FocusDirection.Down) toChip else FocusRequester.Cancel }
+        }.focusRequester(requester).focusGroup()) { NowPlayingWidget(onOpenPlayer, NowPlayingWidth * 1.3f, 13.sp, ignoreShowPref = true) } // wider than in the bar: the screen has the room
+    }
+}
+
+/**
+ * What the wallpaper shows, quiet and right-aligned, centred in the height it is given: Drift Mag Archive's issue and date over
+ * its source, or the Night walks video's title over its channel. Nothing for the other wallpapers.
  */
 @Composable
-private fun Caption(vizId: String, modifier: Modifier = Modifier) {
-    val info by MagazineCaption.info.collectAsState()
-    Crossfade(vizId == "magazine" && info != null, modifier.height(CaptionHeight), animationSpec = tween(SWITCH_MS), label = "caption") { mag ->
-        val i = info
-        if (mag && i != null) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(i.title, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.pingPongMarquee())
-                i.published?.let { Text(it, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1) }
-                Text("driftmagarchive.com", fontSize = CrushType.Caption * 0.85f, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1)
-            }
-        } else SongLine()
+private fun WallDetails(vizId: String, modifier: Modifier = Modifier) {
+    val mag by MagazineCaption.info.collectAsState()
+    val tube by com.crushlauncher.media.viz.TubeCaption.info.collectAsState()
+    val lines = when (vizId) {
+        "magazine" -> mag?.let { listOfNotNull(it.title, it.published).joinToString(" · ") to "driftmagarchive.com" }
+        "walks" -> tube?.let { (title, channel) -> title to listOf(channel, "YouTube").filter(String::isNotBlank).joinToString(" · ") }
+        else -> null
+    }
+    Crossfade(lines, modifier, animationSpec = tween(SWITCH_MS), label = "details") { l ->
+        if (l != null) Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+            Text(l.first, fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.pingPongMarquee())
+            Text(l.second, fontSize = CrushType.Caption * 0.85f, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -190,7 +236,7 @@ private fun VizStage(id: String, modifier: Modifier = Modifier) {
 /**
  * The preview area while music plays: the current visualizer, dissolving into the page at the top and bottom. One row of controls
  * at the bottom left (wallpaper chip, settings, full screen, next issue, dim), all reached sideways: LEFT/RIGHT move along it,
- * OK acts, DOWN goes straight to the apps row and UP to the bar. The chip is the entry point and OK on it switches wallpaper.
+ * OK acts, DOWN goes straight to the apps row and UP to the bar. The chip is the entry point and OK on it steps to the next wallpaper.
  */
 @Composable
 fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequester, onFocus: (Boolean) -> Unit, onDown: () -> Unit, onUp: () -> Unit = {}) {
@@ -198,33 +244,34 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
     val vizId by remember { prefs.string(K_VIZ, "magazine") }.collectAsState("magazine")
-    val viz = Visualizers.byId(vizId)
     val self = requester
     val gear = remember { FocusRequester() }
+    val fullBtn = remember { FocusRequester() }
     val has = remember { BooleanArray(1) } // focus anywhere inside (read on dispose)
     var hasFocus by remember { mutableStateOf(false) }
-    var hint by remember { mutableStateOf<String?>(null) } // label of the focused control
-    val tipCenters = remember { mutableMapOf<String, Float>() } // each control's centre x in the row
-    val tipX = remember { Animatable(-1f) }
     var full by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
-    var picking by remember { mutableStateOf(false) }
     var faded by remember { mutableStateOf(false) } // the overlay has gone quiet after IDLE_FADE_MS without a key
     var keys0 by remember { mutableIntStateOf(0) } // counts key presses: restarts the idle timer
     var swallowUp by remember { mutableStateOf(false) }
-    LaunchedEffect(keys0, hasFocus) {
+    val open = settings || full // a dialog is open: the overlay stays awake behind it
+    DisposableEffect(open) { ChannelHold.open.value = open; onDispose { ChannelHold.open.value = false } }
+    LaunchedEffect(keys0, hasFocus, open) {
         faded = false
-        if (hasFocus) { delay(IDLE_FADE_MS); faded = shouldFade(hasFocus, IDLE_FADE_MS) }
+        if (hasFocus && !open) { delay(IDLE_FADE_MS); faded = shouldFade(hasFocus, IDLE_FADE_MS) }
     }
     val overlay by animateFloatAsState(if (hasFocus && !faded) 1f else 0f, if (faded) CrushMotion.fade(1200) else tween(300), label = "channel-overlay")
     DisposableEffect(Unit) { onDispose { if (has[0]) onLost() } }
-    fun switch(d: Int) { scope.launch { prefs.setString(K_VIZ, Visualizers.step(vizId, d).id) } }
+    // Quick presses step from the last choice, not from the pref (which catches up a moment later), so none is lost.
+    val chosen = remember { arrayOfNulls<String>(1) }
+    if (chosen[0] == vizId) chosen[0] = null
+    fun switch(d: Int) { val next = Visualizers.step(chosen[0] ?: vizId, d).id; chosen[0] = next; scope.launch { prefs.setString(K_VIZ, next) } }
 
     var keys: Modifier = Modifier.onPreviewKeyEvent { e ->
         if (!hasFocus) false else {
             keys0++
             when {
-                wakeConsumesKey(faded) -> { faded = false; swallowUp = true; true } // only wakes
+                faded -> { faded = false; (wakeSwallows(e.key) && e.key != Key.DirectionUp && e.key != Key.DirectionDown).also { swallowUp = it } } // UP/DOWN wake and still leave
                 e.type == KeyEventType.KeyUp && swallowUp -> { swallowUp = false; true }
                 else -> false
             }
@@ -245,40 +292,67 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
         Column(Modifier.align(Alignment.BottomStart).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M + RowsLap).fillMaxWidth(0.5f)
             .graphicsLayer { alpha = overlay; translationY = (1f - overlay) * 8.dp.toPx() },
             verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
-            Caption(vizId, Modifier.padding(start = CrushSpace.M))
+            ControlRow(vizId, hidden, self, gear, { switch(1) }, { settings = true }, { full = true }, onUp, onDown, fullBtn = fullBtn)
+        }
+        // What the wallpaper shows: at the right edge, level with the buttons (above their name line).
+        WallDetails(vizId, Modifier.align(Alignment.BottomEnd).padding(end = CrushDims.ScreenPadding, bottom = CrushSpace.M + RowsLap + HintH + CrushSpace.Xs)
+            .fillMaxWidth(0.35f).height(ButtonH).graphicsLayer { alpha = overlay; translationY = (1f - overlay) * 8.dp.toPx() })
+    }
+    if (settings) ChannelSettings(vizId, { settings = false; scope.launch { delay(300); runCatching { gear.requestFocus() } } }) { scope.launch { prefs.setString(K_VIZ, it) } }
+    if (full) ChannelFull(vizId, ::switch) { full = false; scope.launch { delay(300); runCatching { fullBtn.requestFocus() } } }
+}
+
+/**
+ * The channel's controls and the name line under them: wallpaper chip, settings, full screen (only when [onFull] is given), next issue,
+ * dimmer. LEFT/RIGHT move along the row and the ends stay put; UP and DOWN go to [onUp] and [onDown].
+ */
+@Composable
+private fun ControlRow(
+    vizId: String, hidden: Boolean, chip: FocusRequester, gear: FocusRequester,
+    next: () -> Unit, onSettings: () -> Unit, onFull: (() -> Unit)?, onUp: () -> Unit, onDown: () -> Unit, modifier: Modifier = Modifier,
+    leaveLeft: Boolean = false, // LEFT on the chip leaves the row (full screen: to the music card) instead of staying put
+    fullBtn: FocusRequester = remember { FocusRequester() },
+) {
+    val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
+    val scope = rememberCoroutineScope()
+    var hint by remember { mutableStateOf<String?>(null) } // label of the focused control
+    val tipCenters = remember { mutableMapOf<String, Float>() } // each control's centre x in the row
+    val tipX = remember { Animatable(-1f) }
+    val sunPref by remember { prefs.string(K_DIM, "low") }.collectAsState("low")
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
             Row(Modifier.onPreviewKeyEvent { e ->
                 val first = hint == WALL; val last = hint == SUN
                 when (e.key) { // DOWN straight to the apps row (below the fold until focus gets there), UP to the bar, the ends stay put
                     Key.DirectionUp -> { if (e.type == KeyEventType.KeyDown) onUp(); true }
                     Key.DirectionDown -> { if (e.type == KeyEventType.KeyDown) onDown(); true }
-                    Key.DirectionLeft -> first
+                    Key.DirectionLeft -> first && !leaveLeft
                     Key.DirectionRight -> last
                     else -> false
                 }
             }, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
                 val seen = { label: String, on: Boolean -> if (on) hint = label else if (hint == label) hint = null }
                 fun at(key: String) = Modifier.onPlaced { tipCenters[key] = it.positionInParent().x + it.size.width / 2f }
-                WallpaperChip(viz.name, { picking = true }, hidden, Modifier.focusRequester(self).then(at(WALL)), seen)
-                LabeledIcon(CrushIcons.Settings, "Settings", { settings = true }, hidden, Modifier.focusRequester(gear).then(at("Settings")), seen)
-                LabeledIcon(Fullscreen, "Full screen", { full = true }, hidden, at("Full screen"), seen)
+                WallpaperChip(Visualizers.byId(vizId).name, next, hidden, Modifier.focusRequester(chip).then(at(WALL)), seen)
+                LabeledIcon(CrushIcons.Settings, "Settings", onSettings, hidden, Modifier.focusRequester(gear).then(at("Settings")), seen)
+                if (onFull != null) LabeledIcon(CrushIcons.Fullscreen, "Full screen", onFull, hidden, Modifier.focusRequester(fullBtn).then(at("Full screen")), seen)
                 val issueCount by MagazineCaption.issues.collectAsState()
                 if (vizId == "magazine" && issueCount > 1) LabeledIcon(NextIssue, "Next issue", { MagazineCaption.skip.value++ }, hidden, at("Next issue"), seen)
                 // OK steps through the dim levels; the line under the buttons names the new one at once.
-                val dimPref by remember { prefs.string(K_DIM, "low") }.collectAsState("low")
-                val at = DIM_CHOICES.indexOfFirst { it.second == dimPref }.takeIf { it >= 0 } ?: 1
+                val at = DIM_CHOICES.indexOfFirst { it.second == sunPref }.takeIf { it >= 0 } ?: 1
                 LabeledIcon(Sun, "Dimmer", {
                     scope.launch { prefs.setString(K_DIM, DIM_CHOICES[(at + 1) % DIM_CHOICES.size].second) }
                 }, hidden, at(SUN), { _, on -> if (on) hint = SUN else if (hint == SUN) hint = null })
             }
             // The focused control's name, centred under it and gliding along as focus moves; one fixed-height line, so nothing shifts.
-            val sunPref by remember { prefs.string(K_DIM, "low") }.collectAsState("low")
             LaunchedEffect(hint) {
                 val x = hint?.let { tipCenters[it] } ?: return@LaunchedEffect
                 if (tipX.value < 0f) tipX.snapTo(x) else tipX.animateTo(x, tween(240, easing = CrushMotion.Ease))
             }
-            Crossfade(hint, Modifier.fillMaxWidth().height(26.dp).layout { m, c ->
+            Crossfade(hint, Modifier.fillMaxWidth().height(HintH).layout { m, c ->
                 val p = m.measure(c.copy(minWidth = 0))
-                layout(c.maxWidth, p.height) { p.place((tipX.value - p.width / 2f).roundToInt().coerceIn(0, maxOf(0, c.maxWidth - p.width)), 0) }
+                val w = if (c.hasBoundedWidth) c.maxWidth else p.width // unbounded while full screen measures the row's intrinsic width
+                layout(w, p.height) { p.place((tipX.value - p.width / 2f).roundToInt().coerceIn(0, maxOf(0, w - p.width)), 0) }
             }, animationSpec = tween(150), label = "hint") { h ->
                 if (h == SUN) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Dimmer", fontSize = CrushType.Caption, color = CrushColors.Text, maxLines = 1)
@@ -289,38 +363,24 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
                     }
                 } else if (h != null) Text(h, fontSize = CrushType.Caption, color = CrushColors.Text, maxLines = 1)
             }
-        }
     }
-    if (picking) {
-        // Just above the chip: the column's bottom padding, the hint line, the gap and the chip's own height.
-        val close = { picking = false; runCatching { self.requestFocus() }; Unit }
-        Box(Modifier.fillMaxSize()) {
-            WallpaperPicker(vizId, Modifier.align(Alignment.BottomStart).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M + RowsLap + 18.dp + CrushSpace.Xs + 32.dp + 6.dp),
-                { scope.launch { prefs.setString(K_VIZ, it) }; close() }, close)
-        }
-    }
-    if (settings) ChannelSettings(vizId, { settings = false; scope.launch { delay(300); runCatching { gear.requestFocus() } } }) { scope.launch { prefs.setString(K_VIZ, it) } }
-    if (full) ChannelFull(vizId, ::switch) { full = false; scope.launch { delay(300); runCatching { self.requestFocus() } } }
 }
 
 private const val SUN = "\u0000sun" // marks the dim button, whose label follows the pref
-private const val WALL = "Choose wallpaper" // the chip: first in the row
-private const val PICKER_ROWS = 6 // taller lists scroll
+private const val WALL = "Next wallpaper" // the chip: first in the row
 
-/** The picker's selection after moving by [d] among [n] wallpapers: stops at the ends. */
-internal fun pickerIndex(i: Int, d: Int, n: Int) = if (n <= 0) 0 else (i + d).coerceIn(0, n - 1)
 
 /** A control that is no stop while [hidden], unless it holds focus already. */
 private fun Modifier.stop(hidden: Boolean, focused: Boolean) = focusProperties { canFocus = !hidden || focused }
 
-/** The wallpaper chip: the name (crossfaded, the width of the longest so nothing shifts) and a small chevron; OK opens the picker. */
+/** The wallpaper chip: the name (crossfaded, the width of the longest so nothing shifts) and a cycle mark; OK steps to the next wallpaper (the gear lists them all). */
 @Composable
 private fun WallpaperChip(name: String, onClick: () -> Unit, hidden: Boolean, modifier: Modifier, seen: (String, Boolean) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val fill by animateFloatAsState(if (focused) 1f else 0f, tween(150), label = "chip-fill")
     val ink = androidx.compose.ui.graphics.lerp(CrushColors.Text, CrushColors.Background, fill)
     Row(modifier.stop(hidden, focused).onFocusChanged { focused = it.hasFocus; seen(WALL, it.hasFocus) }
-        .height(32.dp)
+        .height(ButtonH)
         .drawBehind { drawRoundRect(Color.Black.copy(alpha = 0.35f), cornerRadius = CornerRadius(size.height / 2)); drawRoundRect(Color.White.copy(alpha = 0.92f * fill), cornerRadius = CornerRadius(size.height / 2)) }
         .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
         .padding(start = CrushSpace.M, end = CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
@@ -328,83 +388,70 @@ private fun WallpaperChip(name: String, onClick: () -> Unit, hidden: Boolean, mo
             Visualizers.all.forEach { Text(it.name, fontSize = CrushType.Label, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.alpha(0f)) }
             Crossfade(name, animationSpec = tween(SWITCH_MS), label = "chip-name") { Text(it, fontSize = CrushType.Label, fontWeight = FontWeight.Medium, color = ink, maxLines = 1) }
         }
-        Icon(ChevronUp, null, Modifier.padding(start = 4.dp).size(16.dp), tint = ink)
+        Icon(Cycle, null, Modifier.padding(start = 6.dp).size(15.dp), tint = ink)
     }
 }
-
-/**
- * A compact list of all wallpapers on soft dark glass: the current one checked, the selection starts on it, UP/DOWN move (and stop
- * at the ends), OK applies and closes, BACK closes, LEFT/RIGHT do nothing. Shows [PICKER_ROWS] rows and scrolls past that.
- */
-@Composable
-private fun WallpaperPicker(currentId: String, modifier: Modifier, onPick: (String) -> Unit, onClose: () -> Unit) {
-    val all = Visualizers.all
-    var sel by remember { mutableIntStateOf(all.indexOfFirst { it.id == currentId }.coerceAtLeast(0)) }
-    val state = androidx.compose.foundation.lazy.rememberLazyListState(sel.coerceAtLeast(0))
-    val focus = remember { FocusRequester() }
-    androidx.activity.compose.BackHandler(onBack = onClose)
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    LaunchedEffect(sel) { // keep the selection in view
-        val first = state.firstVisibleItemIndex
-        if (sel < first) state.animateScrollToItem(sel) else if (sel > first + PICKER_ROWS - 1) state.animateScrollToItem(sel - PICKER_ROWS + 1)
-    }
-    androidx.compose.foundation.lazy.LazyColumn(
-        modifier.width(200.dp).height(RowH * minOf(all.size, PICKER_ROWS) + 12.dp)
-            .background(Color.Black.copy(alpha = 0.6f), androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-            .focusRequester(focus)
-            .onPreviewKeyEvent { e ->
-                val d = when (e.key) { Key.DirectionUp -> -1; Key.DirectionDown -> 1; else -> 0 }
-                when {
-                    e.key == Key.DirectionLeft || e.key == Key.DirectionRight -> true
-                    d != 0 -> { if (e.type == KeyEventType.KeyDown) sel = pickerIndex(sel, d, all.size); true }
-                    e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter -> { if (e.type == KeyEventType.KeyDown) onPick(all[sel].id); true }
-                    else -> false
-                }
-            }.focusable(),
-        state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(6.dp),
-    ) {
-        itemsIndexed(all, key = { _, v -> v.id }) { i, v ->
-            Row(Modifier.fillMaxWidth().height(RowH).background(Color.White.copy(alpha = if (i == sel) 0.14f else 0f), androidx.compose.foundation.shape.RoundedCornerShape(9.dp)).padding(horizontal = CrushSpace.S),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(v.name, fontSize = CrushType.Label, color = if (i == sel) CrushColors.Text else CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (v.id == currentId) Icon(Check, "Current", Modifier.size(14.dp), tint = CrushColors.Text)
-            }
-        }
-    }
-}
-
-private val RowH = 30.dp
 
 /** A small icon button: a dark disc for readability, a filled white one with a dark icon while focused. Its label is reported through [seen] and shown on the channel's one fixed line. */
 @Composable
 private fun LabeledIcon(icon: ImageVector, label: String, onClick: () -> Unit, hidden: Boolean, modifier: Modifier, seen: (String, Boolean) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val fill by animateFloatAsState(if (focused) 1f else 0f, tween(150), label = "button-fill")
-    Box(modifier.stop(hidden, focused).onFocusChanged { focused = it.hasFocus; seen(label, it.hasFocus) }.size(32.dp)
+    Box(modifier.stop(hidden, focused).onFocusChanged { focused = it.hasFocus; seen(label, it.hasFocus) }.size(ButtonH)
         .drawBehind { drawCircle(Color.Black.copy(alpha = 0.35f)); drawCircle(Color.White, alpha = 0.92f * fill) }
         .clickable(remember { MutableInteractionSource() }, null, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, label, Modifier.size(18.dp), tint = androidx.compose.ui.graphics.lerp(CrushColors.Text, CrushColors.Background, fill))
     }
 }
 
-/** The visualizer alone, with the song line; LEFT/RIGHT still switch, BACK returns. */
+/**
+ * The visualizer alone. At rest only the music card's cover and title show, bottom left. Any key wakes the page (that key does
+ * nothing else): the card expands and takes focus, and the wallpaper's details and controls appear bottom right, a RIGHT away.
+ * BACK or 7 s without a key puts it back to rest; BACK at rest returns.
+ */
 @Composable
 private fun ChannelFull(vizId: String, switch: (Int) -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
+    val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
-    ScaledDialog(onBack, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    val card = remember { FocusRequester() }
+    val chip = remember { FocusRequester() }
+    val gear = remember { FocusRequester() }
+    var active by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
+    var keys by remember { mutableIntStateOf(0) } // restarts the idle timer
+    val swallowUp = remember { BooleanArray(1) }
+    val shown by animateFloatAsState(if (active) 1f else 0f, tween(300), label = "full-controls")
+    fun rest() { active = false; runCatching { focus.requestFocus() } }
+    ScaledDialog({ if (active) rest() else onBack() }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+        // Once awake (and the controls focusable), focus goes to the music card, or the controls when the card has nothing to focus.
+        LaunchedEffect(active) { if (active && runCatching { card.requestFocus() }.isFailure) runCatching { chip.requestFocus() } }
+        LaunchedEffect(keys, active, settings) { if (active && !settings) { delay(IDLE_FADE_MS); rest() } }
         Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(focus).onPreviewKeyEvent { e ->
-            val d = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
-            if (d != 0 && e.type == KeyEventType.KeyDown) switch(d)
-            d != 0
+            keys++
+            when {
+                !active && e.type == KeyEventType.KeyDown && wakeSwallows(e.key) -> { active = true; swallowUp[0] = true; true } // only wakes
+                swallowUp[0] && e.type == KeyEventType.KeyUp -> { swallowUp[0] = false; true }
+                else -> false
+            }
         }.focusable()) {
             VizStage(vizId, Modifier.fillMaxSize())
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.3f).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))))
-            Column(Modifier.align(Alignment.BottomStart).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.L).fillMaxWidth(0.6f)) {
-                Text(Visualizers.byId(vizId).name, style = CrushType.Source, color = CrushColors.TextDim)
-                Caption(vizId)
+            // Left: the music card, growing upwards from the bottom edge.
+            Box(Modifier.align(Alignment.BottomStart).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.L)) {
+                MusicCard(card, chip, active, { onBack(); PlayerNav.open() })
+            }
+            // Right: what the wallpaper shows, over its controls; only while awake.
+            Column(Modifier.align(Alignment.BottomEnd).padding(end = CrushDims.ScreenPadding, bottom = CrushSpace.L)
+                .graphicsLayer { alpha = shown; translationY = (1f - shown) * 8.dp.toPx() },
+                horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
+                WallDetails(vizId, Modifier.width(320.dp).height(ButtonH))
+                ControlRow(vizId, !active, chip, gear, { switch(1) }, { settings = true }, null, { runCatching { card.requestFocus() } }, {}, Modifier.width(IntrinsicSize.Max), leaveLeft = true)
             }
         }
+        if (settings) ChannelSettings(vizId, { settings = false; scope.launch { delay(300); runCatching { gear.requestFocus() } } }) { scope.launch { prefs.setString(K_VIZ, it) } }
     }
 }
 
@@ -424,8 +471,6 @@ private fun ChannelSettings(vizId: String, onDismiss: () -> Unit, pick: (String)
             CrushListItem(v.id == vizId, { pick(v.id) }, { Text(v.name, fontSize = CrushType.Body) }, Modifier.then(if (v.id == vizId) Modifier.dialogEntry() else Modifier),
                 trailingContent = { if (v.id == vizId) Icon(Check, "Current", Modifier.size(18.dp), tint = CrushColors.Accent) })
         }
-        GroupLabel("Look")
-        PrefChoice("Dim wallpaper", K_DIM, DIM_CHOICES, indexOf = { s -> DIM_CHOICES.indexOfFirst { it.second == s }.takeIf { it >= 0 } ?: 1 })
         GroupLabel("Drift Mag Archive")
         Note(if (custom) "Playing: custom issue" else "Playing: ${DEFAULT_ISSUES.size} issues, shuffled start (default)")
         DialogRow("Custom issue…", Modifier.focusRequester(customRow)) { editing = !editing }
@@ -437,8 +482,6 @@ private fun ChannelSettings(vizId: String, onDismiss: () -> Unit, pick: (String)
             issue = DEFAULT_ISSUE; editing = false
             scope.launch { prefs.setString(K_ISSUE, DEFAULT_ISSUE); delay(100); runCatching { customRow.requestFocus() } } // this row goes away
         }
-        GroupLabel("Music channel on Home")
-        SwitchRow(K_ON, "Show wallpaper while music plays", "Instead of the news.")
     }
 }
 

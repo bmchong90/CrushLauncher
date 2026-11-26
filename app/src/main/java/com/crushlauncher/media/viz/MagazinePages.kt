@@ -42,7 +42,7 @@ internal fun pageUrls(html: String): List<String> {
     val found = PAGE.findAll(html).toList()
     val slug = found.firstOrNull()?.groupValues?.get(1) ?: return emptyList()
     val count = (PAGE_LINK.findAll(html).map { it.groupValues[1] } + found.filter { it.groupValues[1] == slug }.map { it.groupValues[2] })
-        .mapNotNull { it.toIntOrNull() }.maxOrNull() ?: return emptyList()
+        .mapNotNull { it.toIntOrNull() }.maxOrNull()?.coerceAtMost(MAX_PAGES) ?: return emptyList()
     val release = found.first().groupValues[3].ifEmpty { "issues-" + slug.replace('/', '-') }
     return (1..count).map { "$SITE/media/issues/$slug/pages/${it.toString().padStart(4, '0')}.webp?release=$release" }
 }
@@ -51,6 +51,10 @@ internal fun pageUrls(html: String): List<String> {
 internal fun spreads(pages: Int): List<List<Int>> =
     if (pages <= 0) emptyList() else listOf(listOf(0)) + (1 until pages).chunked(2)
 
+/** Wait before retry number [failures] (1-based) of a load that failed: 5 s, doubling, at most 5 min. */
+internal fun retryDelayMs(failures: Int): Long = (5_000L shl (failures - 1).coerceIn(0, 6)).coerceAtMost(300_000L)
+
+internal const val MAX_PAGES = 500 // a malformed page link must not make a million URLs
 internal const val SPREAD_MS = 30_000L
 internal const val COVER_MS = 5_000L
 internal const val SHEET_SCALE = 1.08f // the spread is a little larger than the screen: room to drift
@@ -82,11 +86,11 @@ internal fun singleShift(left: Int?, right: Int?, w: Float): Float = when {
 }
 
 /** [shift] and [nextShift]: [singleShift] of the shown and the target spread, blended across a turn like the drift. */
-internal fun sheetPose(out: FloatArray, shown: Int, turnTo: Int, turn: Float, p: Float, bass: Float, w: Float, h: Float, shift: Float = 0f, nextShift: Float = 0f) {
+internal fun sheetPose(out: FloatArray, shown: Int, turnTo: Int, turn: Float, p: Float, w: Float, h: Float, shift: Float = 0f, nextShift: Float = 0f) {
     val travelX = w * (SHEET_SCALE - 1f) * 0.9f
     val travelY = kotlin.math.max(0f, w / ASPECT * SHEET_SCALE - h) * 0.9f
     val b = if (turnTo >= 0) turn * turn * (3f - 2f * turn) else 0f
-    out[0] = SHEET_SCALE * (1f + 0.004f * bass)
+    out[0] = SHEET_SCALE
     out[1] = (driftOffsetX(shown, p, travelX) + shift) * (1f - b) + (if (b > 0f) (driftOffsetX(turnTo, 0f, travelX) + nextShift) * b else 0f)
     out[2] = driftOffsetY(shown, p, travelY) * (1f - b) + (if (b > 0f) driftOffsetY(turnTo, 0f, travelY) * b else 0f)
 }

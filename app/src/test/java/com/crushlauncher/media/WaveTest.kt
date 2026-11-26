@@ -20,16 +20,8 @@ class WaveTest {
 
     @Test
     fun glowSensitivityRaisesTheGain() {
-        assertEquals(1.5f, glowGain(null), 0f) // unset: normal
+        assertEquals(1f, glowGain(null), 0f) // unset: normal
         assertTrue(glowGain("low") < glowGain("normal") && glowGain("normal") < glowGain("high") && glowGain("high") < glowGain("max"))
-    }
-
-    @Test
-    fun quietBandsAreScaledToTheirOwnPeak() {
-        val peak = FloatArray(1)
-        assertEquals(1f, bandNorm(0.1f, peak, 0, 0.03f), 1e-6f) // a quiet treble at its peak reads as full
-        assertTrue(bandNorm(0.05f, peak, 0, 0.03f) in 0.45f..0.55f)
-        assertTrue(bandNorm(0.01f, FloatArray(1), 0, 0.03f) < 0.2f) // near silence stays small
     }
 
     @Test
@@ -48,9 +40,7 @@ class WaveTest {
     }
 
     @Test
-    fun hitsAndSoftKnee() {
-        assertEquals(0f, bandHit(0.5f, 0.5f), 0f) // steady: no hit
-        assertTrue(bandHit(0.9f, 0.4f) > 0.8f)
+    fun softKneeNeverClips() {
         assertEquals(0.5f, softKnee(0.5f), 0f)
         assertTrue(softKnee(3f) < 1f && softKnee(3f) > softKnee(1f))
     }
