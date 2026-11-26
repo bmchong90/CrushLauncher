@@ -6,7 +6,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.animation.animateColorAsState
+import com.crushlauncher.ui.theme.rememberSnapFirstColor
+import com.crushlauncher.ui.theme.startFade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -209,7 +210,7 @@ fun MusicBackdrop(modifier: Modifier = Modifier) {
     MusicActive() // keeps the source polling so the glow can appear; audio levels are only tapped once it is visible
     val ready by Music.ready.collectAsState()
     val playing = Music.nowPlaying.collectAsState().value?.isPlaying == true
-    val fade by animateFloatAsState(if (playing && ready) 1f else 0f, tween(1500), label = "backdrop")
+    val fade by animateFloatAsState(if (playing && ready) 1f else 0f, startFade(1500), label = "backdrop")
     if (fade <= 0.01f) return // nothing composed below: no clock, no audio levels, no drawing
     val colors by Music.palette.collectAsState()
     val time = rememberClock(playing)
@@ -222,9 +223,10 @@ fun MusicBackdrop(modifier: Modifier = Modifier) {
     val s0 = src.firstOrNull() ?: Color.Gray
     val s1 = src.getOrElse(1) { s0 }
     val s2 = src.getOrElse(2) { s1 }
-    val c0 = animateColorAsState(s0, tween(1800), label = "wave-c0")
-    val c1 = animateColorAsState(s1, tween(1800), label = "wave-c1")
-    val c2 = animateColorAsState(s2, tween(1800), label = "wave-c2")
+    // The wave only composes once playback is known, so its first colours are already real (Gray = no palette yet).
+    val c0 = rememberSnapFirstColor(s0, startFade(1800), Color.Gray)
+    val c1 = rememberSnapFirstColor(s1, startFade(1800), Color.Gray)
+    val c2 = rememberSnapFirstColor(s2, startFade(1800), Color.Gray)
     Canvas(modifier.fillMaxSize()) { band.draw(this, levels(), time.value, fade, c0.value, c1.value, c2.value) }
 }
 
@@ -362,8 +364,8 @@ fun MusicWash() {
     if (enabled != "true") return
     MusicActive()
     val on = Music.ready.collectAsState().value && Music.nowPlaying.collectAsState().value != null
-    val fade = animateFloatAsState(if (on) 1f else 0f, tween(1500), label = "wash")
+    val fade = animateFloatAsState(if (on) 1f else 0f, startFade(1500), label = "wash")
     val first = Music.palette.collectAsState().value.firstOrNull() ?: Color.Transparent
-    val c = animateColorAsState(lerp(first, Color.Black, 0.2f), tween(1500), label = "wash-c")
+    val c = rememberSnapFirstColor(lerp(first, Color.Black, 0.2f), startFade(1500), lerp(Color.Transparent, Color.Black, 0.2f))
     Spacer(Modifier.fillMaxSize().drawBehind { val f = fade.value; if (f > 0.001f) drawRect(c.value, alpha = 0.10f * f) })
 }

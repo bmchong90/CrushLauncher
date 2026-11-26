@@ -1,7 +1,14 @@
 package com.crushlauncher.ui.home
 
 import android.content.Context
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.drawBehind
+import com.crushlauncher.media.Music
+import com.crushlauncher.ui.theme.StartReveal
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -146,6 +153,8 @@ private object NoFocusScroll : BringIntoViewSpec {
 private val wallpaperScrim = Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.3f), 0.35f to Color.Black.copy(alpha = 0.62f), 1f to Color.Black.copy(alpha = 0.8f))
 
 /** Where the focused row's title sits below the first row: low enough for the previous row to peek in above it. */
+private const val CURTAIN_MAX_MS = 900L
+private const val CURTAIN_FADE_MS = 450
 private val Keyline = 132.dp
 private val DockShift = 16.dp
 private val BottomFade = 56.dp
@@ -248,6 +257,22 @@ fun HomeScreen(
     val firstFavorite = remember { FocusRequester() }
     val rescue = remember { FocusRequester() }
     val firstApps = sections.first().apps
+
+    // Start curtain: opaque page colour over everything, lifted once (eased) when the first rows are composed and the music state is
+    // known, or after CURTAIN_MAX_MS. Draw only, never takes input or focus; the fade-ins underneath jump to their end state meanwhile.
+    var curtainOn by remember { mutableStateOf(!StartReveal.done) }
+    val curtain = remember { Animatable(1f) }
+    val appsUp = rememberUpdatedState(firstApps.isNotEmpty())
+    val musicReady = Music.ready.collectAsState()
+    val musicNow = Music.nowPlaying.collectAsState()
+    if (curtainOn) LaunchedEffect(Unit) {
+        withTimeoutOrNull(CURTAIN_MAX_MS) {
+            snapshotFlow { appsUp.value && listState.layoutInfo.visibleItemsInfo.isNotEmpty() && (musicReady.value || musicNow.value != null) }.first { it }
+        }
+        StartReveal.done = true
+        curtain.animateTo(0f, tween(CURTAIN_FADE_MS, easing = CrushMotion.Ease))
+        curtainOn = false
+    }
 
     // A docked bar is in the way of the previous row's peek: the keyline drops below it.
     val rest = with(LocalDensity.current) { if (inContent) (Keyline - CrushSpace.L + (if (bar == BarState.Docked || pinned) DockShift + pinLift else 0.dp)).roundToPx() else 0 }
@@ -500,6 +525,7 @@ fun HomeScreen(
                 }
             }
         }
+        if (curtainOn) Spacer(Modifier.fillMaxSize().drawBehind { drawRect(CrushColors.Background, alpha = curtain.value) })
     }
 
     menuApp?.let { AppMenu(it) { menuApp = null } }

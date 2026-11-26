@@ -70,6 +70,7 @@ import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.theme.CrushMotion
+import com.crushlauncher.ui.theme.startFade
 import com.crushlauncher.ui.theme.CrushSpace
 import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.LocalSizes
@@ -144,11 +145,11 @@ fun rememberArticles(focused: State<Boolean>, reading: State<FeedItem?>, visible
 fun ArticleImage(articles: Articles?, open: State<Float>, modifier: Modifier) {
     val level by animateFloatAsState(if (articles?.focused?.value == true) 0.45f else 0.3f, tween(400), label = "article-image-level")
     val gray = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.5f) }) }
-    Crossfade(articles?.item, modifier.fillMaxWidth(0.55f).fillMaxHeight(0.56f).offset(y = BarBottom), animationSpec = tween(FADE_MS, easing = CrushMotion.Ease), label = "article-image") { item ->
+    Crossfade(articles?.item, modifier.fillMaxWidth(0.55f).fillMaxHeight(0.56f).offset(y = BarBottom), animationSpec = startFade(FADE_MS, CrushMotion.Ease), label = "article-image") { item ->
         val url = item?.imageUrl?.let(::hiResImage)
         if (url != null) {
             var wide by remember(url) { mutableStateOf(false) }
-            val loaded by animateFloatAsState(if (wide) 1f else 0f, tween(FADE_MS), label = "article-image-loaded")
+            val loaded by animateFloatAsState(if (wide) 1f else 0f, startFade(FADE_MS), label = "article-image-loaded")
             AsyncImage(
                 url, null,
                 Modifier.fillMaxSize()

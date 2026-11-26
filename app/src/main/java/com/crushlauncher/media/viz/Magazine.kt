@@ -2,8 +2,8 @@ package com.crushlauncher.media.viz
 
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -197,11 +197,20 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
         ScreenColors.publish(owner, out)
     }
 
-    Crossfade(ready, modifier, animationSpec = tween(1200), label = "magazine") { on ->
-        if (!on) Visualizer(Modifier.fillMaxSize(), levels, palette)
-        else Spreads(spreadList, bitmaps, tiny, shown, turnTo, turn, levels, Modifier.fillMaxSize())
+    // Plain paper while the first spread loads, then the spread fades in; the aurora only stands in when it fails or is late.
+    var late by remember(issue) { mutableStateOf(false) }
+    LaunchedEffect(issue) { delay(AURORA_AFTER_MS); late = true }
+    val reveal = animateFloatAsState(if (ready) 1f else 0f, tween(600), label = "magazine")
+    val aurora = !ready && (late || (loaded != null && list.isEmpty())) || (ready && reveal.value < 1f && late)
+    Box(modifier.background(Paper)) {
+        if (aurora) Visualizer(Modifier.fillMaxSize(), levels, palette)
+        if (ready || reveal.value > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = reveal.value }) {
+            Spreads(spreadList, bitmaps, tiny, shown, turnTo, turn, levels, Modifier.fillMaxSize())
+        }
     }
 }
+
+private const val AURORA_AFTER_MS = 4_000L
 
 @Composable
 private fun Spreads(

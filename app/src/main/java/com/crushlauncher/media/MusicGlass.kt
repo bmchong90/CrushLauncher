@@ -1,7 +1,8 @@
 package com.crushlauncher.media
 
 import android.graphics.drawable.BitmapDrawable
-import androidx.compose.animation.animateColorAsState
+import com.crushlauncher.ui.theme.rememberSnapFirstColor
+import com.crushlauncher.ui.theme.startFade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -266,18 +267,18 @@ fun rememberMusicGlow(): MusicGlow {
     val ready by Music.ready.collectAsState()
     val colors by Music.palette.collectAsState()
     val playing = ready && np?.isPlaying == true
-    val live = animateFloatAsState(if (!(ready && np != null)) 0f else if (playing) 1f else 0.4f, tween(1200), label = "glow")
+    val live = animateFloatAsState(if (!(ready && np != null)) 0f else if (playing) 1f else 0.4f, startFade(1200), label = "glow")
     val time = rememberClock(playing)
     val raw = if (playing) rememberAudioLevels() else IdleLevels
     val levels = rememberEased(raw, time)
     val first = colors.firstOrNull() ?: Color.White
-    val art1 = animateColorAsState(first, tween(1200), label = "glow-art1")
-    val art2 = animateColorAsState(colors.getOrNull(1) ?: first, tween(1200), label = "glow-art2")
+    val art1 = rememberSnapFirstColor(first, tween(1200), Color.White)
+    val art2 = rememberSnapFirstColor(colors.getOrNull(1) ?: first, tween(1200), Color.White)
     val screen by ScreenColors.colors.collectAsState()
     val s1 = screen?.firstOrNull() ?: first
-    val c1 = animateColorAsState(s1, tween(1800), label = "glow-c1")
-    val c2 = animateColorAsState(screen?.let { it.getOrNull(1) ?: it.firstOrNull() } ?: colors.getOrNull(1) ?: first, tween(1800), label = "glow-c2")
-    val halo = animateFloatAsState(if (playing) 1f else 0f, tween(1500), label = "halo")
+    val c1 = rememberSnapFirstColor(s1, startFade(1800), Color.White)
+    val c2 = rememberSnapFirstColor(screen?.let { it.getOrNull(1) ?: it.firstOrNull() } ?: colors.getOrNull(1) ?: first, startFade(1800), Color.White)
+    val halo = animateFloatAsState(if (playing) 1f else 0f, startFade(1500), label = "halo")
     return remember { MusicGlow(live, time, c1, c2, art1, art2) }.also { it.levels = levels; it.raw = raw; it.halo = halo }
 }
 

@@ -2,7 +2,8 @@ package com.crushlauncher.ui.home
 
 import android.graphics.drawable.BitmapDrawable
 import android.util.LruCache
-import androidx.compose.animation.animateColorAsState
+import com.crushlauncher.ui.theme.rememberSnapFirstColor
+import com.crushlauncher.ui.theme.startFade
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -82,7 +83,7 @@ fun rememberGlow(url: String?): Color {
  */
 @Composable
 fun RowsBackdrop(open: State<Float>) {
-    val tint = animateColorAsState(Ambient.color, CrushMotion.fade(1200), label = "ambient")
+    val tint = rememberSnapFirstColor(Ambient.color, startFade(1200, CrushMotion.Ease), CrushColors.Accent)
     Spacer(
         Modifier.fillMaxSize().drawWithCache {
             val c = lerp(tint.value, CrushColors.Background, 0.45f)

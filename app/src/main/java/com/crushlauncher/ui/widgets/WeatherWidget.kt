@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import com.crushlauncher.ui.theme.pingPongMarquee
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import com.crushlauncher.ui.theme.CrushIcons
 import com.crushlauncher.ui.theme.CrushColors
@@ -140,7 +141,7 @@ fun TimeWeatherWidget() {
     val today = f?.days?.firstOrNull()
     StripStop("timeweather", { if (shown) strip.openWeather() else strip.openSection("city") }) {
         // Both states are always laid out (the extra lines only fade), so the width is the widest line of the two and never shifts.
-        // The caption (line 4) never widens the column: it is measured last, against the width of lines 1-3.
+        // The caption (line 4) may widen the column up to MaxWidth; past that it drifts (marquee).
         Layout(content = {
         Column {
             Text(clock.time, Modifier.onLine(StripGrid.Line1), style = CrushType.Tabular, fontSize = CrushType.Heading, fontWeight = FontWeight.Medium, maxLines = 1)
@@ -167,16 +168,19 @@ fun TimeWeatherWidget() {
         if (f != null) {
             val feels = f.feelsLike?.let { "Feels ${it.roundToInt()}°" }.orEmpty()
             val rain = f.rainPct?.takeIf { it > 0 }?.let { "Rain $it%" }
-            // shortcut: an ellipsis clips the caption when it outgrows the widest line (the rain part goes first); revisit if a longer caption should reflow.
-            Text(listOfNotNull(feels.takeIf { it.isNotEmpty() }, rain).joinToString(" · "), Modifier.stripExtra(strip).onLine(StripGrid.Line4).pingPongMarquee(), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis) // tertiary
+            Text(listOfNotNull(feels.takeIf { it.isNotEmpty() }, rain).joinToString(" · "), Modifier.stripExtra(strip).onLine(StripGrid.Line4).pingPongMarquee(), style = CrushType.Tabular, fontSize = 9.5.sp, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis) // tertiary
         }
         }) { items, c ->
             val main = items[0].measure(c.copy(minWidth = 0))
-            val caption = items.getOrNull(1)?.measure(Constraints(maxWidth = main.width))
-            layout(main.width, main.height + StripGrid.Line4.height.roundToPx()) {
+            val caption = items.getOrNull(1)?.measure(Constraints(maxWidth = maxOf(main.width, MaxWidth.roundToPx())))
+            val w = maxOf(main.width, caption?.width ?: 0)
+            layout(w, main.height + StripGrid.Line4.height.roundToPx()) {
                 main.placeRelative(0, 0)
                 caption?.placeRelative(0, main.height)
             }
         }
     }
 }
+
+/** The weather column grows with its widest line up to this; a longer caption drifts instead. */
+private val MaxWidth = 200.dp
