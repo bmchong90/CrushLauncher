@@ -229,15 +229,24 @@ private const val WAVE_MAX = 0.35f // the crest never rises above this share of 
 
 /** Settings' "Glow sensitivity" (stored value) to the gain on the raw sound levels. */
 internal val GLOW_SENSITIVITY = listOf("Low" to "low", "Normal" to "normal", "High" to "high", "Max" to "max")
+/**
+ * A band's level against its own recent peak (the peak falls back over a few seconds), so the quiet highs move as much as the
+ * bass. [peak] is updated in place at [i]; below [floor] the level stays small, so silence stays still.
+ */
+internal fun bandNorm(v: Float, peak: FloatArray, i: Int, dt: Float, floor: Float = 0.06f): Float {
+    peak[i] = max(v, peak[i] * exp(-dt.coerceIn(0f, 0.1f) / 3f))
+    return (v / max(peak[i], floor)).coerceIn(0f, 1f)
+}
+
 internal fun glowGain(pref: String?) = when (pref) { "low" -> 0.9f; "high" -> 2.1f; "max" -> 3f; else -> 1.5f }
 
 /** Crest height as a share of the screen height: at most [WAVE_MAX] (full loudness, layer 0, shape 1), low when quiet. */
 internal fun waveCrest(level: Float, layer: Int, shape: Float) =
     (0.03f + (WAVE_MAX - 0.03f) * level.coerceIn(0f, 1f)) * (1f - 0.18f * layer) * shape.coerceIn(0f, 1f)
 
-/** One control point's level: jumps up fast, falls back slowly. */
-internal fun attackRelease(prev: Float, target: Float, dt: Float): Float {
-    val tau = if (target > prev) 0.035f else 0.45f
+/** One control point's level: jumps up fast, falls back over [release] seconds (shorter for the busy highs). */
+internal fun attackRelease(prev: Float, target: Float, dt: Float, release: Float = 0.45f): Float {
+    val tau = if (target > prev) 0.035f else release
     return prev + (target - prev) * (1f - exp(-dt.coerceIn(0f, 0.1f) / tau))
 }
 
@@ -251,6 +260,8 @@ private class WaveBand {
     // Per column weights of the four bands: bass in the centre, low mids, high mids and treble further out to both sides.
     private val wb = FloatArray(COLS); private val wlm = FloatArray(COLS); private val whm = FloatArray(COLS); private val wt = FloatArray(COLS)
     private val own = FloatArray(COLS) // each control point's own attack/release level
+    private val rel = FloatArray(COLS) // its release time: slow in the bass centre, quick at the high edges
+    private val peaks = FloatArray(4)
     private var last = -1f
     var gain = 1.5f
     private var kick = 0f // a quick bass punch that decays in about 0.2 s
@@ -263,9 +274,10 @@ private class WaveBand {
         fun g(d: Float, c: Float, s: Float) = exp(-((d - c) / s) * ((d - c) / s))
         for (k in 0 until COLS) {
             val d = abs(k / (COLS - 1f) - 0.5f) * 2f // 0 centre, 1 edge
-            val a = g(d, 0f, 0.28f); val b = g(d, 0.38f, 0.22f); val c = g(d, 0.7f, 0.22f); val e = g(d, 1f, 0.25f)
+            val a = g(d, 0f, 0.28f); val b = g(d, 0.38f, 0.22f); val c = g(d, 0.68f, 0.18f); val e = g(d, 1f, 0.2f)
             val s = a + b + c + e
             wb[k] = a / s; wlm[k] = b / s; whm[k] = c / s; wt[k] = e / s
+            rel[k] = 0.45f - 0.3f * d * d
         }
         var n = 0
         for (k in 0 until COLS - 1) for (r in 0..1) {
@@ -285,9 +297,15 @@ private class WaveBand {
         val twoPi = 2f * PI.toFloat()
         val dt = if (last < 0f) 1f else t - last
         last = t
-        for (k in 0 until COLS) { // raw levels, so the attack is quick; the release is slow
-            val target = wb[k] * l.bass + wlm[k] * l.lowMid + whm[k] * l.highMid + wt[k] * l.treble
-            own[k] = attackRelease(own[k], (target * gain).coerceIn(0f, 1f), dt)
+        // Each band against its own recent peak, so the edges (highs) are as lively as the centre (bass).
+        val nb = bandNorm(l.bass, peaks, 0, dt); val nl = bandNorm(l.lowMid, peaks, 1, dt)
+        val nh = bandNorm(l.highMid, peaks, 2, dt); val nt = bandNorm(l.treble, peaks, 3, dt)
+        for (k in 0 until COLS) { // raw levels, so the attack is quick; the release is slow in the centre, quick at the edges
+            // The capture is mono: the two sides get their own flutter so they never move as a mirror image.
+            val side = if (k < COLS / 2) 0f else 1.7f
+            val flutter = 1f + 0.25f * wt[k] * sin(t * 11f + k * 0.9f + side) + 0.15f * whm[k] * sin(t * 6.3f + k * 0.5f + side)
+            val target = (wb[k] * nb + wlm[k] * nl + whm[k] * nh + wt[k] * nt) * flutter * 0.85f
+            own[k] = attackRelease(own[k], (target * gain).coerceIn(0f, 1f), dt, rel[k])
         }
         kick = max(kick * exp(-dt.coerceIn(0f, 0.1f) / 0.2f), (l.beat * gain * 0.5f).coerceIn(0f, 1f))
         for (j in 0 until LAYERS) {
