@@ -57,7 +57,8 @@ fun bandEnergies(fft: ByteArray, sampleRateHz: Int): AudioLevels {
 }
 
 /** Fast attack, slow release. */
-fun smooth(prev: Float, next: Float) = prev + (next - prev) * (if (next > prev) 0.6f else 0.15f)
+// Per 16 ms capture frame; the same rise and fall per second as 0.6 / 0.15 at the original 40 ms frames.
+fun smooth(prev: Float, next: Float) = prev + (next - prev) * (if (next > prev) 0.31f else 0.063f)
 
 /**
  * Eases [prev] toward [target] for the draw side: exponential and frame-rate independent, slow attack and slower
@@ -79,7 +80,7 @@ fun ribbonBrightness(l: AudioLevels) = (0.6f + 0.15f * l.mid + 0.4f * l.beat).co
 fun ribbonThickness(l: AudioLevels) = 0.24f + 0.14f * l.bass + 0.06f * l.beat
 
 /** Bass against its own short moving average; call once per frame (~25 per second). */
-class BeatDetector(private val window: Int = 38) { // ~1 s of 25 ms frames
+class BeatDetector(private val window: Int = 60) { // ~1 s of 16 ms frames
     private val hist = FloatArray(window)
     private var i = 0
     private var filled = 0
@@ -95,7 +96,7 @@ class BeatDetector(private val window: Int = 38) { // ~1 s of 25 ms frames
         i = (i + 1) % window
         if (filled < window) filled++
         if (cooldown > 0) cooldown--
-        if (hit) { env = 1f; cooldown = 10 } else env *= 0.91f // ~250 ms between hits, the same decay per second as before
+        if (hit) { env = 1f; cooldown = 16 } else env *= 0.942f // ~250 ms between hits, the same decay per second as before
         return env
     }
 }

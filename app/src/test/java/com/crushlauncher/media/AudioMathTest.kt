@@ -82,7 +82,7 @@ class AudioMathTest {
         assertEquals(1f, d.update(0.9f), 0f)
         val after = d.update(0.9f) // inside the cooldown: no new spike, just decay
         assertTrue(after < 1f)
-        repeat(32) { d.update(0.2f) } // ~0.8 s of 25 ms frames
+        repeat(50) { d.update(0.2f) } // ~0.8 s of 16 ms frames
         assertTrue(d.update(0.2f) < 0.1f)
     }
 
