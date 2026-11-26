@@ -75,24 +75,27 @@ fun rememberGlow(url: String?): Color {
     return color
 }
 
-/** Behind the rows once the open area is gone: a deep wash and two soft pools of light in the focused card's colour. */
+/**
+ * Behind the rows once the open area is gone: two very large, very soft pools of light in the focused card's colour. The brushes
+ * are rebuilt only when the colour changes (it crossfades over 1.2 s); otherwise nothing is recomputed. Dithered, with the fade
+ * as draw alpha (no layer), and a long eased fall-off to nothing, so there is no band and no edge.
+ */
 @Composable
 fun RowsBackdrop(open: State<Float>) {
     val tint = animateColorAsState(Ambient.color, CrushMotion.fade(1200), label = "ambient")
-    // Dithered gradients and the fade as draw alpha (no layer), so nothing bands.
     Spacer(
         Modifier.fillMaxSize().drawWithCache {
-            val wash = Brush.verticalGradient(listOf(Color(0xFF12151D), Color(0xFF0B0D13)))
+            val c = lerp(tint.value, CrushColors.Background, 0.45f)
+            fun pool(x: Float, y: Float, r: Float) = Brush.radialGradient(
+                0f to c, 0.3f to c.copy(alpha = 0.55f), 0.6f to c.copy(alpha = 0.14f), 1f to c.copy(alpha = 0f),
+                center = Offset(size.width * x, size.height * y), radius = size.width * r,
+            )
+            val a = pool(0.12f, 0.2f, 0.75f); val b = pool(0.95f, 0.95f, 0.7f)
             onDrawBehind {
                 val k = (1f - open.value).coerceIn(0f, 1f)
                 if (k <= 0.001f) return@onDrawBehind
-                drawDitheredRect(wash, alpha = 0.75f * k)
-                val c = lerp(tint.value, CrushColors.Background, 0.45f)
-                fun pool(x: Float, y: Float, r: Float, a: Float) = drawDitheredRect(
-                    Brush.radialGradient(0f to c.copy(alpha = a * k), 0.5f to c.copy(alpha = a * 0.4f * k), 1f to Color.Transparent, center = Offset(size.width * x, size.height * y), radius = size.width * r),
-                )
-                pool(0.12f, 0.2f, 0.65f, 0.26f)
-                pool(0.95f, 0.95f, 0.6f, 0.16f)
+                drawDitheredRect(a, alpha = 0.16f * k)
+                drawDitheredRect(b, alpha = 0.10f * k)
             }
         },
     )

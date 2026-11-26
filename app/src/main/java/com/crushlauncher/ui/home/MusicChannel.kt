@@ -26,7 +26,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import com.crushlauncher.media.MusicBackdrop
 import com.crushlauncher.ui.theme.CrushMotion
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +68,8 @@ import com.crushlauncher.media.viz.Visualizers
 import com.crushlauncher.media.viz.isIssueUrl
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.tv.material3.Icon
@@ -103,6 +104,7 @@ private val CaptionHeight = 58.dp // title, date and source lines of the archive
 private const val LOOK_ALPHA = 0.85f // sits behind the UI in the channel; full screen shows it at full strength
 private val Fullscreen = icon("fullscreen", "M4,9V4h5 M20,9V4h-5 M4,15v5h5 M20,15v5h-5")
 private val NextIssue = icon("next-issue", "M6,6l6,6l-6,6 M13,6l6,6l-6,6")
+private val ChevronUp = icon("chevron-up", "M6,15l6,-6l6,6")
 private val Sun = icon("sun", "M12,8.5a3.5,3.5 0 1,0 0.01,0z", "M12,2.5v2 M12,19.5v2 M2.5,12h2 M19.5,12h2 M5.3,5.3l1.4,1.4 M17.3,17.3l1.4,1.4 M5.3,18.7l1.4,-1.4 M17.3,6.7l1.4,-1.4")
 
 /** Shows at once when music plays, hides only after it has been silent for [holdMs]: a track change never flaps it. */
@@ -178,7 +180,7 @@ private fun VizStage(id: String, modifier: Modifier = Modifier) {
  * OK acts, DOWN goes straight to the apps row and UP to the bar. The chip is the entry point and OK on it switches wallpaper.
  */
 @Composable
-fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequester, onFocus: (Boolean) -> Unit, onDown: () -> Unit, onUp: () -> Unit = {}, glow: () -> Float = { 0f }) {
+fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequester, onFocus: (Boolean) -> Unit, onDown: () -> Unit, onUp: () -> Unit = {}) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
@@ -191,6 +193,7 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
     var hint by remember { mutableStateOf<String?>(null) } // label of the focused control
     var full by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
     var faded by remember { mutableStateOf(false) } // the overlay has gone quiet after IDLE_FADE_MS without a key
     var keys0 by remember { mutableIntStateOf(0) } // counts key presses: restarts the idle timer
     var swallowUp by remember { mutableStateOf(false) }
@@ -221,8 +224,6 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
                 val fade = Brush.verticalGradient(0f to Color.Black, *SoftFade, 1f to Color.Transparent) // edge to edge at the top; the last 30% melts into the page
                 onDrawWithContent { drawContent(); drawRect(fade, blendMode = BlendMode.DstIn) }
             }) { VizStage(vizId) }
-        // The bottom glow as light across the wallpaper (screen blend), under the text; it replaces Home's own copy while the channel fills the screen.
-        MusicBackdrop(Modifier.fillMaxSize(), mix = glow, over = true)
         // Soft scrim, so the text never sits on bare art.
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.55f).graphicsLayer { alpha = overlay }
             .background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Color.Black.copy(alpha = 0.68f), 1f to Color.Transparent))) // no edge at the bottom
@@ -241,7 +242,7 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
                 }
             }, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
                 val seen = { label: String, on: Boolean -> if (on) hint = label else if (hint == label) hint = null }
-                WallpaperChip(viz.name, Visualizers.all.indexOf(viz), { switch(1) }, hidden, Modifier.focusRequester(self), seen)
+                WallpaperChip(viz.name, { picking = true }, hidden, Modifier.focusRequester(self), seen)
                 LabeledIcon(CrushIcons.Settings, "Settings", { settings = true }, hidden, Modifier.focusRequester(gear), seen)
                 LabeledIcon(Fullscreen, "Full screen", { full = true }, hidden, Modifier, seen)
                 val issueCount by MagazineCaption.issues.collectAsState()
@@ -260,19 +261,31 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
             }
         }
     }
+    if (picking) {
+        // Just above the chip: the column's bottom padding, the hint line, the gap and the chip's own height.
+        val close = { picking = false; runCatching { self.requestFocus() }; Unit }
+        Box(Modifier.fillMaxSize()) {
+            WallpaperPicker(vizId, Modifier.align(Alignment.BottomStart).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M + RowsLap + 18.dp + CrushSpace.Xs + 32.dp + 6.dp),
+                { scope.launch { prefs.setString(K_VIZ, it) }; close() }, close)
+        }
+    }
     if (settings) ChannelSettings(vizId, { settings = false; scope.launch { delay(300); runCatching { gear.requestFocus() } } }) { scope.launch { prefs.setString(K_VIZ, it) } }
     if (full) ChannelFull(vizId, ::switch) { full = false; scope.launch { delay(300); runCatching { self.requestFocus() } } }
 }
 
 private const val SUN = "\u0000sun" // marks the dim button, whose label follows the pref
-private const val WALL = "Next wallpaper" // the chip: first in the row
+private const val WALL = "Choose wallpaper" // the chip: first in the row
+private const val PICKER_ROWS = 6 // taller lists scroll
+
+/** The picker's selection after moving by [d] among [n] wallpapers: stops at the ends. */
+internal fun pickerIndex(i: Int, d: Int, n: Int) = if (n <= 0) 0 else (i + d).coerceIn(0, n - 1)
 
 /** A control that is no stop while [hidden], unless it holds focus already. */
 private fun Modifier.stop(hidden: Boolean, focused: Boolean) = focusProperties { canFocus = !hidden || focused }
 
-/** The wallpaper chip: name (crossfaded, the width of the longest so nothing shifts) and one dot per wallpaper; OK moves to the next. */
+/** The wallpaper chip: the name (crossfaded, the width of the longest so nothing shifts) and a small chevron; OK opens the picker. */
 @Composable
-private fun WallpaperChip(name: String, at: Int, onClick: () -> Unit, hidden: Boolean, modifier: Modifier, seen: (String, Boolean) -> Unit) {
+private fun WallpaperChip(name: String, onClick: () -> Unit, hidden: Boolean, modifier: Modifier, seen: (String, Boolean) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val fill by animateFloatAsState(if (focused) 1f else 0f, tween(150), label = "chip-fill")
     val ink = androidx.compose.ui.graphics.lerp(CrushColors.Text, CrushColors.Background, fill)
@@ -280,16 +293,57 @@ private fun WallpaperChip(name: String, at: Int, onClick: () -> Unit, hidden: Bo
         .height(32.dp)
         .drawBehind { drawRoundRect(Color.Black.copy(alpha = 0.35f), cornerRadius = CornerRadius(size.height / 2)); drawRoundRect(Color.White.copy(alpha = 0.92f * fill), cornerRadius = CornerRadius(size.height / 2)) }
         .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
-        .padding(horizontal = CrushSpace.M), verticalAlignment = Alignment.CenterVertically) {
+        .padding(start = CrushSpace.M, end = CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
         Box(contentAlignment = Alignment.CenterStart) {
             Visualizers.all.forEach { Text(it.name, fontSize = CrushType.Label, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.alpha(0f)) }
             Crossfade(name, animationSpec = tween(SWITCH_MS), label = "chip-name") { Text(it, fontSize = CrushType.Label, fontWeight = FontWeight.Medium, color = ink, maxLines = 1) }
         }
-        Row(Modifier.padding(start = CrushSpace.S), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Visualizers.all.indices.forEach { i -> Box(Modifier.size(5.dp).drawBehind { drawCircle(ink, alpha = if (i == at) 0.95f else 0.3f) }) }
+        Icon(ChevronUp, null, Modifier.padding(start = 4.dp).size(16.dp), tint = ink)
+    }
+}
+
+/**
+ * A compact list of all wallpapers on soft dark glass: the current one checked, the selection starts on it, UP/DOWN move (and stop
+ * at the ends), OK applies and closes, BACK closes, LEFT/RIGHT do nothing. Shows [PICKER_ROWS] rows and scrolls past that.
+ */
+@Composable
+private fun WallpaperPicker(currentId: String, modifier: Modifier, onPick: (String) -> Unit, onClose: () -> Unit) {
+    val all = Visualizers.all
+    var sel by remember { mutableIntStateOf(all.indexOfFirst { it.id == currentId }.coerceAtLeast(0)) }
+    val state = androidx.compose.foundation.lazy.rememberLazyListState(sel.coerceAtLeast(0))
+    val focus = remember { FocusRequester() }
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(sel) { // keep the selection in view
+        val first = state.firstVisibleItemIndex
+        if (sel < first) state.animateScrollToItem(sel) else if (sel > first + PICKER_ROWS - 1) state.animateScrollToItem(sel - PICKER_ROWS + 1)
+    }
+    androidx.compose.foundation.lazy.LazyColumn(
+        modifier.width(200.dp).height(RowH * minOf(all.size, PICKER_ROWS) + 12.dp)
+            .background(Color.Black.copy(alpha = 0.6f), androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .focusRequester(focus)
+            .onPreviewKeyEvent { e ->
+                val d = when (e.key) { Key.DirectionUp -> -1; Key.DirectionDown -> 1; else -> 0 }
+                when {
+                    e.key == Key.DirectionLeft || e.key == Key.DirectionRight -> true
+                    d != 0 -> { if (e.type == KeyEventType.KeyDown) sel = pickerIndex(sel, d, all.size); true }
+                    e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter -> { if (e.type == KeyEventType.KeyDown) onPick(all[sel].id); true }
+                    else -> false
+                }
+            }.focusable(),
+        state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(6.dp),
+    ) {
+        itemsIndexed(all, key = { _, v -> v.id }) { i, v ->
+            Row(Modifier.fillMaxWidth().height(RowH).background(Color.White.copy(alpha = if (i == sel) 0.14f else 0f), androidx.compose.foundation.shape.RoundedCornerShape(9.dp)).padding(horizontal = CrushSpace.S),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(v.name, fontSize = CrushType.Label, color = if (i == sel) CrushColors.Text else CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (v.id == currentId) Icon(Check, "Current", Modifier.size(14.dp), tint = CrushColors.Text)
+            }
         }
     }
 }
+
+private val RowH = 30.dp
 
 /** A small icon button: a dark disc for readability, a filled white one with a dark icon while focused. Its label is reported through [seen] and shown on the channel's one fixed line. */
 @Composable

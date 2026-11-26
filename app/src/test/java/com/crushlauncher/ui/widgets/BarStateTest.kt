@@ -4,6 +4,7 @@ import com.crushlauncher.ui.widgets.BarHome.Compact
 import com.crushlauncher.ui.widgets.BarHome.Expanded
 import com.crushlauncher.ui.widgets.BarScroll.DockThenHide
 import com.crushlauncher.ui.widgets.BarScroll.Hide
+import com.crushlauncher.ui.widgets.BarScroll.Pinned
 import com.crushlauncher.ui.widgets.BarScroll.StayDocked
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -22,8 +23,13 @@ class BarStateTest {
         }
     }
 
+    @Test fun pinnedStaysCompactOnEveryRow() {
+        for (home in BarHome.values()) for (i in listOf(1, 2, 9)) assertEquals(BarState.Compact, at(i, false, home, Pinned))
+    }
+
     @Test fun secondRowDocksUnlessHideIsChosen() {
         for (home in BarHome.values()) {
+
             assertEquals(BarState.Docked, at(1, false, home, DockThenHide))
             assertEquals(BarState.Docked, at(1, false, home, StayDocked))
             assertEquals(BarState.Hidden, at(1, false, home, Hide))
@@ -47,7 +53,10 @@ class BarStateTest {
         assertEquals(BarHome.Expanded, parseBarHome(null))
         assertEquals(BarHome.Expanded, parseBarHome("junk"))
         assertEquals(Compact, parseBarHome("compact"))
-        assertEquals(DockThenHide, parseBarScroll(""))
+        assertEquals(Pinned, parseBarScroll(""))
+        assertEquals(Pinned, parseBarScroll(null))
+        assertEquals(Pinned, parseBarScroll("pinned"))
+        assertEquals(DockThenHide, parseBarScroll("dock"))
         assertEquals(StayDocked, parseBarScroll("stay"))
         assertEquals(Hide, parseBarScroll("hide"))
     }

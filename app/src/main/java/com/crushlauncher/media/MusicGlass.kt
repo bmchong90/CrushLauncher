@@ -312,7 +312,7 @@ internal fun spectrumLevel(u: Float, repeats: Int, bands: FloatArray, n: Int = b
 }
 
 /** Outward reach in dp: [quiet] at level 0 up to [full] at level 1. */
-internal fun haloReach(level: Float, quiet: Float = 6f, full: Float = 34f) = quiet + (full - quiet) * level.coerceIn(0f, 1f)
+internal fun haloReach(level: Float, quiet: Float = 4.5f, full: Float = 20f) = quiet + (full - quiet) * level.coerceIn(0f, 1f)
 
 /**
  * Spectrum glow wrapped around the bar's outline: the frequency axis (low to high) runs five times around it, each point with
@@ -343,7 +343,8 @@ fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift:
         for (v in intArrayOf(a, b, c, b, d, c)) idx[m++] = v.toShort()
     } }
     val own = FloatArray(n); val bands = FloatArray(BAR_BANDS)
-    val paint = android.graphics.Paint().apply { isDither = true }
+    // Screen blend: the halo only ever adds light to what is behind it (never a dark or opaque smear), and the bar's glass is drawn over it, so its text is untouched.
+    val paint = android.graphics.Paint().apply { isDither = true; xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN) }
     val inner = 14.dp.toPx(); val dens = density
     var last = -1f
     onDrawBehind {
@@ -361,11 +362,11 @@ fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift:
         for (i in 0 until n) {
             val u = i / n.toFloat()
             val ripple = 1f + 0.25f * sin(twoPi * 3f * u - t * 1.1f)
-            own[i] = attackRelease(own[i], (spectrumLevel(u, HALO_REPEATS, bands, nb) * 1.5f).coerceIn(0f, 1f), dt)
-            val lvl = (own[i] * ripple + 0.3f * hit).coerceIn(0f, 1f)
+            own[i] = attackRelease(own[i], (spectrumLevel(u, HALO_REPEATS, bands, nb) * 1.0f).coerceIn(0f, 1f), dt, release = 0.8f, attack = 0.08f)
+            val lvl = (own[i] * ripple + 0.15f * hit).coerceIn(0f, 1f)
             val reach = haloReach(lvl) * 1.3f * dens
             val c = rgbMix(c1, c2, 0.5f + 0.5f * sin(twoPi * u + t * 0.15f))
-            val a = ((0.10f + 0.30f * lvl) * 0.6f * f).coerceIn(0f, 1f)
+            val a = ((0.10f + 0.30f * lvl) * 0.36f * f).coerceIn(0f, 1f)
             for (r in 0 until rr) {
                 val d = if (HALO_POS[r] < 0f) HALO_POS[r] * inner else HALO_POS[r] * reach
                 val k = (rr * i + r) * 2

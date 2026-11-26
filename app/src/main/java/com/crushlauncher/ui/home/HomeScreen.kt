@@ -116,6 +116,7 @@ import com.crushlauncher.ui.theme.glass
 import com.crushlauncher.ui.theme.drawDitheredRect
 import com.crushlauncher.ui.theme.ditheredBackground
 import com.crushlauncher.ui.widgets.BarReserve
+import com.crushlauncher.ui.widgets.BarScroll
 import com.crushlauncher.ui.widgets.barScale
 import com.crushlauncher.ui.widgets.BarHeight
 import com.crushlauncher.ui.widgets.BarState
@@ -194,10 +195,13 @@ fun HomeScreen(
     var focusedRow by focusedRowState
     val focusedIndex = rowKeys.indexOf(focusedRow).coerceAtLeast(0)
     val inContent = focusedIndex > 0
-    val barScroll = parseBarScroll(prefs.string("bar.scroll", "dock").collectAsState("dock").value)
+    val barScroll = parseBarScroll(prefs.string("bar.scroll", "pinned").collectAsState("pinned").value)
     var inBar by remember { mutableStateOf(false) }
     val bar = barState(focusedIndex, inBar, parseBarHome(prefs.string("bar.home", "expanded").collectAsState("expanded").value), barScroll)
-    val docked = animateFloatAsState(if (bar == BarState.Docked) 1f else 0f, CrushMotion.snap(), label = "bar-docked") // read in draw only
+    // Pinned: the compact island floats at the top while the rows scroll, so the keyline sits as if docked plus the island's top margin.
+    val pinned = barScroll == BarScroll.Pinned && inContent
+    val pinLift = if (pinned) (BarReserve - BarHeight) * barScale(LocalSizes.current.textScale) else 0.dp
+    val docked = animateFloatAsState(if (bar == BarState.Docked || pinned) 1f else 0f, CrushMotion.snap(), label = "bar-docked") // read in draw only
     // Read in layout and draw only, so animating the area never recomposes Home.
     val open = animateFloatAsState(if (inContent) 0f else 1f, CrushMotion.snap(), label = "open-area")
     val areaFocused = remember { mutableStateOf(false) }
@@ -233,7 +237,7 @@ fun HomeScreen(
     val firstApps = sections.first().apps
 
     // A docked bar is in the way of the previous row's peek: the keyline drops below it.
-    val rest = with(LocalDensity.current) { if (inContent) (Keyline - CrushSpace.L + (if (bar == BarState.Docked) DockShift else 0.dp)).roundToPx() else 0 }
+    val rest = with(LocalDensity.current) { if (inContent) (Keyline - CrushSpace.L + (if (bar == BarState.Docked || pinned) DockShift + pinLift else 0.dp)).roundToPx() else 0 }
     LaunchedEffect(focusedIndex, rest) {
         fun at() = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusedIndex }?.offset
         // This priority: the list's own focus handling must not cancel it. The row is steered every frame, because the row
@@ -333,7 +337,6 @@ fun HomeScreen(
         Box(Modifier.fillMaxSize().softLight().ditheredBackground(wallpaperScrim))
         RowsBackdrop(open)
         com.crushlauncher.media.MusicWash()
-        MusicBackdrop(mix = { 1f - grow.value }) // while the channel fills the screen its own screen-blended copy takes over
         // Everything but the wallpaper slides right and steps back while the row menu bar is out; one layer, read at draw time.
         Box(Modifier.fillMaxSize().graphicsLayer { translationX = barPx * barShift.value; alpha = 1f - 0.45f * barShift.value }) {
         ArticleImage(if (channelOn) null else articles, open, Modifier.align(Alignment.TopEnd))
@@ -352,10 +355,16 @@ fun HomeScreen(
             }.graphicsLayer { alpha = open.value }) {
                 Box(Modifier.padding(top = if (channelOn) 0.dp else barReserve)) { // the channel runs edge to edge, under the bar
                     val lost: () -> Unit = { scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } } }
-                    if (channelOn) MusicChannel(focusable = !inContent, onLost = lost, requester = channelReq, onFocus = { channelFocus.value = it }, onDown = { runCatching { firstFavorite.requestFocus() } }, onUp = { runCatching { barReq.requestFocus() } }, glow = { grow.value })
+                    if (channelOn) MusicChannel(focusable = !inContent, onLost = lost, requester = channelReq, onFocus = { channelFocus.value = it }, onDown = { runCatching { firstFavorite.requestFocus() } }, onUp = { runCatching { barReq.requestFocus() } })
                     else OpenArea(articles, { areaFocused.value = it }, { reading.value = it }, focusable = !inContent, onLost = lost)
                 }
             }
+            // The one bottom glow: a zero-height sibling between the open area and the rows that draws up over the whole screen, so it sits
+            // above the channel's wallpaper and below the rows' content, and simply goes on when focus moves.
+            Box(Modifier.layout { m, c ->
+                val p = m.measure(Constraints.fixed(c.maxWidth, screenHeight))
+                layout(0, 0) { p.place(0, -(((screenHeight * OpenAreaFraction + reserve) + (screenHeight - (screenHeight * OpenAreaFraction + reserve)) * grow.value) * open.value).roundToInt()) }
+            }) { MusicBackdrop(Modifier.fillMaxSize()) }
             CompositionLocalProvider(LocalBringIntoViewSpec provides NoFocusScroll) { LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f).layout { m, c ->
@@ -366,7 +375,7 @@ fun HomeScreen(
                     val p = m.measure(c.copy(minHeight = h, maxHeight = h))
                     // No lap with the music channel: the first row's title stays fully below the screen.
                     layout(p.width, c.maxHeight) { p.place(0, -(lap * open.value * (1f - grow.value)).roundToInt()) }
-                }.fadeEdges({ 1f - open.value }, { docked.value }),
+                }.fadeEdges({ 1f - open.value }, { docked.value }, pinLift),
                 verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap - 8.dp), // the rows' own top padding grew by 8 dp (air under the title)
                 // The bottom padding lets even the last row reach the keyline.
                 contentPadding = PaddingValues(top = CrushSpace.L, bottom = this@BoxWithConstraints.maxHeight),
@@ -510,11 +519,11 @@ private fun RowTitle(text: String, active: Boolean, packageName: String? = null)
 }
 
 /** Rows fade out at the top (the row above the keyline, which ends before it) and at the bottom (the rows peeking in) instead of being cut off. */
-private fun Modifier.fadeEdges(peek: () -> Float, dock: () -> Float) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+private fun Modifier.fadeEdges(peek: () -> Float, dock: () -> Float, lift: Dp = 0.dp) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithCache {
         val d = dock().coerceIn(0f, 1f) // a docked bar covers the top: nothing shows under it, the fade ends below it
-        val clear = (16.dp + (BarHeight - 16.dp) * d).toPx() / size.height // nothing of a half-cut title shows
-        val top = (24.dp + 88.dp * peek().coerceIn(0f, 1f) + DockShift * d).toPx() / size.height
+        val clear = (16.dp + (BarHeight + lift - 16.dp) * d).toPx() / size.height // nothing of a half-cut title shows
+        val top = (24.dp + 88.dp * peek().coerceIn(0f, 1f) + (DockShift + lift) * d).toPx() / size.height
         val bottom = 1f - BottomFade.toPx() / size.height
         val mask = Brush.verticalGradient(0f to Color.Transparent, clear to Color.Transparent, top to Color.Black, bottom to Color.Black, 1f to Color.Transparent)
         onDrawWithContent { drawContent(); drawRect(mask, blendMode = BlendMode.DstIn) }
@@ -522,7 +531,7 @@ private fun Modifier.fadeEdges(peek: () -> Float, dock: () -> Float) = graphicsL
 
 /** A soft pool of accent light in the top right, drawn once per size: the page is never flat black. */
 private fun Modifier.softLight() = drawWithCache {
-    val b = Brush.radialGradient(listOf(CrushColors.Accent.copy(alpha = 0.10f), Color.Transparent), Offset(size.width * 0.8f, size.height * 0.1f), size.width * 0.55f)
+    val b = Brush.radialGradient(listOf(CrushColors.Accent.copy(alpha = 0.07f), CrushColors.Accent.copy(alpha = 0f)), Offset(size.width * 0.8f, size.height * 0.1f), size.width * 0.55f)
     onDrawBehind { drawDitheredRect(b) }
 }
 

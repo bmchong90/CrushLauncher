@@ -122,10 +122,10 @@ fun Modifier.onLineCentered(line: StripLine) = height(line.height).wrapContentHe
 
 enum class BarState { Expanded, Compact, Docked, Hidden }
 enum class BarHome { Expanded, Compact }
-enum class BarScroll { DockThenHide, StayDocked, Hide }
+enum class BarScroll { DockThenHide, StayDocked, Hide, Pinned }
 
 fun parseBarHome(raw: String?) = if (raw == "compact") BarHome.Compact else BarHome.Expanded
-fun parseBarScroll(raw: String?) = when (raw) { "stay" -> BarScroll.StayDocked; "hide" -> BarScroll.Hide; else -> BarScroll.DockThenHide }
+fun parseBarScroll(raw: String?) = when (raw) { "stay" -> BarScroll.StayDocked; "hide" -> BarScroll.Hide; "dock" -> BarScroll.DockThenHide; else -> BarScroll.Pinned }
 
 /**
  * Where the bar is for the focused row ([focusedIndex] 0 is the first row, the article and the bar itself). At the top it is
@@ -134,6 +134,7 @@ fun parseBarScroll(raw: String?) = when (raw) { "stay" -> BarScroll.StayDocked; 
  */
 fun barState(focusedIndex: Int, inBar: Boolean, home: BarHome, scroll: BarScroll): BarState = when {
     focusedIndex <= 0 -> if (home == BarHome.Expanded || inBar) BarState.Expanded else BarState.Compact
+    scroll == BarScroll.Pinned -> BarState.Compact // never docks or hides: the compact island stays put
     scroll == BarScroll.Hide -> BarState.Hidden
     focusedIndex == 1 || scroll == BarScroll.StayDocked -> BarState.Docked
     else -> BarState.Hidden

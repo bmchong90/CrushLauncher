@@ -44,6 +44,7 @@ import com.crushlauncher.ui.widgets.CityScreen
 import com.crushlauncher.ui.widgets.TickersScreen
 import com.crushlauncher.ui.widgets.defaultUnit
 import com.crushlauncher.ui.widgets.parseBarHome
+import com.crushlauncher.ui.widgets.BarScroll
 import com.crushlauncher.ui.widgets.parseBarScroll
 import com.crushlauncher.ui.widgets.parseTickers
 import com.crushlauncher.update.UpdateSettings
@@ -158,7 +159,7 @@ fun HomeSettings(allApps: List<AppEntry>) {
         Column(verticalArrangement = Spaced) {
             GroupLabel("Top bar")
             PrefChoice("On Home", "bar.home", listOf("Expanded" to "expanded", "Compact" to "compact"), indexOf = { parseBarHome(it).ordinal })
-            PrefChoice("While scrolling", "bar.scroll", listOf("Dock, then hide" to "dock", "Stay docked" to "stay", "Hide" to "hide"), indexOf = { parseBarScroll(it).ordinal })
+            PrefChoice("While scrolling", "bar.scroll", listOf("Pinned" to "pinned", "Dock, then hide" to "dock", "Stay docked" to "stay", "Hide" to "hide"), indexOf = { when (parseBarScroll(it)) { BarScroll.Pinned -> 0; BarScroll.DockThenHide -> 1; BarScroll.StayDocked -> 2; BarScroll.Hide -> 3 } })
             GroupLabel("Live strip")
             SwitchRow("home.showLiveStrip", "Live strip", "Clock, weather and tickers.")
             SwitchRow("music.showWidget", "Music in the strip", "A small now-playing pill with play and pause.")

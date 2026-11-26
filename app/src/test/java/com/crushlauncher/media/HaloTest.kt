@@ -28,8 +28,8 @@ class HaloTest {
     }
 
     @Test fun reachGrowsWithLevel() {
-        assertEquals(6f, haloReach(0f), 1e-5f)
-        assertEquals(34f, haloReach(1f), 1e-5f)
-        assertEquals(34f, haloReach(2f), 1e-5f)
+        assertEquals(4.5f, haloReach(0f), 1e-5f)
+        assertEquals(20f, haloReach(1f), 1e-5f)
+        assertEquals(20f, haloReach(2f), 1e-5f)
     }
 }
