@@ -214,6 +214,10 @@ class MusicGlow(
     var levels: () -> AudioLevels = { AudioLevels.Zero }
     /** 0..1, fades over 1.5 s with playback (not paused): the bar halo's presence. */
     var halo: State<Float> = mutableFloatStateOf(0f)
+    /** The halo's motion state. Kept here, not in its draw cache, which is rebuilt whenever the bar's shape animates (expand, dock). */
+    internal val haloOwn = FloatArray(HALO_POINTS)
+    internal var haloLast = -1f
+    internal var haloEnv = 0f
     private var deg = 0f
     private var last = -1f
     private var hit = 0f
@@ -351,22 +355,21 @@ fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift:
         val a = rr * i + r; val b = a + 1; val c = rr * j + r; val d = c + 1
         for (v in intArrayOf(a, b, c, b, d, c)) idx[m++] = v.toShort()
     } }
-    val own = FloatArray(n); val bands = FloatArray(BAR_BANDS)
+    val own = glow.haloOwn; val bands = FloatArray(BAR_BANDS)
     // Screen blend: the halo only ever adds light to what is behind it (never a dark or opaque smear), and the bar's glass is drawn over it, so its text is untouched.
     val paint = android.graphics.Paint().apply { isDither = true; xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN) }
     val inner = 14.dp.toPx(); val dens = density
-    var last = -1f
-    var env = 0f // eases the motion in when the halo appears (even mid-song), like the bottom glow
     onDrawBehind {
         val f = glow.halo.value * fade()
         if (f <= 0.003f || len <= 0f) return@onDrawBehind
         val t = glow.time.value
-        val dt = if (last < 0f) 1f else t - last
-        last = t
+        val dt = if (glow.haloLast < 0f) 1f else t - glow.haloLast
+        glow.haloLast = t
         val raw = glow.raw()
         val nb = if (raw.bands.size == BAR_BANDS) { for (k in 0 until BAR_BANDS) bands[k] = raw.bands[k]; BAR_BANDS }
         else { bands[0] = raw.bass; bands[1] = raw.lowMid; bands[2] = raw.highMid; bands[3] = raw.treble; 4 }
-        env = kotlin.math.min(1f, env + dt.coerceIn(0f, 0.1f) * 1000f / RAMP_MS)
+        // Eases the motion in when the halo first appears (even mid-song), like the bottom glow; survives cache rebuilds.
+        val env = kotlin.math.min(1f, glow.haloEnv + dt.coerceIn(0f, 0.1f) * 1000f / RAMP_MS).also { glow.haloEnv = it }
         val ease = env * env * (3f - 2f * env)
         val hit = glow.hit() * ease
         val c1 = glow.c1.value.toArgb(); val c2 = glow.c2.value.toArgb()
