@@ -119,7 +119,7 @@ private fun PlayerContent(onBack: () -> Unit) {
                     np?.artUrl?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
-                    Text("NOW PLAYING", style = CrushType.Eyebrow.copy(shadow = shadow), color = CrushColors.TextDim)
+                    Text("Now playing", style = CrushType.Source.copy(shadow = shadow), color = CrushColors.TextDim)
                     Text(np?.title ?: "Nothing playing", style = CrushType.Hero.copy(fontSize = 36.sp, shadow = shadow), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     np?.let {
                         Text(it.artists, style = style(CrushType.Heading), maxLines = 1, overflow = TextOverflow.Ellipsis)

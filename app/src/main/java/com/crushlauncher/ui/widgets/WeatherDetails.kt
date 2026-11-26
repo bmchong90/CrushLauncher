@@ -37,7 +37,8 @@ import com.crushlauncher.ui.theme.CrushButton
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushSpace
 import com.crushlauncher.ui.theme.CrushType
-import com.crushlauncher.ui.theme.ScaledDialog
+import com.crushlauncher.ui.theme.CrushDialog
+import com.crushlauncher.ui.theme.DialogRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -87,7 +88,7 @@ internal fun hourLabel(time: String, h24: Boolean): String {
 
 /**
  * Null without a current temperature and code. Missing or short arrays drop only the affected hours or days.
- * Hours start at the response's own current hour and run up to 12, across midnight, in the city's local time.
+ * Hours start at the response's own current hour (the city's local time) and run up to 6, across midnight.
  */
 internal fun parseWeatherDetails(json: String, h24: Boolean): WeatherDetail? = runCatching {
     val root = Json.parseToJsonElement(json).jsonObject
@@ -132,7 +133,7 @@ internal fun parseWeatherDetails(json: String, h24: Boolean): WeatherDetail? = r
             t, hourLabel(t, h24), hCode.num(i)?.toInt() ?: return@mapNotNull null, isDay(t),
             hTemp.num(i) ?: return@mapNotNull null, hRain.num(i)?.roundToInt(),
         )
-    }.take(12)
+    }.take(6)
 
     WeatherDetail(
         temp = cur["temperature_2m"]!!.jsonPrimitive.doubleOrNull!!,
@@ -166,29 +167,17 @@ fun WeatherDetails(onDismiss: () -> Unit, onChangeCity: () -> Unit = {}) {
             parseWeatherDetails(body, h24) ?: error("unreadable")
         }
     }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-
-    ScaledDialog(onDismissRequest = onDismiss) {
-        Bezel(Modifier.width(560.dp), radius = 24.dp) {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(CrushSpace.L),
-                verticalArrangement = Arrangement.spacedBy(CrushSpace.M),
-            ) {
-                if (shown) {
-                    val r = result
-                    val d = r?.getOrNull()
-                    when {
-                        r == null -> Text("Loading weather...", fontSize = CrushType.Body, color = CrushColors.TextDim)
-                        d == null -> Text("Weather is not available right now", fontSize = CrushType.Body, color = CrushColors.TextDim)
-                        else -> Details(city, d, unit)
-                    }
-                }
-                CrushButton(onChangeCity, Modifier.fillMaxWidth().focusRequester(focus)) {
-                    Text("Change city", fontSize = CrushType.Body, fontWeight = FontWeight.Medium)
-                }
+    CrushDialog("Weather", onDismiss, width = 560.dp) {
+        if (shown) Column(Modifier.padding(horizontal = CrushSpace.S, vertical = CrushSpace.S)) {
+            val r = result
+            val d = r?.getOrNull()
+            when {
+                r == null -> Text("Loading weather...", fontSize = CrushType.Body, color = CrushColors.TextDim)
+                d == null -> Text("Weather is not available right now", fontSize = CrushType.Body, color = CrushColors.TextDim)
+                else -> Details(city, d, unit)
             }
         }
+        DialogRow("Change city", onClick = onChangeCity)
     }
 }
 

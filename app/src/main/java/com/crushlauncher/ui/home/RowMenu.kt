@@ -188,6 +188,7 @@ fun RowMenu(
 
     val acts = rowActions(info.kind)
     val gapAt = acts.indexOfFirst { it == RowAct.HideRow || it == RowAct.TurnOffApp || it == RowAct.Delete } // the hide/delete ones go last, set apart
+    // Custom rows have Rename before Move; everything else already reads: Size, Style or Details, Move, then the gap.
     Column(
         modifier
             .layout { m, c ->
@@ -208,6 +209,7 @@ fun RowMenu(
             },
     ) {
         Text(info.title, fontSize = 11.sp, color = CrushColors.TextDim.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = CrushSpace.S))
+        BarOption("‹  Back", null, onClick = ::close, modifier = Modifier)
         acts.forEachIndexed { i, act ->
             val (text, value) = when (act) {
                 RowAct.Size -> "Size" to valueLabel(size)
@@ -218,9 +220,9 @@ fun RowMenu(
                 RowAct.Rename -> "Rename" to null
                 RowAct.Delete -> "Delete row" to null
                 RowAct.Details -> "Details" to if (details) "On" else "Off"
-                RowAct.HideRow -> (if (info.kind == RowKind.Feed) "Hide the feed" else "Hide this row") to null
+                RowAct.HideRow -> "Hide this row" to null
                 RowAct.TurnOffApp -> "Turn off ${appLabel ?: "this app"}" to null
-                RowAct.Settings -> (if (info.kind == RowKind.Feed) "Feed settings" else "Row settings") to null
+                RowAct.Settings -> "Row settings" to null
             }
             if (i == gapAt && i > 0) Spacer(Modifier.height(CrushSpace.S))
             BarOption(

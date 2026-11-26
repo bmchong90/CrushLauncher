@@ -95,7 +95,7 @@ fun NowPlayingSaver() {
                             AsyncImage(t.artUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         }
                         Column(Modifier.widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
-                            Text("NOW PLAYING", style = CrushType.Eyebrow, color = CrushColors.TextDim)
+                            Text("Now playing", style = CrushType.Source, color = CrushColors.TextDim)
                             Text(t.title, style = CrushType.Hero.copy(fontSize = 28.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(t.artists, fontSize = CrushType.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }

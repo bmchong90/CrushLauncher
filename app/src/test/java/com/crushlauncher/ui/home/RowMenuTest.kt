@@ -14,6 +14,16 @@ class RowMenuTest {
         RowKind.values().forEach { assertEquals(RowAct.Size, rowActions(it).first()) }
     }
 
+    @Test fun hideAndTurnOffComeAfterMoveAndSettingsIsLast() {
+        val tail = listOf(RowAct.HideRow, RowAct.TurnOffApp, RowAct.Delete, RowAct.Settings)
+        RowKind.values().forEach { k ->
+            val a = rowActions(k)
+            val firstTail = a.indexOfFirst { it in tail }.takeIf { it >= 0 } ?: a.size
+            assertTrue(a.indexOf(RowAct.MoveUp) < firstTail && a.indexOf(RowAct.MoveDown) < firstTail)
+            if (RowAct.Settings in a) assertEquals(RowAct.Settings, a.last())
+        }
+    }
+
     @Test fun barCentresOnTheRowAndStaysOnScreen() {
         assertEquals(300f, barTop(center = 400f, height = 200f, screen = 1080f, margin = 24f), 0f)
         assertEquals(24f, barTop(center = 50f, height = 200f, screen = 1080f, margin = 24f), 0f) // near the top
