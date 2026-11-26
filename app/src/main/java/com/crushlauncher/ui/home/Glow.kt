@@ -25,7 +25,7 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushMotion
-import com.crushlauncher.ui.theme.grain
+import com.crushlauncher.ui.theme.drawDitheredRect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -79,20 +79,21 @@ fun rememberGlow(url: String?): Color {
 @Composable
 fun RowsBackdrop(open: State<Float>) {
     val tint = animateColorAsState(Ambient.color, CrushMotion.fade(1200), label = "ambient")
+    // Dithered gradients and the fade as draw alpha (no layer), so nothing bands.
     Spacer(
-        Modifier.fillMaxSize().graphicsLayer { alpha = (1f - open.value).coerceIn(0f, 1f) }
-            .drawWithCache {
-                val wash = Brush.verticalGradient(listOf(Color(0xFF12151D), Color(0xFF0B0D13)))
-                onDrawBehind { drawRect(wash, alpha = 0.75f) }
-            }
-            .drawBehind {
+        Modifier.fillMaxSize().drawWithCache {
+            val wash = Brush.verticalGradient(listOf(Color(0xFF12151D), Color(0xFF0B0D13)))
+            onDrawBehind {
+                val k = (1f - open.value).coerceIn(0f, 1f)
+                if (k <= 0.001f) return@onDrawBehind
+                drawDitheredRect(wash, alpha = 0.75f * k)
                 val c = lerp(tint.value, CrushColors.Background, 0.45f)
-                fun pool(x: Float, y: Float, r: Float, a: Float) = drawRect(
-                    Brush.radialGradient(0f to c.copy(alpha = a), 0.5f to c.copy(alpha = a * 0.4f), 1f to Color.Transparent, center = Offset(size.width * x, size.height * y), radius = size.width * r),
+                fun pool(x: Float, y: Float, r: Float, a: Float) = drawDitheredRect(
+                    Brush.radialGradient(0f to c.copy(alpha = a * k), 0.5f to c.copy(alpha = a * 0.4f * k), 1f to Color.Transparent, center = Offset(size.width * x, size.height * y), radius = size.width * r),
                 )
                 pool(0.12f, 0.2f, 0.65f, 0.26f)
                 pool(0.95f, 0.95f, 0.6f, 0.16f)
             }
-            .grain(0.04f), // keeps the soft gradients from banding
+        },
     )
 }
