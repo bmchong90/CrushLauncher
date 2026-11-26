@@ -21,7 +21,10 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import com.crushlauncher.media.MusicBackdrop
+import com.crushlauncher.ui.theme.CrushMotion
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -171,7 +174,7 @@ private fun VizStage(id: String, modifier: Modifier = Modifier) {
  * DOWN steps onto the two small buttons (settings, full screen), UP from them back.
  */
 @Composable
-fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequester, onFocus: (Boolean) -> Unit, onDown: () -> Unit) {
+fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequester, onFocus: (Boolean) -> Unit, onDown: () -> Unit, onUp: () -> Unit = {}, glow: () -> Float = { 0f }) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
@@ -186,11 +189,27 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
     val pill by animateFloatAsState(if (onArea) 1f else 0f, tween(200), label = "channel-pill")
     var full by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
-    val overlay by animateFloatAsState(if (hasFocus) 1f else 0f, tween(300), label = "channel-overlay")
+    var faded by remember { mutableStateOf(false) } // the overlay has gone quiet after IDLE_FADE_MS without a key
+    var keys0 by remember { mutableIntStateOf(0) } // counts key presses: restarts the idle timer
+    var swallowUp by remember { mutableStateOf(false) }
+    LaunchedEffect(keys0, hasFocus) {
+        faded = false
+        if (hasFocus) { delay(IDLE_FADE_MS); faded = shouldFade(hasFocus, IDLE_FADE_MS) }
+    }
+    val overlay by animateFloatAsState(if (hasFocus && !faded) 1f else 0f, if (faded) CrushMotion.fade(1200) else tween(300), label = "channel-overlay")
     DisposableEffect(Unit) { onDispose { if (has[0]) onLost() } }
     fun switch(d: Int) { scope.launch { prefs.setString(K_VIZ, Visualizers.step(vizId, d).id) } }
 
-    var keys: Modifier = Modifier
+    var keys: Modifier = Modifier.onPreviewKeyEvent { e ->
+        if (!hasFocus) false else {
+            keys0++
+            when {
+                wakeConsumesKey(faded) -> { faded = false; swallowUp = true; true } // only wakes
+                e.type == KeyEventType.KeyUp && swallowUp -> { swallowUp = false; true }
+                else -> false
+            }
+        }
+    }
     if (focusable) keys = keys.focusRequester(self)
         .onFocusChanged { has[0] = it.hasFocus; has[1] = it.isFocused; onArea = it.isFocused; hasFocus = it.hasFocus; onFocus(it.hasFocus) }
         .onKeyEvent { e -> // after the buttons have had their say, so only the area itself gets here with LEFT/RIGHT/OK
@@ -201,6 +220,7 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
                 !has[1] -> false
                 d != 0 -> { if (e.type == KeyEventType.KeyDown) switch(d); true }
                 ok -> { if (e.type == KeyEventType.KeyUp) full = true; true } // on key up, so the dialog does not see the press that opened it
+                e.key == Key.DirectionUp -> { if (e.type == KeyEventType.KeyDown) onUp(); true } // nothing above the full-screen channel but the bar
                 down && overlay > 0.5f -> { if (e.type == KeyEventType.KeyDown) runCatching { gear.requestFocus() }; true }
                 else -> false
             }
@@ -212,6 +232,8 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
                 val fade = Brush.verticalGradient(0f to Color.Black, *SoftFade, 1f to Color.Transparent) // edge to edge at the top; the last 30% melts into the page
                 onDrawWithContent { drawContent(); drawRect(fade, blendMode = BlendMode.DstIn) }
             }) { VizStage(vizId) }
+        // The bottom glow as light across the wallpaper (screen blend), under the text; it replaces Home's own copy while the channel fills the screen.
+        MusicBackdrop(Modifier.fillMaxSize(), mix = glow, over = true)
         // Soft scrim, so the text never sits on bare art.
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.55f).graphicsLayer { alpha = overlay }
             .background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Color.Black.copy(alpha = 0.68f), 1f to Color.Transparent))) // no edge at the bottom
@@ -239,7 +261,8 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
                     else -> false
                 }
             }, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
-                val reachable = Modifier.focusProperties { canFocus = overlay > 0.5f } // hidden buttons are not stops
+                // Hidden buttons are not stops, but a focused one keeps focus while the overlay fades.
+                val reachable = Modifier.focusProperties { canFocus = overlay > 0.5f || (hasFocus && !onArea) }
                 val seen = { label: String, on: Boolean -> if (on) hint = label else if (hint == label) hint = null }
                 LabeledIcon(CrushIcons.Settings, "Settings", { settings = true }, reachable.focusRequester(gear), seen)
                 LabeledIcon(Fullscreen, "Full screen", { full = true }, reachable, seen)

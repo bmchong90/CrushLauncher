@@ -206,6 +206,7 @@ fun HomeScreen(
     val channelOn = rememberMusicChannel().value
     val channelFocus = remember { mutableStateOf(false) }
     val channelReq = remember { FocusRequester() }
+    val barReq = remember { FocusRequester() }
     // Full screen while the channel or the bar has focus; on the apps row the channel steps back so the row is in view.
     val grow = animateFloatAsState(if (channelOn && (channelFocus.value || inBar)) 1f else 0f, CrushMotion.snap(), label = "channel-grow")
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
@@ -332,7 +333,7 @@ fun HomeScreen(
         Box(Modifier.fillMaxSize().softLight().ditheredBackground(wallpaperScrim))
         RowsBackdrop(open)
         com.crushlauncher.media.MusicWash()
-        MusicBackdrop()
+        MusicBackdrop(mix = { 1f - grow.value }) // while the channel fills the screen its own screen-blended copy takes over
         // Everything but the wallpaper slides right and steps back while the row menu bar is out; one layer, read at draw time.
         Box(Modifier.fillMaxSize().graphicsLayer { translationX = barPx * barShift.value; alpha = 1f - 0.45f * barShift.value }) {
         ArticleImage(if (channelOn) null else articles, open, Modifier.align(Alignment.TopEnd))
@@ -351,7 +352,7 @@ fun HomeScreen(
             }.graphicsLayer { alpha = open.value }) {
                 Box(Modifier.padding(top = if (channelOn) 0.dp else barReserve)) { // the channel runs edge to edge, under the bar
                     val lost: () -> Unit = { scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } } }
-                    if (channelOn) MusicChannel(focusable = !inContent, onLost = lost, requester = channelReq, onFocus = { channelFocus.value = it }, onDown = { runCatching { firstFavorite.requestFocus() } })
+                    if (channelOn) MusicChannel(focusable = !inContent, onLost = lost, requester = channelReq, onFocus = { channelFocus.value = it }, onDown = { runCatching { firstFavorite.requestFocus() } }, onUp = { runCatching { barReq.requestFocus() } }, glow = { grow.value })
                     else OpenArea(articles, { areaFocused.value = it }, { reading.value = it }, focusable = !inContent, onLost = lost)
                 }
             }
@@ -443,7 +444,7 @@ fun HomeScreen(
             } }
         }
         // One quiet glass island: time and weather | music | tickers | actions. Expanded at home, docked or hidden further down.
-        LiveBar(bar, barScroll, showLiveStrip, onOpenAllApps, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart))
+        LiveBar(bar, barScroll, showLiveStrip, onOpenAllApps, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart), barReq)
         }
         menuRow?.let { info ->
             RowMenu(

@@ -237,6 +237,7 @@ fun LiveBar(
     onOpenSection: (String) -> Unit,
     onFocusInside: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    requester: FocusRequester? = null,
 ) {
     val strip = remember { StripState() }
     strip.openSection = onOpenSection
@@ -285,6 +286,7 @@ fun LiveBar(
                         strip.stops[id] ?: FocusRequester.Default
                     }
                 }
+                .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
                 .focusGroup(),
         ) {
             // Music echo in its own layer, so the bar's text is not re-recorded while it animates: the card's arc at a third of its strength (the palette tint is part of the glass).

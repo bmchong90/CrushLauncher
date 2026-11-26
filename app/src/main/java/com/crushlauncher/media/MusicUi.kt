@@ -202,7 +202,7 @@ fun Visualizer(modifier: Modifier = Modifier, levels: () -> AudioLevels, colors:
  * colours are darkened and kept low so text on Home never loses contrast.
  */
 @Composable
-fun MusicBackdrop(modifier: Modifier = Modifier) {
+fun MusicBackdrop(modifier: Modifier = Modifier, mix: () -> Float = { 1f }, over: Boolean = false) {
     val context = LocalContext.current
     val enabled by remember { Prefs(context).string("music.tintBackdrop", "true") }.collectAsState("true")
     if (enabled != "true") return
@@ -214,13 +214,13 @@ fun MusicBackdrop(modifier: Modifier = Modifier) {
     val colors by Music.palette.collectAsState()
     val time = rememberClock(playing)
     val levels = rememberAudioLevels() // raw: the wave does its own quick attack and slow release
-    val band = remember { WaveBand() }
+    val band = remember(over) { WaveBand(over) }
     val sens by remember { Prefs(context).string("music.glowSensitivity", "normal") }.collectAsState("normal")
     band.gain = glowGain(sens)
     val c0 = colors.firstOrNull() ?: Color.Gray
     val c1 = colors.getOrElse(1) { c0 }
     val c2 = colors.getOrElse(2) { c1 }
-    Canvas(modifier.fillMaxSize()) { band.draw(this, levels(), time.value, fade, c0, c1, c2) }
+    Canvas(modifier.fillMaxSize()) { band.draw(this, levels(), time.value, fade * mix(), c0, c1, c2) }
 }
 
 private const val COLS = 72
@@ -256,7 +256,7 @@ internal fun attackRelease(prev: Float, target: Float, dt: Float, release: Float
  * so there is no hard edge anywhere. The centre follows bass, the left lower mids and the right upper mids (smooth weights
  * along x); highs add a quick shimmer to the brightness. All arrays and the paint are reused: a frame allocates nothing.
  */
-private class WaveBand {
+private class WaveBand(screen: Boolean = false) {
     // Per column weights of the four bands: bass in the centre, low mids, high mids and treble further out to both sides.
     private val wb = FloatArray(COLS); private val wlm = FloatArray(COLS); private val whm = FloatArray(COLS); private val wt = FloatArray(COLS)
     private val own = FloatArray(COLS) // each control point's own attack/release level
@@ -268,7 +268,8 @@ private class WaveBand {
     private val verts = FloatArray(COLS * 3 * 2)
     private val cols = IntArray(COLS * 3)
     private val idx = ShortArray((COLS - 1) * 12)
-    private val paint = android.graphics.Paint().apply { isDither = true }
+    // Screen blend: over a page it brightens and tints it like light passing across, instead of covering it.
+    private val paint = android.graphics.Paint().apply { isDither = true; if (screen) xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN) }
 
     init {
         fun g(d: Float, c: Float, s: Float) = exp(-((d - c) / s) * ((d - c) / s))
@@ -320,7 +321,7 @@ private class WaveBand {
                     0.12f * sin(twoPi * 2.3f * u - t * (0.45f + 0.1f * j) + j * 1.3f)
                 val crest = h * waveCrest(lvl, j, shape)
                 val shimmer = 1f + 0.25f * l.treble * (0.5f + 0.5f * sin(t * 3.1f + u * 9f + j * 1.7f))
-                val a = (fade * (0.12f + 0.2f * lvl) * (1f - 0.2f * j) * shimmer).coerceIn(0f, 1f)
+                val a = (fade * (0.08f + 0.13f * lvl) * (1f - 0.2f * j) * shimmer).coerceIn(0f, 1f)
                 val c = palette((u + 0.07f * sin(t * 0.12f + j * 2f)).coerceIn(0f, 1f), c0, c1, c2)
                 val x = u * w
                 verts[6 * k] = x; verts[6 * k + 1] = h

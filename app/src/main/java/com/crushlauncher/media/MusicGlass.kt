@@ -286,6 +286,12 @@ private const val HALO_POINTS = 240
 private const val HALO_REPEATS = 5
 private const val SEAM = 0.08f
 
+// Rings across the glow: two feathering inwards, the outline, then five outwards on a gaussian-like fall (no linear ramp).
+// Positions are in units of the inner fade (negative) or of the reach (0 at the outline, 1 at the end).
+private val HALO_POS = floatArrayOf(-1f, -0.5f, 0f, 0.2f, 0.4f, 0.6f, 0.8f, 1f)
+private val HALO_ALPHA = floatArrayOf(0f, 0.35f, 1f, 0.88f, 0.6f, 0.32f, 0.13f, 0f)
+private const val HALO_RINGS = 8
+
 /** Frequency position (0 low .. 1 high) of [u] (0..1 around the outline) when the sweep repeats [repeats] times. */
 internal fun stretchPos(u: Float, repeats: Int): Float { val x = u * repeats; return x - kotlin.math.floor(x) }
 
@@ -328,16 +334,17 @@ fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift:
         if (x * (p.x - cx) + y * (p.y - cy) < 0f) { x = -x; y = -y } // point away from the centre
         px[i] = p.x; py[i] = p.y; nx[i] = x; ny[i] = y
     }
-    val verts = FloatArray(n * 6); val cols = IntArray(n * 3)
-    val idx = ShortArray(n * 12)
+    val rr = HALO_RINGS
+    val verts = FloatArray(n * rr * 2); val cols = IntArray(n * rr)
+    val idx = ShortArray(n * (rr - 1) * 6)
     var m = 0
-    for (i in 0 until n) { val j = (i + 1) % n; for (r in 0..1) {
-        val a = 3 * i + r; val b = a + 1; val c = 3 * j + r; val d = c + 1
+    for (i in 0 until n) { val j = (i + 1) % n; for (r in 0 until rr - 1) {
+        val a = rr * i + r; val b = a + 1; val c = rr * j + r; val d = c + 1
         for (v in intArrayOf(a, b, c, b, d, c)) idx[m++] = v.toShort()
     } }
     val own = FloatArray(n); val bands = FloatArray(BAR_BANDS)
     val paint = android.graphics.Paint().apply { isDither = true }
-    val inner = 10.dp.toPx(); val dens = density
+    val inner = 14.dp.toPx(); val dens = density
     var last = -1f
     onDrawBehind {
         val f = glow.halo.value * fade()
@@ -356,16 +363,15 @@ fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift:
             val ripple = 1f + 0.25f * sin(twoPi * 3f * u - t * 1.1f)
             own[i] = attackRelease(own[i], (spectrumLevel(u, HALO_REPEATS, bands, nb) * 1.5f).coerceIn(0f, 1f), dt)
             val lvl = (own[i] * ripple + 0.3f * hit).coerceIn(0f, 1f)
-            val reach = haloReach(lvl) * dens
+            val reach = haloReach(lvl) * 1.3f * dens
             val c = lerp(c1, c2, 0.5f + 0.5f * sin(twoPi * u + t * 0.15f))
-            val a = ((0.10f + 0.30f * lvl) * f).coerceIn(0f, 1f)
-            val k = 6 * i
-            verts[k] = px[i] - nx[i] * inner; verts[k + 1] = py[i] - ny[i] * inner
-            verts[k + 2] = px[i]; verts[k + 3] = py[i]
-            verts[k + 4] = px[i] + nx[i] * reach; verts[k + 5] = py[i] + ny[i] * reach
-            cols[3 * i] = c.copy(alpha = 0f).toArgb()
-            cols[3 * i + 1] = c.copy(alpha = a).toArgb()
-            cols[3 * i + 2] = c.copy(alpha = 0f).toArgb()
+            val a = ((0.10f + 0.30f * lvl) * 0.6f * f).coerceIn(0f, 1f)
+            for (r in 0 until rr) {
+                val d = if (HALO_POS[r] < 0f) HALO_POS[r] * inner else HALO_POS[r] * reach
+                val k = (rr * i + r) * 2
+                verts[k] = px[i] + nx[i] * d; verts[k + 1] = py[i] + ny[i] * d
+                cols[rr * i + r] = c.copy(alpha = a * HALO_ALPHA[r]).toArgb()
+            }
         }
         translate(0f, yShift()) {
             drawContext.canvas.nativeCanvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, verts.size, verts, 0, null, 0, cols, 0, idx, 0, idx.size, paint)
