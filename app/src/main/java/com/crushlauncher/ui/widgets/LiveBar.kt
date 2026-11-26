@@ -201,8 +201,8 @@ fun StripStop(
 @Composable
 fun StripIcon(id: String, icon: ImageVector, description: String, onClick: () -> Unit, track: Boolean = true, size: Dp = 40.dp, quiet: Boolean = false, badge: Boolean = false) {
     StripStop(id, onClick, Modifier.size(size), track, padding = 0.dp, grows = false) { focused ->
-        val tint by animateColorAsState(if (!quiet || focused) CrushColors.Text else CrushColors.TextDim.copy(alpha = 0.55f), CrushMotion.fade(120), label = "icon-tint")
-        Icon(icon, description, Modifier.align(Alignment.Center).size(if (quiet) 18.dp else size * 0.55f), tint = tint)
+        val tint by animateColorAsState(if (!quiet || focused) CrushColors.Text else CrushColors.Text.copy(alpha = 0.3f), CrushMotion.fade(120), label = "icon-tint") // quiet: quaternary until focused
+        Icon(icon, description, Modifier.align(Alignment.Center).size(if (quiet) 15.dp else size * 0.55f), tint = tint)
         if (badge) Box(Modifier.align(Alignment.Center).offset(7.dp, (-7).dp).size(7.dp).background(CrushColors.Accent, CircleShape))
     }
 }
@@ -306,8 +306,8 @@ fun LiveBar(
                     Spacer(Modifier.width(12.dp))
                 } else Spacer(Modifier.weight(1f))
                 Row(Modifier.height(StripGrid.Compact + StopPad * 2), horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
-                    StripIcon("apps", CrushIcons.Apps, "All apps", onOpenAllApps, size = 36.dp, quiet = true)
-                    StripIcon("settings", CrushIcons.Settings, "Settings", if (update) onOpenUpdates else onOpenSettings, size = 36.dp, quiet = true, badge = update)
+                    StripIcon("apps", CrushIcons.Apps, "All apps", onOpenAllApps, size = 30.dp, quiet = true)
+                    StripIcon("settings", CrushIcons.Settings, "Settings", if (update) onOpenUpdates else onOpenSettings, size = 30.dp, quiet = true, badge = update)
                 }
             }
         }
