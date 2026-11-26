@@ -99,6 +99,7 @@ private const val SWITCH_MS = 600
 private val CaptionHeight = 58.dp // title, date and source lines of the archive: the tallest case
 private const val LOOK_ALPHA = 0.85f // sits behind the UI in the channel; full screen shows it at full strength
 private val Fullscreen = icon("fullscreen", "M4,9V4h5 M20,9V4h-5 M4,15v5h5 M20,15v5h-5")
+private val NextIssue = icon("next-issue", "M6,6l6,6l-6,6 M13,6l6,6l-6,6")
 private val Sun = icon("sun", "M12,8.5a3.5,3.5 0 1,0 0.01,0z", "M12,2.5v2 M12,19.5v2 M2.5,12h2 M19.5,12h2 M5.3,5.3l1.4,1.4 M17.3,17.3l1.4,1.4 M5.3,18.7l1.4,-1.4 M17.3,6.7l1.4,-1.4")
 
 /** Shows at once when music plays, hides only after it has been silent for [holdMs]: a track change never flaps it. */
@@ -266,6 +267,8 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
                 val seen = { label: String, on: Boolean -> if (on) hint = label else if (hint == label) hint = null }
                 LabeledIcon(CrushIcons.Settings, "Settings", { settings = true }, reachable.focusRequester(gear), seen)
                 LabeledIcon(Fullscreen, "Full screen", { full = true }, reachable, seen)
+                val issueCount by MagazineCaption.issues.collectAsState()
+                if (vizId == "magazine" && issueCount > 1) LabeledIcon(NextIssue, "Next issue", { MagazineCaption.skip.value++ }, reachable, seen)
                 // OK steps through the dim levels; the line under the buttons names the new one at once.
                 val dimPref by remember { prefs.string(K_DIM, "low") }.collectAsState("low")
                 val at = DIM_CHOICES.indexOfFirst { it.second == dimPref }.takeIf { it >= 0 } ?: 1

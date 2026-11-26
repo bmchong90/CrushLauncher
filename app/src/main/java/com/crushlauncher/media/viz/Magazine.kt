@@ -82,7 +82,13 @@ import kotlin.math.sin
 private const val TURN_MS = 900
 
 /** Name and edition of the issue on screen, for the channel's caption; null until an issue has loaded. */
-internal object MagazineCaption { val info = MutableStateFlow<IssueInfo?>(null) }
+internal object MagazineCaption {
+    val info = MutableStateFlow<IssueInfo?>(null)
+    /** How many issues are in the playlist (the channel shows "Next issue" only when there is more than one). */
+    val issues = MutableStateFlow(1)
+    /** Bumped by the channel's "Next issue" button; the playing magazine moves on to the next issue's cover. */
+    val skip = MutableStateFlow(0)
+}
 internal const val ASPECT =2 * 1100f / 1600f // two pages side by side
 private val Paper = Color(0xFF14110F)
 
@@ -110,6 +116,11 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
     val issues = remember(setting) { issuePlaylist(setting) }
     var at by remember(issues) { mutableIntStateOf(0) }
     val issue = issues[at]
+    LaunchedEffect(issues) {
+        MagazineCaption.issues.value = issues.size
+        var seen = MagazineCaption.skip.value
+        MagazineCaption.skip.collect { if (it != seen) { seen = it; at = (at + 1) % issues.size } }
+    }
     val fetched by produceState<Pair<List<String>, IssueInfo?>?>(null, issue) {
         value = null
         value = withContext(Dispatchers.IO) {
