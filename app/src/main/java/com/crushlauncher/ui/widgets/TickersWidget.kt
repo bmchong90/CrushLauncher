@@ -33,6 +33,7 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushType
 import androidx.tv.material3.Text
@@ -226,7 +227,7 @@ private fun TickerItem(label: String, q: Quote) {
         }
         // Laid out on line 3 at its expanded size; compact it is 0.8x, on the baseline of line 2.
         Text(
-            formatPrice(q.price),
+            "$" + formatPrice(q.price),
             Modifier.onLine(l3).graphicsLayer {
                 val g = strip.grow.value
                 transformOrigin = TransformOrigin(0f, l3.baseline / l3.height)
@@ -234,7 +235,7 @@ private fun TickerItem(label: String, q: Quote) {
                 scaleX = s; scaleY = s
                 translationY = -(1 - g) * (StripGrid.Line2.height + l3.baseline - 14.dp).toPx() // line 3's baseline up to 14 dp below line 2's top
             },
-            style = CrushType.Tabular, fontSize = CrushType.Heading, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
+            style = CrushType.Tabular, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
         )
         Text(rangeText(q), Modifier.stripExtra(strip).onLine(StripGrid.Line4), style = CrushType.Tabular, fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.7f), maxLines = 1, softWrap = false)
     }
