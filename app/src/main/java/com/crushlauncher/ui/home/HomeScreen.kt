@@ -475,7 +475,10 @@ fun HomeScreen(
                         LazyRow(
                             state = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(NestedCards) }),
                             modifier = Modifier.activeRow(active.value).focusRestorer(),
-                            contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = CrushDims.ScreenPadding, top = CrushSpace.S + 8.dp, bottom = CrushSpace.S + if (top) AppsRowExtra else 0.dp), // top: air under the title for the enlarged tile
+                            // top: air under the title for the enlarged card; icon tiles keep that room themselves. On the apps row it moves
+                            // below instead, so the rows underneath stay where they were (off screen).
+                            contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = CrushDims.ScreenPadding, top = if (icons) 0.dp else CrushSpace.S + 8.dp,
+                                bottom = CrushSpace.S + if (top) AppsRowExtra + (if (icons) CrushSpace.S + 8.dp else 0.dp) else 0.dp),
                             horizontalArrangement = Arrangement.spacedBy(if (icons) CrushSpace.S else CrushSpace.M),
                         ) {
                             itemsIndexed(section.apps, key = { _, a -> a.packageName }, contentType = { _, _ -> "app" }) { i, app ->

@@ -63,9 +63,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -286,14 +284,14 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
     Box(Modifier.fillMaxSize().then(keys)) {
         // The wallpaper as it is, edge to edge: no dimming (the Dimmer control does that, when asked). Only as it steps back for
         // the apps row ([feather] 0 -> 1) does its lower edge, now on screen, melt into the page instead of ending in a line.
+        // An overlay in the page colour rather than a DstIn mask: a mask needs a screen-sized offscreen layer, made on the step down (a stutter).
         if (!full) VizStage(vizId, Modifier.fillMaxSize()
-            .graphicsLayer { compositingStrategy = if (feather() > 0.01f) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
             .drawWithContent {
                 drawContent()
                 val f = feather().coerceIn(0f, 1f)
                 if (f > 0.01f) drawRect(
-                    Brush.verticalGradient(0f to Color.Black, *SoftFade.map { (x, c) -> x to Color.Black.copy(alpha = 1f - (1f - c.alpha) * f) }.toTypedArray(), 1f to Color.Black.copy(alpha = 1f - f)),
-                    blendMode = BlendMode.DstIn,
+                    Brush.verticalGradient(0f to Color.Transparent, *SoftFade.map { (x, c) -> x to CrushColors.Background.copy(alpha = 1f - c.alpha) }.toTypedArray(), 1f to CrushColors.Background),
+                    alpha = f,
                 )
             })
         // Soft scrim, so the text never sits on bare art.
