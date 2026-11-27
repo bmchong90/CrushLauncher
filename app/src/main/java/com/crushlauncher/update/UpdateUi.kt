@@ -1,7 +1,5 @@
 package com.crushlauncher.update
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -16,10 +14,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Text
 import com.crushlauncher.BuildConfig
 import com.crushlauncher.ui.settings.ActionRow
 import com.crushlauncher.ui.settings.Note
+import com.crushlauncher.ui.settings.SettingsGroup
 import com.crushlauncher.ui.settings.SwitchRow
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushType
@@ -44,22 +44,18 @@ fun UpdateSettings() {
     val busy = state is UpdateState.Checking || state is UpdateState.Downloading || state is UpdateState.Installing
     val s = state
 
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Note("Installed version ${BuildConfig.VERSION_NAME}")
-        Note(describe(s))
-        // One primary row: the next step that is needed.
+    SettingsGroup("Updates") {
+        Note("Installed ${BuildConfig.VERSION_NAME}  ·  ${describe(s)}") // progress shows here, not as a dead row
         when {
             (s is UpdateState.Available || s is UpdateState.Ready) && !canInstall ->
                 ActionRow("Allow installs", { Updater.openInstallSettings(context) }, description = "Android asks once to let this app install updates.")
-            s is UpdateState.Downloading || s is UpdateState.Installing ->
-                ActionRow(if (s is UpdateState.Installing) "Installing…" else "Downloading…", {}, enabled = false, chevron = false)
-            s is UpdateState.Available -> ActionRow("Update to ${s.version}", { Updater.downloadAndInstall(context) }, enabled = !busy, chevron = false)
-            s is UpdateState.Ready -> ActionRow("Install", { Updater.downloadAndInstall(context) }, enabled = !busy, chevron = false)
+            s is UpdateState.Available -> ActionRow("Update to ${s.version}", { Updater.downloadAndInstall(context) }, chevron = false)
+            s is UpdateState.Ready -> ActionRow("Install", { Updater.downloadAndInstall(context) }, chevron = false)
         }
         (s as? UpdateState.Available)?.notes?.let(::plainNotes)?.takeIf { it.isNotBlank() }?.let {
-            Text(it, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 8, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            Text(it, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
         }
-        ActionRow("Check for updates", { Updater.check(force = true) }, enabled = !busy, chevron = false)
+        if (!busy) ActionRow("Check for updates", { Updater.check(force = true) }, description = "Look for a newer version now.", chevron = false)
         SwitchRow(Updater.PREF_AUTO, "Automatic updates", "Downloads by itself; Android asks you to confirm the install.", default = false)
     }
 }

@@ -1,7 +1,7 @@
 [versions]
-agp = "8.7.3"
-kotlin = "2.0.21"
-composeBom = "2024.10.01"
+agp = "8.13.2"
+kotlin = "2.1.21"
+composeBom = "2026.06.01"
 activityCompose = "1.9.3"
 lifecycle = "2.8.7"
 tvMaterial = "1.0.0"
@@ -10,9 +10,11 @@ datastore = "1.1.1"
 serialization = "1.7.3"
 tvprovider = "1.0.0"
 junit = "4.13.2"
+profileinstaller = "1.4.1"
 zxing = "3.5.4"
 
 [libraries]
+androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 androidx-compose-ui = { module = "androidx.compose.ui:ui" }

@@ -420,9 +420,10 @@ fun rememberTinyArt(url: String?): ImageBitmap? {
  * two slow palette glows that swell with the eased bass and beat, a faint top highlight and a hairline with one
  * brighter arc turning around it. Own layer, no offscreen pass; nothing is animated unless [MusicGlow.time] runs.
  */
-fun Modifier.musicGlass(glow: MusicGlow, art: ImageBitmap?, radius: Dp = 14.dp): Modifier = this
+fun Modifier.musicGlass(glow: MusicGlow, art: ImageBitmap?, radius: Dp = 14.dp, rest: () -> Float = { 0f }): Modifier = this
     .clip(RoundedCornerShape(radius))
     .drawWithCache {
+        val sat = androidx.compose.ui.graphics.ColorMatrix()
         val r = radius.toPx()
         val hair = 1.dp.toPx()
         val g1 = softBrush(glow.art1.value)
@@ -436,11 +437,15 @@ fun Modifier.musicGlass(glow: MusicGlow, art: ImageBitmap?, radius: Dp = 14.dp):
             val l = glow.levels()
             val t = glow.time.value
             val deg = glow.angle()
-            art?.let { drawImage(it, dstSize = dst, alpha = 0.35f * live, filterQuality = FilterQuality.Low) }
+            val z = rest() // paused: the cover and tints go dimmer and greyer
+            art?.let {
+                val cf = if (z > 0.001f) androidx.compose.ui.graphics.ColorFilter.colorMatrix(sat.apply { setToSaturation(1f - 0.7f * z) }) else null
+                drawImage(it, dstSize = dst, alpha = 0.35f * live * (1f - 0.5f * z), filterQuality = FilterQuality.Low, colorFilter = cf)
+            }
             drawRect(Color.Black.copy(alpha = 0.3f * live))
-            drawRect(glow.art1.value.copy(alpha = 0.07f * live)) // a little more tint than the bar around it
+            drawRect(glow.art1.value.copy(alpha = 0.07f * live * (1f - 0.5f * z))) // a little more tint than the bar around it
             val k = max(size.width, size.height) * (0.55f + 0.12f * l.bass) / 1000f
-            val a = (0.1f + 0.08f * (0.5f * l.bass + 0.5f * l.beat)) * live
+            val a = (0.1f + 0.08f * (0.5f * l.bass + 0.5f * l.beat)) * live * (1f - 0.5f * z)
             for ((i, b) in listOf(g1, g2).withIndex()) {
                 translate(size.width * (0.5f + 0.3f * sin(t * 0.21f + i * 2.4f)), size.height * (0.5f + 0.25f * cos(t * 0.17f + i * 2.4f))) {
                     scale(k, k, Offset.Zero) { drawDitheredCircle(b, 1000f, Offset.Zero, alpha = a) }

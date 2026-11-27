@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageShader
@@ -61,7 +62,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -488,14 +493,20 @@ object CrushIcons {
     val Previous = icon("previous", "M7,6v12 M18,6.5v11l-8,-5.5z")
     val Next = icon("next", "M17,6v12 M6,6.5v11l8,-5.5z")
     val Note = icon("note", "M9,18V6l10,-2v12 M9,18a2.5,2.5 0 1 1 -5,0a2.5,2.5 0 1 1 5,0z M19,16a2.5,2.5 0 1 1 -5,0a2.5,2.5 0 1 1 5,0z")
+    val Wallpaper = icon("wallpaper", "M4,6h16v12h-16z", "M4,16l5,-5l4,4l3,-3l4,4", "M15,9a1.2,1.2 0 1 0 2.4,0a1.2,1.2 0 1 0 -2.4,0z")
+    val WallpaperOff = icon("wallpaper-off", "M4,6h16v12h-16z", "M4,16l5,-5l4,4l3,-3l4,4", "M15,9a1.2,1.2 0 1 0 2.4,0a1.2,1.2 0 1 0 -2.4,0z", "M4,4l16,16")
     val Pin = icon("pin", "M12,21s-6,-5.5 -6,-11a6,6 0 0 1 12,0c0,5.5 -6,11 -6,11z", "M10,10a2,2 0 1 0 4,0a2,2 0 1 0 -4,0z")
 }
 
 /**
  * Text wider than its box drifts slowly to its end and back, pausing at each end; text that fits stays still. Only the
- * draw layer moves (no recomposition while it runs). Put it on a single-line Text that has a bounded width.
+ * draw layer moves (no recomposition while it runs). Put it on a single-line Text that has a bounded width. A side where
+ * the text continues out of view shows a fixed "…" (drawn in [style] and [color], the same ones the Text has).
  */
-fun Modifier.pingPongMarquee(speed: Dp = 8.dp, pauseMs: Long = 2_500): Modifier = composed {
+fun Modifier.pingPongMarquee(style: TextStyle, color: Color, speed: Dp = 8.dp, pauseMs: Long = 2_500): Modifier = composed {
+    val measurer = rememberTextMeasurer()
+    val base = LocalTextStyle.current
+    val dots = remember(style, base) { measurer.measure("…", base.merge(style)) }
     val overflow = remember { mutableIntStateOf(0) }
     val shift = remember { Animatable(0f) }
     val pxPerSec = with(LocalDensity.current) { speed.toPx() }
@@ -509,7 +520,18 @@ fun Modifier.pingPongMarquee(speed: Dp = 8.dp, pauseMs: Long = 2_500): Modifier 
             delay(pauseMs); shift.animateTo(0f, tween(ms, easing = CrushMotion.Ease))
         }
     }
-    clipToBounds().layout { m, c ->
+    clipToBounds().drawWithContent {
+        val o = overflow.intValue
+        if (o <= 0) return@drawWithContent drawContent()
+        val ew = dots.size.width.toFloat()
+        val y = (size.height - dots.size.height) / 2
+        // Zone widths grow with what is hidden, so the ellipsis fades in instead of popping.
+        val left = minOf(ew, -shift.value).coerceAtLeast(0f)
+        val right = minOf(ew, o + shift.value).coerceAtLeast(0f)
+        clipRect(left = left, right = size.width - right) { this@drawWithContent.drawContent() }
+        if (left > 0f) drawText(dots, color, Offset(0f, y), alpha = left / ew)
+        if (right > 0f) drawText(dots, color, Offset(size.width - ew, y), alpha = right / ew)
+    }.layout { m, c ->
         val p = m.measure(c.copy(minWidth = 0, maxWidth = Constraints.Infinity))
         val w = if (c.hasBoundedWidth) minOf(p.width, c.maxWidth) else p.width
         val o = p.width - w

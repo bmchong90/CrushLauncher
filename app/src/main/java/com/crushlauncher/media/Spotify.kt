@@ -303,6 +303,16 @@ object Spotify {
         }
     }
 
+    /** A remote's media key went by: ask Spotify again shortly rather than at the next poll, up to [POLL_MS] later. */
+    fun nudge() {
+        musicScope.launch {
+            for (wait in longArrayOf(500, 1_000)) {
+                delay(wait)
+                try { poll() } catch (e: CancellationException) { throw e } catch (e: Exception) { return@launch }
+            }
+        }
+    }
+
     fun next() = control { send("POST", "/me/player/next") }
     fun previous() = control { send("POST", "/me/player/previous") }
     fun playContext(uri: String) = control { play(uri) }

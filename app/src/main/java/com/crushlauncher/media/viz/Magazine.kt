@@ -111,21 +111,20 @@ private val Look = ColorFilter.colorMatrix(ColorMatrix().apply {
 })
 
 /**
- * Facing pages of a magazine issue, slowly panned, turning now and then. Pages come from the issue set in
- * "music.magazine.issue" (the archive's own scans, fetched lazily and cached on disk by Coil, never stored anywhere
+ * Facing pages of a magazine issue, slowly panned, turning now and then. Pages come from the built-in list of issues
+ * (the archive's own scans, fetched lazily and cached on disk by Coil, never stored anywhere
  * else). Until the first page is there, and whenever anything fails, it is the aurora instead.
  */
 @Composable
 fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val setting by remember { Prefs(context).string("music.magazine.issue", DEFAULT_ISSUE) }.collectAsState(DEFAULT_ISSUE)
-    val issues = remember(setting) { issuePlaylist(setting) }
+    val issues = DEFAULT_ISSUES
     // A random issue each start, unless this picks up from the magazine that just went away.
-    var at by remember(issues) {
+    var at by remember {
         mutableIntStateOf(issues.indexOf(MagResume.issue.takeIf { MagResume.fresh() }).takeIf { it >= 0 } ?: if (issues.size > 1) kotlin.random.Random.nextInt(issues.size) else 0)
     }
     val issue = issues[at]
-    LaunchedEffect(issues) {
+    LaunchedEffect(Unit) {
         MagazineCaption.issues.value = issues.size
         var seen = MagazineCaption.skip.value
         MagazineCaption.skip.collect { if (it != seen) { seen = it; at = (at + 1) % issues.size } }

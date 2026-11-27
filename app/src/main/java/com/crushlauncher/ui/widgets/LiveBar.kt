@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -193,6 +194,7 @@ fun StripStop(
     track: Boolean = true,
     padding: Dp = 8.dp,
     grows: Boolean = true,
+    expandedOnly: Boolean = false,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     val strip = LocalStrip.current
@@ -205,7 +207,7 @@ fun StripStop(
         onDispose { strip.stops.remove(id); if (strip.last == id) strip.last = null }
     }
     Box(
-        modifier.focusProperties { canFocus = strip.focusable && (track || (strip.inMusic && strip.expanded)) }
+        modifier.focusProperties { canFocus = strip.focusable && (!expandedOnly || strip.expanded || strip.asleep) && (track || (strip.inMusic && (strip.expanded || strip.asleep))) } // asleep: the bar shrinks, but its focused stop keeps focus
             .drawBehind {
                 val h = if (grows) lerp((StripGrid.Compact + StopPad * 2).toPx(), size.height, strip.grow.value) else size.height
                 drawRoundRect(fill, size = Size(size.width, h), cornerRadius = CornerRadius(16.dp.toPx()))
@@ -220,8 +222,8 @@ fun StripStop(
 
 /** A round icon stop. [quiet] (All apps, Settings): a small dim glyph that only lights up on focus. [badge]: a small accent dot. */
 @Composable
-fun StripIcon(id: String, icon: ImageVector, description: String, onClick: () -> Unit, track: Boolean = true, size: Dp = 40.dp, quiet: Boolean = false, badge: Boolean = false) {
-    StripStop(id, onClick, Modifier.size(size), track, padding = 0.dp, grows = false) { focused ->
+fun StripIcon(id: String, icon: ImageVector, description: String, onClick: () -> Unit, track: Boolean = true, size: Dp = 40.dp, quiet: Boolean = false, badge: Boolean = false, expandedOnly: Boolean = false) {
+    StripStop(id, onClick, Modifier.size(size), track, padding = 0.dp, grows = false, expandedOnly = expandedOnly) { focused ->
         val tint by animateColorAsState(if (!quiet || focused) CrushColors.Text else CrushColors.Text.copy(alpha = 0.45f), CrushMotion.fade(120), label = "icon-tint") // quiet: quaternary until focused
         Icon(icon, description, Modifier.align(Alignment.Center).size(if (quiet) 17.dp else size * 0.55f), tint = tint)
         if (badge) Box(Modifier.align(Alignment.Center).offset(7.dp, (-7).dp).size(7.dp).background(CrushColors.Accent, CircleShape))
@@ -274,6 +276,20 @@ private fun UpdateReminder(docked: Boolean, onOpenUpdates: () -> Unit) {
     }
 }
 
+/** Music wallpaper on/off (pref `music.channel`, same as Settings). Expanded bar only: faded in with the extra lines, not focusable while compact. */
+@Composable
+private fun WallpaperToggle() {
+    val strip = LocalStrip.current
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
+    val on = remember { prefs.string("music.channel", "true") }.collectAsState("true").value != "false"
+    Box(Modifier.padding(top = 2.dp).stripExtra(strip)) {
+        StripIcon("wallpaper", if (on) CrushIcons.Wallpaper else CrushIcons.WallpaperOff, if (on) "Music wallpaper" else "Music wallpaper off",
+            { scope.launch { prefs.setString("music.channel", (!on).toString()) } }, size = 30.dp, quiet = true, expandedOnly = true)
+    }
+}
+
 private fun barShape(e: State<Float>, d: State<Float>, scale: Float) = object : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
         val r = minOf(size.height / 2, lerp(32.dp.toPx(), 24.dp.toPx(), e.value))
@@ -301,6 +317,7 @@ fun LiveBar(
     onFocusInside: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
+    onFocusHeld: (Boolean) -> Unit = {}, // focus in the bar, asleep or not
     /** Where DOWN out of the bar lands (the channel or the first row), instead of whatever lies geometrically below the stop. */
     down: () -> FocusRequester = { FocusRequester.Default },
 ) {
@@ -343,6 +360,7 @@ fun LiveBar(
     }
     // Asleep counts as outside, so a compact home bar shrinks back with the highlight; waking re-expands it.
     LaunchedEffect(inside, strip.asleep) { onFocusInside(inside && !strip.asleep) }
+    LaunchedEffect(inside) { onFocusHeld(inside) }
     CompositionLocalProvider(LocalStrip provides strip, LocalMusicGlow provides glow, LocalDensity provides scaled) {
         Box(
             (if (hug) modifier else modifier.fillMaxWidth())
@@ -374,7 +392,7 @@ fun LiveBar(
                 .focusProperties {
                     exit = { dir -> if (dir == FocusDirection.Down) down() else FocusRequester.Default }
                     enter = {
-                        val id = strip.last ?: if (Music.nowPlaying.value?.isPlaying == true && Music.ready.value) "music" else "settings"
+                        val id = strip.last?.takeIf { it != "wallpaper" || strip.expanded } ?: if (Music.nowPlaying.value?.isPlaying == true && Music.ready.value) "music" else "settings"
                         strip.stops[id] ?: FocusRequester.Default
                     }
                 }
@@ -385,13 +403,15 @@ fun LiveBar(
             Row(Modifier.then(if (hug) Modifier.fillMaxHeight() else Modifier.fillMaxSize()).clipToBounds().padding(horizontal = (CrushDims.ScreenPadding + CrushSpace.L) / ts, vertical = BarInset)) {
                 if (showStrip) {
                     LiveStrip(Modifier.then(if (hug) Modifier else Modifier.weight(1f)).wrapContentHeight(Alignment.Top, unbounded = true)) // taller than the compact bar: the rest is clipped
-                    Spacer(Modifier.width(12.dp))
-                    StripDivider()
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(12.dp)) // no rule before settings: the gap is enough
                 } else Spacer(Modifier.weight(1f))
-                Row(Modifier.height(StripGrid.Compact + StopPad * 2), horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
-                    UpdateReminder(docked, onOpenUpdates)
-                    StripIcon("settings", CrushIcons.Settings, "Settings", if (update) onOpenUpdates else onOpenSettings, size = 30.dp, quiet = true, badge = update)
+                // The first slot keeps the gear where it was; the wallpaper toggle hangs below it, clipped away while compact.
+                Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true), horizontalAlignment = Alignment.End) {
+                    Row(Modifier.height(StripGrid.Compact + StopPad * 2), horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {
+                        UpdateReminder(docked, onOpenUpdates)
+                        StripIcon("settings", CrushIcons.Settings, "Settings", if (update) onOpenUpdates else onOpenSettings, size = 30.dp, quiet = true, badge = update)
+                    }
+                    WallpaperToggle()
                 }
             }
         }

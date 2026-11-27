@@ -1,7 +1,12 @@
 package com.crushlauncher.dream
 
 import com.crushlauncher.ui.settings.ActionRow
-import com.crushlauncher.ui.settings.PrefChoice
+import com.crushlauncher.ui.settings.ChoiceRow
+import com.crushlauncher.ui.settings.SettingsGroup
+import com.crushlauncher.ui.theme.CrushDialog
+import com.crushlauncher.ui.theme.DialogRow
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -44,12 +49,13 @@ fun ScreensaverSettings() {
     val firstId = Screensavers.all.first().id
     val activeId by prefs.string("screensaver.id", firstId).collectAsState(firstId)
     val active = Screensavers.byId(activeId)
+    val scope = rememberCoroutineScope()
     var previewing by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        // Two savers: OK cycles. Past four this should open a list sub-screen.
-        PrefChoice("Screensaver", "screensaver.id", Screensavers.all.map { it.name to it.id })
-        ActionRow("Preview", { previewing = true })
+    var picking by remember { mutableStateOf(false) }
+    SettingsGroup("Screensaver") {
+        ChoiceRow("Style", active.name, { picking = true }, description = "What shows when the TV is idle.")
+        ActionRow("Preview", { previewing = true }, description = "See it full screen; any key closes it.", chevron = false)
         ActionRow("Set as system screensaver", {
             fun open(action: String) = context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             try {
@@ -58,6 +64,11 @@ fun ScreensaverSettings() {
                 runCatching { open(Settings.ACTION_SETTINGS) }
             }
         }, description = "Choose CrushLauncher there once as the system screen saver.")
+    }
+    if (picking) CrushDialog("Style", { picking = false }) {
+        Screensavers.all.forEach { s ->
+            DialogRow(if (s.id == active.id) "${s.name}  ✓" else s.name) { scope.launch { prefs.setString("screensaver.id", s.id) }; picking = false }
+        }
     }
 
     if (previewing) {

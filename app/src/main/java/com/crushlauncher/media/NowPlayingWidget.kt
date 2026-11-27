@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.util.lerp
 import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -105,6 +106,8 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit, width: Dp = NowPlayingWidth, titl
     val glass = glow != null && !setup && (s != null || idle)
     val palette by Music.palette.collectAsState()
     val barColor = remember(palette) { palette.maxByOrNull { it.luminance() }?.takeIf { it.luminance() > 0.3f } ?: Color.White.copy(alpha = 0.9f) } // brightest palette colour, white if the palette is dark
+    // Paused: the bars go grey and the progress row dims, crossfading with play.
+    val rest by animateFloatAsState(if (s != null && !s.isPlaying) 1f else 0f, CrushMotion.fade(), label = "paused")
     val art = rememberTinyArt(if (glass) s?.artUrl else null)
     Box {
     // Own layer behind the group; as tall as the visible part of the bar (compact lines 1-2, or all four lines when expanded).
@@ -115,7 +118,7 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit, width: Dp = NowPlayingWidth, titl
                 val h = lerp((StripGrid.Compact + 12.dp).toPx(), (StripGrid.Full + 12.dp).toPx(), strip.grow.value).roundToInt()
                 val p = m.measure(Constraints.fixed(c.maxWidth, h))
                 layout(c.maxWidth, h) { p.place(0, 0) }
-            }.musicGlass(glow, art),
+            }.musicGlass(glow, art, rest = { rest }),
         )
     }
     Column(
@@ -133,14 +136,15 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit, width: Dp = NowPlayingWidth, titl
                 // Focused: a small full-screen mark in the card's top right says OK opens the player; the title always leaves room for it.
                 val mark by animateFloatAsState(if (lit) 1f else 0f, CrushMotion.fade(150), label = "full-mark")
                 Icon(CrushIcons.Fullscreen, "Open player", Modifier.align(Alignment.TopEnd).onLineCentered(StripGrid.Line1).size(12.dp).graphicsLayer { alpha = mark }, tint = CrushColors.TextDim)
+                val titleColor = if (s == null) CrushColors.TextDim else CrushColors.Text
                 Row(Modifier.fillMaxWidth().height(StripGrid.Compact), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(30.dp).clip(CrushFocus.TileShape).background(Color.White.copy(alpha = 0.06f))) {
                         s?.artUrl?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                             ?: Icon(CrushIcons.Note, null, Modifier.align(Alignment.Center).size(18.dp), tint = CrushColors.TextDim)
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(s?.title ?: if (idle) "Spotify" else "Nothing playing", Modifier.onLine(StripGrid.Line1).padding(end = 16.dp).pingPongMarquee(), fontSize = titleSize, fontWeight = FontWeight.Medium, color = if (s == null) CrushColors.TextDim else CrushColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(s?.artists ?: if (idle) "Press play to start" else "", Modifier.onLine(StripGrid.Line2).pingPongMarquee(), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s?.title ?: if (idle) "Spotify" else "Nothing playing", Modifier.onLine(StripGrid.Line1).padding(end = 16.dp).pingPongMarquee(TextStyle(fontSize = titleSize, fontWeight = FontWeight.Medium), titleColor), fontSize = titleSize, fontWeight = FontWeight.Medium, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s?.artists ?: if (idle) "Press play to start" else "", Modifier.onLine(StripGrid.Line2).pingPongMarquee(TextStyle(fontSize = CrushType.Caption), CrushColors.TextDim), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -155,14 +159,14 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit, width: Dp = NowPlayingWidth, titl
                     StripIcon("music.play", if (playing) CrushIcons.Pause else CrushIcons.Play, if (playing) "Pause" else "Play", Music::toggle, track = false, size = b)
                     if (s != null) StripIcon("music.next", CrushIcons.Next, "Next", Music::next, track = false, size = b)
                     Spacer(Modifier.weight(1f))
-                    if (s != null) Bars(playing, barColor)
+                    if (s != null) Bars(playing, androidx.compose.ui.graphics.lerp(barColor, CrushColors.TextDim.copy(alpha = 0.5f), rest))
                 }
                 // Lifted 4 dp so the times keep 12 dp to the card's bottom edge.
-                Row(Modifier.offset(y = (-4).dp).padding(horizontal = 8.dp).fillMaxWidth().height(StripGrid.Line4.height), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.offset(y = (-4).dp).padding(horizontal = 8.dp).fillMaxWidth().height(StripGrid.Line4.height).graphicsLayer { alpha = 1f - 0.5f * rest }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (s != null && s.durationMs > 0) {
                         Text(formatTime(position), style = CrushType.Tabular, fontSize = TimeSize, color = CrushColors.TextDim, maxLines = 1)
                         Box(Modifier.weight(1f).height(2.dp).background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(1.dp))) {
-                            Box(Modifier.fillMaxHeight().fillMaxWidth((position.toFloat() / s.durationMs).coerceIn(0f, 1f)).background(CrushColors.Accent, RoundedCornerShape(1.dp)))
+                            Box(Modifier.fillMaxHeight().fillMaxWidth((position.toFloat() / s.durationMs).coerceIn(0f, 1f)).background(androidx.compose.ui.graphics.lerp(CrushColors.Accent, CrushColors.TextDim, rest), RoundedCornerShape(1.dp))) // grey while paused
                         }
                         Text(formatTime(s.durationMs), style = CrushType.Tabular, fontSize = TimeSize, color = CrushColors.TextDim, maxLines = 1)
                     }

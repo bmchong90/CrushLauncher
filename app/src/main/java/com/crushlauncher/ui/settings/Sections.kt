@@ -28,12 +28,10 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import com.crushlauncher.apps.AppEntry
 import com.crushlauncher.apps.ConfirmDialog
-import com.crushlauncher.apps.CustomRowsScreen
 import com.crushlauncher.apps.HiddenAppsScreen
 import com.crushlauncher.content.feed.FeedSourcesScreen
 import com.crushlauncher.content.feed.parseSources
 import com.crushlauncher.content.feed.DEFAULT_SOURCES_JSON
-import com.crushlauncher.content.tvprovider.ContentRowsScreen
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.dream.ScreensaverSettings
 import com.crushlauncher.media.MusicSettings
@@ -50,17 +48,14 @@ import com.crushlauncher.update.UpdateSettings
 import kotlinx.coroutines.launch
 
 fun defaultSections(allApps: List<AppEntry>) = listOf(
-    SettingsSection("look", "Look") { LookSettings() },
     SettingsSection("home", "Home") { HomeSettings(allApps) },
     SettingsSection("music", "Music") { MusicSettings() },
+    SettingsSection("look", "Look") { LookSettings() },
     SettingsSection("screensaver", "Screensaver") { ScreensaverSettings() },
-    SettingsSection("updates", "Updates") { UpdateSettings() },
-    SettingsSection("system", "System") { SystemShortcuts() },
+    SettingsSection("system", "System") { SystemSettings() },
 )
 
-private val Spaced = Arrangement.spacedBy(2.dp) // rows are 40 dp tall; 2 dp keeps the stack tight
-
-/** A switch stored in a pref (true/false text). Used by the other settings files and the music channel's own settings. */
+/** An on/off pref (true/false text), shown as Off | On. Used by the other settings files and the music channel's own settings. */
 @Composable
 internal fun SwitchRow(key: String, title: String, detail: String? = null, modifier: Modifier = Modifier, default: Boolean = true) {
     val prefs = rememberPrefs()
@@ -78,13 +73,20 @@ fun LookSettings() {
     val current by prefs.string("wallpaper.value", DefaultWallpaper).collectAsState(DefaultWallpaper)
     val active = (parseWallpaper(current) as? Wallpaper.Preset)?.preset
     SubHost(nav, { WallpaperScreen(nav, current) }) {
-        Column(verticalArrangement = Spaced) {
-            PrefChoice("Overall size", "size.overall", listOf("70%" to "70", "80%" to "80", "90%" to "90", "100%" to "100"), indexOf = ::overallIndex)
-            PrefChoice("Title size", "size.title", SizeNames, indexOf = ::sizeIndex)
-            PrefChoice("Text size", "size.text", SizeNames, indexOf = ::sizeIndex)
-            PrefChoice("Card size", "size.cards", SizeNames, indexOf = ::sizeIndex)
-            PrefChoice("App row style", "apps.style", listOf("Cards" to "cards", "Icons" to "icons"), description = "Apps, recent and custom rows.")
-            nav.Link("wallpaper", "Wallpaper", active?.name ?: "Custom image", "Behind Home when there is no artwork.")
+        Column {
+            SettingsGroup("Size") {
+                PrefChoice("Overall", "size.overall", listOf("70%" to "70", "80%" to "80", "90%" to "90", "100%" to "100"), indexOf = ::overallIndex, description = "Scales everything on screen.")
+                PrefChoice("Titles", "size.title", SizeNames, indexOf = ::sizeIndex)
+                PrefChoice("Text", "size.text", SizeNames, indexOf = ::sizeIndex)
+                PrefChoice("Cards", "size.cards", SizeNames, indexOf = ::sizeIndex)
+            }
+            SettingsGroup(null) {
+                nav.Link("wallpaper", "Background", active?.name ?: "Custom image", "Behind Home when the Music wallpaper is not showing.")
+            }
+            SettingsGroup("Format") {
+                PrefSegmented("Clock", "clock.24h", listOf("12 h" to "false", "24 h" to "true"), "false")
+                PrefChoice("Temperature", "weather.unit", listOf("°C" to "C", "°F" to "F"), indexOf = { if (it.isNullOrEmpty()) (if (defaultUnit() == "F") 1 else 0) else if (it == "F") 1 else 0 })
+            }
         }
     }
 }
@@ -101,7 +103,7 @@ private fun WallpaperScreen(nav: SubNav, current: String) {
         if (ok == null) error = "Enter a valid https:// image URL." else { error = null; save(ok) }
     }
     val active = (parseWallpaper(current) as? Wallpaper.Preset)?.preset
-    nav.Screen("Wallpaper") {
+    nav.Screen("Background") {
         WallpaperPresets.forEach { p ->
             RowBase({ error = null; save("preset:${p.id}") }) {
                 Box(Modifier.width(48.dp).height(27.dp).clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(p.colors)))
@@ -124,52 +126,58 @@ fun HomeSettings(allApps: List<AppEntry>) {
     val tickers = parseTickers(prefs.string("tickers.symbols", "").collectAsState("").value).size
     val feeds = parseSources(prefs.string("feed.sources", DEFAULT_SOURCES_JSON).collectAsState(DEFAULT_SOURCES_JSON).value).size
     val hidden by prefs.hidden.collectAsState(emptySet())
-    val rows by prefs.appRows.collectAsState(emptyList())
     val favorites by prefs.favorites.collectAsState(emptyList())
     val city = prefs.string("weather.city", "").collectAsState("").value
     val stripOn = prefs.string("home.showLiveStrip", "true").collectAsState("true").value == "true"
-    val feedOn = prefs.string("feed.enabled", "false").collectAsState("false").value == "true"
+    val stocksOn = prefs.string("tickers.show", "true").collectAsState("true").value == "true"
+    val scroll = prefs.string("bar.scroll", "pinned").collectAsState("pinned").value
     var clearing by remember { mutableStateOf(false) }
     SubHost(nav, { id ->
         when (id) {
             "city" -> CityScreen(nav)
             "tickers" -> TickersScreen(nav)
-            "rows" -> ContentRowsScreen(nav)
+            "rows", "rows/add" -> RowsSettings(nav, startAdding = id == "rows/add")
             "feed" -> FeedSourcesScreen(nav)
-            "hidden" -> HiddenAppsScreen(nav, allApps)
-            else -> CustomRowsScreen(nav)
+            else -> HiddenAppsScreen(nav, allApps)
         }
     }) {
-        Column(verticalArrangement = Spaced) {
-            GroupLabel("Top bar")
-            PrefChoice("On Home", "bar.home", listOf("Expanded" to "expanded", "Compact" to "compact"))
-            PrefChoice("While scrolling", "bar.scroll", listOf("Pinned" to "pinned", "Dock, then hide" to "dock", "Stay docked" to "stay", "Hide" to "hide"))
-            GroupLabel("Live strip")
-            SwitchRow("home.showLiveStrip", "Live strip", null)
-            if (stripOn) { // everything below only exists on the strip
-                PrefChoice("Clock", "clock.24h", listOf("12 hour" to "false", "24 hour" to "true"))
-                nav.Link("city", "City", city.ifBlank { "Not set" }, null)
-                PrefChoice("Temperature unit", "weather.unit", listOf("°C" to "C", "°F" to "F"), indexOf = { if (it.isNullOrEmpty()) (if (defaultUnit() == "F") 1 else 0) else if (it == "F") 1 else 0 })
-                SwitchRow("tickers.show", "Stocks in the bar", "Off: the bar shrinks to fit.")
-                nav.Link("tickers", "Tickers", "$tickers")
+        Column {
+            SettingsGroup("Top bar") {
+                PrefChoice("On Home", "bar.home", listOf("Expanded" to "expanded", "Compact" to "compact"), description = "How big the bar is while Home is at the top.")
+                PrefChoice(
+                    "While scrolling", "bar.scroll",
+                    listOf("Pinned" to "pinned", "Dock, then hide" to "dock", "Stay docked" to "stay", "Hide" to "hide"),
+                    description = when (scroll) {
+                        "dock" -> "Shrinks to a dock, then hides further down."
+                        "stay" -> "Shrinks to a dock and stays there."
+                        "hide" -> "Goes away as soon as you scroll."
+                        else -> "Stays as it is at the top."
+                    },
+                )
+                SwitchRow("home.showLiveStrip", "Widgets", "Clock, weather, music and stocks in the top bar.")
+                if (stripOn) { // these only exist in the bar
+                    nav.Link("city", "City", city.ifBlank { "Not set" }, "Where the weather comes from.")
+                    SwitchRow("tickers.show", "Stocks", "Off: the bar shrinks to fit.")
+                    if (stocksOn) nav.Link("tickers", "Tickers", "$tickers", "The symbols shown.")
+                }
             }
-            GroupLabel("Content")
-            nav.Link("rows", "Content rows", description = "Rows other apps publish.")
-            SwitchRow("feed.enabled", "News feed", "Headlines row on Home.", default = false)
-            if (feedOn) nav.Link("feed", "Feed sources", "$feeds")
-            PrefChoice("Above the rows", "home.openArea", listOf("Article" to "headlines", "Empty" to "empty"))
-            GroupLabel("Apps")
-            SwitchRow("home.showRecents", "Recent apps", null)
-            ActionRow("Clear Apps row", { clearing = true }, value = "${favorites.size}", chevron = false, enabled = favorites.isNotEmpty())
-            nav.Link("hidden", "Hidden apps", "${hidden.size}")
-            nav.Link("custom", "Custom rows", "${rows.size}")
+            SettingsGroup("Rows") {
+                nav.Link("rows", "Rows", description = "Which rows Home shows, and their order.")
+                PrefSegmented("Top of Home", "home.openArea", listOf("News" to "headlines", "Nothing" to "empty"), "headlines", description = "What shows above the rows when no music plays.")
+                nav.Link("feed", "News sources", "$feeds", "Where the headlines come from.")
+            }
+            SettingsGroup("Apps row") {
+                PrefSegmented("Style", "apps.style", listOf("Cards" to "cards", "Icons" to "icons"), "cards", description = "Apps, recent and custom rows.")
+                if (hidden.isNotEmpty()) nav.Link("hidden", "Hidden apps", "${hidden.size}", "Bring hidden apps back.")
+                if (favorites.isNotEmpty()) ActionRow("Clear Apps row", { clearing = true }, value = "${favorites.size}", chevron = false, description = "Remove every app from the row.")
+            }
         }
     }
     if (clearing) ConfirmDialog("Clear the Apps row?", { scope.launch { prefs.setFavorites(emptyList()) } }, { clearing = false })
 }
 
 @Composable
-fun SystemShortcuts() {
+fun SystemSettings() {
     val context = LocalContext.current
     val shortcuts = remember {
         val assist = Intent(Intent.ACTION_ASSIST)
@@ -185,11 +193,16 @@ fun SystemShortcuts() {
     val prefs = rememberPrefs()
     val scope = rememberCoroutineScope()
     var confirming by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Spaced) {
-        shortcuts.forEach { (label, intent) ->
-            ActionRow(label, { runCatching { context.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } })
+    Column {
+        UpdateSettings()
+        SettingsGroup("Setup") {
+            ActionRow("Run setup again", { confirming = true }, description = "Go through the first-run steps again.", chevron = false)
         }
-        ActionRow("Run setup again", { confirming = true }, description = "City, TV listings, music and look.", chevron = false)
+        SettingsGroup("Android settings") {
+            shortcuts.forEach { (label, intent) ->
+                ActionRow(label, { runCatching { context.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } })
+            }
+        }
     }
     // MainActivity watches this pref and shows setup as soon as it is not "true".
     if (confirming) ConfirmDialog("Run setup again? Your settings are kept.", { scope.launch { prefs.setString("setup.done", "false") } }, { confirming = false })

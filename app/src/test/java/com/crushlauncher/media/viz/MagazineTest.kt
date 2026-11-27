@@ -69,12 +69,6 @@ class MagazineTest {
         assertEquals(null to 5, sides(all[3], 3)) // last odd page alone on the right
     }
 
-    @Test fun playlistIsFiveIssuesUnlessCustom() {
-        assertEquals(15, issuePlaylist(DEFAULT_ISSUE).size)
-        assertEquals(DEFAULT_ISSUE, issuePlaylist(DEFAULT_ISSUE).first())
-        assertEquals(listOf("https://driftmagarchive.com/x/"), issuePlaylist("https://driftmagarchive.com/x/"))
-    }
-
     @Test fun noPageImageGivesNothing() {
         assertTrue(pageUrls("<img src=\"/static/logo.png\">").isEmpty())
         assertTrue(pageUrls("").isEmpty())
@@ -87,13 +81,6 @@ class MagazineTest {
         assertTrue(spreads(0).isEmpty())
     }
 
-    @Test fun onlyTheArchiveIsFetched() {
-        assertTrue(isIssueUrl("https://driftmagarchive.com/drift-tengoku/2006-11/"))
-        assertFalse(isIssueUrl("http://driftmagarchive.com/x"))
-        assertFalse(isIssueUrl("https://driftmagarchive.com.evil.example/x"))
-        assertFalse(isIssueUrl("https://example.com/driftmagarchive.com/"))
-    }
-
     @Test fun channelShowsAtOnceAndHidesOnlyAfterTheHold() {
         val g = ChannelGate(5_000)
         assertFalse(g.update(false, 0))
@@ -101,8 +88,9 @@ class MagazineTest {
         assertTrue(g.update(false, 2_000)) // paused
         assertTrue(g.update(false, 6_000)) // 5 s not yet over
         assertTrue(g.update(true, 6_500)) // next track: never left
-        assertTrue(g.update(false, 11_000))
-        assertFalse(g.update(false, 11_501))
+        assertTrue(g.update(false, 60_000)) // paused after a minute of music: the hold starts now
+        assertTrue(g.update(false, 64_000))
+        assertFalse(g.update(false, 65_001))
     }
 
     @Test fun visualizerStepWraps() {

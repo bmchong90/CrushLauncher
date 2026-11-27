@@ -1,5 +1,6 @@
 package com.crushlauncher.content.feed
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -13,7 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.settings.ActionRow
 import com.crushlauncher.ui.settings.rememberPrefs
-import com.crushlauncher.ui.settings.ChoiceRow
+import com.crushlauncher.ui.settings.SegmentedRow
 import com.crushlauncher.ui.settings.GroupLabel
 import com.crushlauncher.ui.settings.Note
 import com.crushlauncher.ui.settings.ReorderList
@@ -29,9 +30,11 @@ private val HINTS = mapOf(
     "reddit" to "Subreddit, e.g. worldnews",
 )
 
-/** Settings sub-screen: the feed sources (reorderable) and an Add form. The on/off switch lives on the Home page. */
+private val TYPE_LABELS = listOf("RSS", "Bluesky", "Reddit") // same order as FEED_TYPES
+
+/** Settings sub-screen: the feed sources (reorderable) and an Add form. The on/off switch is on the News row. */
 @Composable
-internal fun FeedSourcesScreen(nav: SubNav) {
+internal fun FeedSourcesScreen(nav: SubNav, back: String? = null) {
     val prefs = rememberPrefs()
     val scope = rememberCoroutineScope()
     val sources = parseSources(prefs.string("feed.sources", DEFAULT_SOURCES_JSON).collectAsState(DEFAULT_SOURCES_JSON).value)
@@ -42,7 +45,8 @@ internal fun FeedSourcesScreen(nav: SubNav) {
 
     fun save(list: List<FeedSource>) = scope.launch { prefs.setString("feed.sources", encodeSources(list)) }
 
-    nav.Screen("Feed sources") {
+    nav.Screen("News sources") {
+        if (back != null) BackHandler { nav.open(back) } // registered after Screen's own, so it wins
         if (sources.isEmpty()) Note("No sources")
         ReorderList(
             sources, { it.id }, { "${it.name} (${it.type})" }, { save(it) },
@@ -51,7 +55,7 @@ internal fun FeedSourcesScreen(nav: SubNav) {
         )
         Note("OK picks a source up to move it. Hold OK to remove it.")
         GroupLabel("Add source")
-        ChoiceRow("Type", type, { type = FEED_TYPES[(FEED_TYPES.indexOf(type) + 1) % FEED_TYPES.size]; status = "" })
+        SegmentedRow("Type", TYPE_LABELS, FEED_TYPES.indexOf(type).coerceAtLeast(0), { type = FEED_TYPES[it]; status = "" })
         CrushField(name, { name = it }, "Name", Modifier.fillMaxWidth())
         CrushField(value, { value = it }, HINTS.getValue(type), Modifier.fillMaxWidth())
         ActionRow("Add", {

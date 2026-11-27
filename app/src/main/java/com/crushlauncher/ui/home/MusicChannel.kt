@@ -75,23 +75,20 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Text
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.crushlauncher.ui.theme.CrushDialog
-import com.crushlauncher.ui.theme.DialogRow
 import com.crushlauncher.ui.theme.dialogEntry
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.media.Music
 import com.crushlauncher.media.MusicActive
 import com.crushlauncher.media.MusicBackdrop
 import com.crushlauncher.media.rememberAudioLevels
-import com.crushlauncher.media.viz.DEFAULT_ISSUE
-import com.crushlauncher.media.viz.DEFAULT_ISSUES
 import com.crushlauncher.media.viz.MagazineCaption
 import com.crushlauncher.media.viz.Visualizers
-import com.crushlauncher.media.viz.isIssueUrl
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -113,7 +110,6 @@ import com.crushlauncher.media.viz.DIM_CHOICES
 import com.crushlauncher.media.viz.K_DIM
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
-import com.crushlauncher.ui.theme.CrushField
 import com.crushlauncher.ui.theme.CrushIconButton
 import com.crushlauncher.ui.theme.CrushIcons
 import com.crushlauncher.ui.theme.CrushListItem
@@ -128,7 +124,6 @@ import kotlinx.coroutines.launch
 
 private const val K_ON = "music.channel"
 private const val K_VIZ = "music.channel.viz"
-private const val K_ISSUE = "music.magazine.issue"
 private const val SWITCH_MS = 600
 private val ButtonH = 32.dp // the control row's chip and buttons
 private val HintH = 26.dp // the name line under them
@@ -142,18 +137,18 @@ private val Sun = icon("sun", "M12,8.5a3.5,3.5 0 1,0 0.01,0z", "M12,2.5v2 M12,19
 /** Shows at once when music plays, hides only after it has been silent for [holdMs]: a track change never flaps it. */
 internal class ChannelGate(private val holdMs: Long = HOLD_MS) {
     private var on = false
-    private var since = 0L
+    private var pausedAt = -1L // the hold runs from the pause, not from when the music started
     fun update(playing: Boolean, now: Long): Boolean {
-        if (playing) { on = true; since = now } else if (on && now - since > holdMs) on = false
+        if (playing) { on = true; pausedAt = -1 } else if (on) { if (pausedAt < 0) pausedAt = now else if (now - pausedAt > holdMs) on = false }
         return on
     }
-    companion object { const val HOLD_MS = 5_000L }
+    companion object { const val HOLD_MS = 20_000L }
 }
 
 /** Set by [MusicChannel] while full screen or its settings are open: the channel stays held (paused music must not eject the user). */
 private object ChannelHold { val open = mutableStateOf(false) }
 
-/** True while the channel replaces the article: music playing (or paused less than 5 s) and the setting on. Changes rarely, so Home may read it. */
+/** True while the channel replaces the article: music playing (or paused less than 20 s) and the setting on. Changes rarely, so Home may read it. */
 @Composable
 fun rememberMusicChannel(): State<Boolean> {
     MusicActive()
@@ -214,7 +209,7 @@ private fun WallDetails(vizId: String, modifier: Modifier = Modifier) {
     }
     Crossfade(lines, modifier, animationSpec = tween(SWITCH_MS), label = "details") { l ->
         if (l != null) Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
-            Text(l.first, fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.pingPongMarquee())
+            Text(l.first, fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.pingPongMarquee(TextStyle(fontSize = CrushType.Caption), CrushColors.TextDim.copy(alpha = 0.6f)))
             Text(l.second, fontSize = CrushType.Caption * 0.85f, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -475,30 +470,11 @@ private fun ChannelFull(vizId: String, switch: (Int) -> Unit, onBack: () -> Unit
 
 @Composable
 private fun ChannelSettings(vizId: String, onDismiss: () -> Unit, pick: (String) -> Unit) {
-    val context = LocalContext.current
-    val prefs = remember { Prefs(context) }
-    val scope = rememberCoroutineScope()
-    val saved by remember { prefs.string(K_ISSUE, DEFAULT_ISSUE) }.collectAsState(DEFAULT_ISSUE)
-    var issue by remember { mutableStateOf(saved) }
-    var editing by remember { mutableStateOf(false) }
-    val custom = saved != DEFAULT_ISSUE
-    val customRow = remember { FocusRequester() }
     CrushDialog("Music channel", onDismiss, width = 380.dp) {
         GroupLabel("Wallpaper")
         Visualizers.all.forEach { v ->
             CrushListItem(v.id == vizId, { pick(v.id) }, { Text(v.name, fontSize = CrushType.Body) }, Modifier.then(if (v.id == vizId) Modifier.dialogEntry() else Modifier),
                 trailingContent = { if (v.id == vizId) Icon(Check, "Current", Modifier.size(18.dp), tint = CrushColors.Accent) })
-        }
-        GroupLabel("Drift Mag Archive")
-        Note(if (custom) "Playing: custom issue" else "Playing: ${DEFAULT_ISSUES.size} issues, shuffled start (default)")
-        DialogRow("Custom issue…", Modifier.focusRequester(customRow)) { editing = !editing }
-        if (editing) {
-            CrushField(issue, { issue = it }, DEFAULT_ISSUE, Modifier.fillMaxWidth().padding(horizontal = CrushSpace.S))
-            DialogRow("Use this issue") { if (isIssueUrl(issue)) { scope.launch { prefs.setString(K_ISSUE, issue.trim()) }; editing = false } }
-        }
-        if (custom) DialogRow("Use default issues") {
-            issue = DEFAULT_ISSUE; editing = false
-            scope.launch { prefs.setString(K_ISSUE, DEFAULT_ISSUE); delay(100); runCatching { customRow.requestFocus() } } // this row goes away
         }
     }
 }

@@ -13,6 +13,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.drawBehind
 import com.crushlauncher.media.Music
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.crushlauncher.ui.theme.StartReveal
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -162,7 +164,9 @@ private val wallpaperScrim = Brush.verticalGradient(0f to Color.Black.copy(alpha
 /** Where the focused row's title sits below the first row: low enough for the previous row to peek in above it. */
 private const val CURTAIN_MAX_MS = 900L
 private const val CURTAIN_FADE_MS = 450
+private const val CHANNEL_FADE_MS = 1000 // the music wallpaper dissolving into the news after the pause hold
 private const val WARM_MS = 700L // long enough for the content row's look to be fully drawn (details open after the move)
+private const val WARM_NEXT_MS = 350L // per further row: composed, laid out, first images up
 private const val WARM_BACK_MS = 400L // and for the way back to settle before the curtain lifts
 private val Keyline = 132.dp
 private val DockShift = 16.dp
@@ -215,7 +219,7 @@ fun HomeScreen(
     val prefs = remember { Prefs(context) }
     val feedOn = prefs.pref("feed.enabled", "false") == "true"
     val globalIcons = prefs.pref("apps.style", "cards") == "icons"
-    val rowKeys = sections.map { it.id } + (if (feedOn) listOf("feed") else emptyList()) + rows.map { it.id }
+    val rowKeys = sections.map { it.id } + (if (feedOn) listOf("feed") else emptyList()) + rows.map { it.id } + "add-row" // the add tile is the list's last item
     // The rows get the State itself (never the value) and derive their own Boolean, so only the old and the new active row recompose.
     val focusedRowState = remember { mutableStateOf<String?>(null) }
     var focusedRow by focusedRowState
@@ -223,6 +227,7 @@ fun HomeScreen(
     val inContent = focusedIndex > 0
     val barScroll = parseBarScroll(prefs.pref("bar.scroll", "pinned"))
     var inBar by remember { mutableStateOf(false) }
+    var barHeld by remember { mutableStateOf(false) } // inBar, but also while the bar sleeps: the wallpaper stays full screen
     val bar = barState(focusedIndex, inBar, parseBarHome(prefs.pref("bar.home", "expanded")), barScroll)
     // Pinned: the compact island floats at the top while the rows scroll, so the keyline sits as if docked plus the island's top margin.
     val pinned = barScroll == BarScroll.Pinned && inContent
@@ -240,11 +245,14 @@ fun HomeScreen(
     if (inContent && !inBar) LaunchedEffect(Ambient.color) { ScreenColors.publish(screenOwner, listOf(Ambient.color)) }
     else SideEffect { ScreenColors.clear(screenOwner) }
     val channelOn = rememberMusicChannel().value
+    // Fades the wallpaper out over the news once the hold is over; it stays composed (not focusable) until the fade is done.
+    val channelFade = animateFloatAsState(if (channelOn) 1f else 0f, tween(CHANNEL_FADE_MS, easing = CrushMotion.Ease), label = "channel-fade")
+    val channelStage = channelOn || channelFade.value > 0.01f
     val channelFocus = remember { mutableStateOf(false) }
     val channelReq = remember { FocusRequester() }
     val barReq = remember { FocusRequester() }
     // Full screen while the channel or the bar has focus; on the apps row the channel steps back so the row is in view.
-    val grow = animateFloatAsState(if (channelOn && (channelFocus.value || inBar)) 1f else 0f, CrushMotion.snap(), label = "channel-grow")
+    val grow = animateFloatAsState(if (channelOn && (channelFocus.value || inBar || barHeld)) 1f else 0f, CrushMotion.snap(), label = "channel-grow")
     var menuApp by remember { mutableStateOf<Pair<AppEntry, String>?>(null) } // the app and the row it was opened from
     var moving by remember { mutableStateOf<String?>(null) } // "row|package" of the tile in its moving state
     val moveLock = remember { Mutex() } // one move at a time, each on the stored list the last one wrote
@@ -285,6 +293,12 @@ fun HomeScreen(
         rowsNow.value.firstOrNull()?.let { r ->
             if (runCatching { startOf(r.id).requester.requestFocus() }.isSuccess) {
                 delay(WARM_MS)
+                // The next two rows as well (each composed and its images decoded once focus nears it): a cold start's first browse
+                // otherwise pays for building and uploading them mid-move.
+                for (next in rowsNow.value.drop(1).take(2)) {
+                    if (runCatching { startOf(next.id).requester.requestFocus() }.isFailure) break
+                    delay(WARM_NEXT_MS)
+                }
                 // Back to the top first: the apps row scrolled out of the list meanwhile, and a request to a row that is not there
                 // does nothing (focus stayed on the content card, and OK then opened it).
                 for (n in 0 until 60) { try { listState.scrollToItem(0); break } catch (e: CancellationException) { ensureActive(); awaitFrame() } }
@@ -329,7 +343,15 @@ fun HomeScreen(
         if (channelOn) { awaitFrame(); awaitFrame(); runCatching { channelReq.requestFocus() } }
     }
     // Music starting while Home rests on the apps row: the channel takes the screen and the focus.
-    LaunchedEffect(channelOn) { if (channelOn && focusedIndex == 0 && !inBar) { awaitFrame(); runCatching { channelReq.requestFocus() } } }
+    // Gone, it reports no focus change: clear the flag, or music coming back would first fill the screen for a stale focus.
+    // Paused: the wallpaper stays a while (the channel's hold), but the apps row comes up at once instead of waiting it out.
+    val playingNow by remember { Music.nowPlaying.map { it?.isPlaying == true }.distinctUntilChanged() }.collectAsState(false)
+    val pausedOut = remember { BooleanArray(1) } // the pause moved focus: play again (still there) gives the screen back to the wallpaper
+    LaunchedEffect(playingNow) {
+        if (!playingNow && channelFocus.value) { pausedOut[0] = true; runCatching { firstFavorite.requestFocus() } }
+        else if (playingNow && pausedOut[0]) { pausedOut[0] = false; if (channelOn && focusedIndex == 0 && !inBar) runCatching { channelReq.requestFocus() } }
+    }
+    LaunchedEffect(channelOn) { if (!channelOn) channelFocus.value = false; if (channelOn && focusedIndex == 0 && !inBar) { awaitFrame(); runCatching { channelReq.requestFocus() } } }
     // Where every tile is, to find the focused one's slot once it is gone (hidden, unfavourited, uninstalled).
     // Detected while composing: by the time effects run, Compose has already parked focus somewhere else.
     val layout = remember(sections, rows, feedOn) {
@@ -390,7 +412,7 @@ fun HomeScreen(
                     barOpen = true
                 } else Modifier).onFocusChanged { if (it.hasFocus) focusedRow = key }
                     .onGloballyPositioned { start.top.floatValue = it.positionInRoot().y }
-                    .graphicsLayer { alpha = dim.value },
+                    .graphicsLayer { alpha = dim.value; compositingStrategy = CompositingStrategy.ModulateAlpha }, // dim each draw: no offscreen pass per row and frame
             ) {
                 Column { content(start) }
                 // In the margin, level with the middle of the first item.
@@ -413,11 +435,12 @@ fun HomeScreen(
             val screenHeight = this@BoxWithConstraints.constraints.maxHeight
             val barReserve = BarReserve * barScale(LocalSizes.current.textScale) // the bar grows with the text size
             val reserve = with(LocalDensity.current) { barReserve.roundToPx() }
-            Box(Modifier.fillMaxWidth().then(if (channelOn) Modifier else Modifier.clipToBounds()).drawWithContent {
+            val normalArea = screenHeight * OpenAreaFraction + reserve
+            Box(Modifier.fillMaxWidth().then(if (channelStage) Modifier else Modifier.clipToBounds()).drawWithContent {
                 drawContent()
                 // On the apps row the wallpaper runs on under the rows: a dark gradient behind the row keeps it readable.
                 // Tied to the area's own fade: once the rows take over (open -> 0) it is gone, never a band with an edge.
-                val a = if (channelOn) (1f - grow.value) * open.value else 0f
+                val a = if (channelStage) (1f - grow.value) * open.value * channelFade.value else 0f
                 if (a > 0.01f) {
                     val top = size.height - AppsScrimRise.toPx()
                     drawRect(
@@ -428,9 +451,9 @@ fun HomeScreen(
             }.layout { m, c ->
                 // With the music channel the area is the whole screen and the rows wait below the fold. On the apps row the slot
                 // shrinks so the row comes into view, but the wallpaper keeps its full size and only drifts up at half the rows' pace.
-                val normal = screenHeight * OpenAreaFraction + reserve
+                val normal = normalArea
                 val slot = normal + (screenHeight - normal) * grow.value
-                if (channelOn) {
+                if (channelStage) {
                     val p = m.measure(Constraints.fixed(c.maxWidth, screenHeight))
                     layout(p.width, (slot * open.value).roundToInt()) { p.place(0, -((screenHeight - slot) * ChannelParallax).roundToInt()) }
                 } else {
@@ -438,10 +461,19 @@ fun HomeScreen(
                     layout(p.width, (slot * open.value).roundToInt()) { p.place(0, 0) }
                 }
             }.graphicsLayer { alpha = open.value }) {
-                Box(Modifier.padding(top = if (channelOn) 0.dp else barReserve)) { // the channel runs edge to edge, under the bar
+                Box {
                     val lost: () -> Unit = { scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } } }
-                    if (channelOn) CompositionLocalProvider(com.crushlauncher.media.LocalAnimate provides channelSeen) { MusicChannel(focusable = !inContent, onLost = lost, requester = channelReq, onFocus = { channelFocus.value = it }, onDown = { runCatching { firstFavorite.requestFocus() } }, onUp = { runCatching { barReq.requestFocus() } }, feather = { 1f - grow.value }) }
-                    else OpenArea(articles, { areaFocused.value = it }, { reading.value = it }, focusable = !inContent, onLost = lost)
+                    // The news in its own slot-sized layer: in place from the first frame of the fade, whatever size the channel layer has.
+                    if (!channelOn) Box(Modifier.fillMaxWidth().clipToBounds().layout { m, c ->
+                        val p = m.measure(Constraints.fixed(c.maxWidth, normalArea.roundToInt()))
+                        layout(p.width, p.height) { p.place(0, 0) }
+                    }.padding(top = barReserve)) {
+                        OpenArea(articles, { areaFocused.value = it }, { reading.value = it }, focusable = !inContent, onLost = lost)
+                    }
+                    // The channel runs edge to edge, under the bar, and fades out on top of the news.
+                    if (channelStage) Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (channelOn) 1f else channelFade.value }) {
+                        CompositionLocalProvider(com.crushlauncher.media.LocalAnimate provides channelSeen) { MusicChannel(focusable = channelOn && !inContent, onLost = lost, requester = channelReq, onFocus = { channelFocus.value = it }, onDown = { runCatching { firstFavorite.requestFocus() } }, onUp = { runCatching { barReq.requestFocus() } }, feather = { 1f - grow.value }) }
+                    }
                 }
             }
             // The one bottom glow: a zero-height sibling between the open area and the rows that draws up over the whole screen, so it sits
@@ -570,10 +602,23 @@ fun HomeScreen(
                         Spacer(Modifier.height(6.dp)) // extra air to the next content row (the list spacing stays put for the apps row)
                     }
                 }
+                item(key = "add-row", contentType = "add") {
+                    // A quiet tile after the last row; it is a row of its own for the keyline scroll (rowKeys ends with it).
+                    CrushCard(
+                        onClick = { onOpenSection("rows/add") },
+                        modifier = Modifier.padding(start = CrushDims.ScreenPadding).width(150.dp).height(44.dp)
+                            .onFocusChanged { if (it.hasFocus) { focusedRow = "add-row"; Ambient.color = CrushColors.Accent } },
+                        glow = CrushColors.Accent,
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("+ Add row", fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1)
+                        }
+                    }
+                }
             } }
         }
         // One quiet glass island: time and weather | music | tickers | actions. Expanded at home, docked or hidden further down.
-        LiveBar(bar, barScroll, showLiveStrip, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart), barReq) { if (channelOn) channelReq else firstFavorite }
+        LiveBar(bar, barScroll, showLiveStrip, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart), barReq, onFocusHeld = { barHeld = it }) { if (channelOn) channelReq else firstFavorite }
         }
         menuRow?.let { info ->
             RowMenu(

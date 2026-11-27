@@ -51,7 +51,8 @@ data class SettingsSection(val id: String, val title: String, val content: @Comp
 internal fun resolveSection(id: String?): Pair<String?, String?> = when (id) {
     null -> null to null
     "livestrip", "apps" -> "home" to null
-    "tickers", "rows", "feed" -> "home" to id
+    "tickers", "rows", "rows/add", "feed" -> "home" to id
+    "updates" -> "system" to null
     "city" -> "home" to "city"
     "appearance" -> "look" to null
     "spotify" -> "music" to null
@@ -70,6 +71,9 @@ fun SettingsScreen(
     val initial = sections.indexOfFirst { it.id == sectionId }.coerceAtLeast(0)
     var selected by remember { mutableIntStateOf(initial) }
     var inContent by remember { mutableStateOf(false) }
+    var subs by remember { mutableIntStateOf(0) } // open sub-screens; they nest (Rows > Add row)
+    val subOpen = subs > 0
+    val scroll = rememberScrollState()
     var pendingSub by remember { mutableStateOf(initialSub) } // opens once, only for the section that was asked for
     val titles = remember(sections.size) { List(sections.size) { FocusRequester() } }
     val content = remember { FocusRequester() }
@@ -79,6 +83,8 @@ fun SettingsScreen(
     // Registered later, so it wins while focus is in the content pane (a sub-screen's own handler wins over this one).
     BackHandler(enabled = inContent) { runCatching { titles[index].requestFocus() } }
     LaunchedEffect(index) { if (index != initial) pendingSub = null }
+    // A new page starts at its title; BACK's focus restore scrolls to the row you left, after this.
+    LaunchedEffect(index, subs) { scroll.scrollTo(0) }
     LaunchedEffect(Unit) {
         awaitFrame()
         runCatching { if (initialSub != null) content.requestFocus() else titles[initial].requestFocus() }
@@ -110,14 +116,20 @@ fun SettingsScreen(
                         .focusRequester(content)
                         .focusProperties { exit = { if (it == FocusDirection.Left) titles[index] else FocusRequester.Default } }
                         .focusGroup()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scroll)
                         .padding(CrushSpace.M),
                 ) {
                     key(index) {
                         // Re-entering from the rail returns to the row you left; per section, so a stale pinned row never outlives its page.
                         Box(Modifier.focusRestorer()) {
-                            CompositionLocalProvider(LocalInitialSub provides (if (index == initial) pendingSub else null)) {
-                                sections.getOrNull(index)?.content?.invoke()
+                            CompositionLocalProvider(
+                                LocalInitialSub provides (if (index == initial) pendingSub else null),
+                                LocalSubOpen provides { subs += if (it) 1 else -1 },
+                            ) {
+                                Column {
+                                    if (!subOpen) sections.getOrNull(index)?.let { SectionTitle(it.title) }
+                                    sections.getOrNull(index)?.content?.invoke()
+                                }
                             }
                         }
                     }

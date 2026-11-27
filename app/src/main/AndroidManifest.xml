@@ -41,6 +41,9 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.Crush">
 
+        <!-- Lets the system profiler sample release builds (simpleperf, Perfetto); no effect for users. -->
+        <profileable android:shell="true" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -1,8 +1,11 @@
 package com.crushlauncher.media.viz
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -122,9 +125,11 @@ function onYouTubeIframeAPIReady(){
 </script><script src="https://www.youtube.com/iframe_api"></script></body></html>
 """
 
-private class Bridge(val view: WebView, val ids: List<String>, val onShown: (Boolean) -> Unit) {
+private class Bridge(val view: WebView, val ids: List<String>) {
+    @Volatile var onShown: (Boolean) -> Unit = {}
+    @Volatile var shown = false // the page's last word, for a channel that takes the page over while it plays
     /** The picture shows only while it plays clean: none of YouTube's overlays (title, logo, pause mark, spinner) are ever seen. */
-    @JavascriptInterface fun show(on: Boolean) { view.post { onShown(on) } }
+    @JavascriptInterface fun show(on: Boolean) { shown = on; view.post { onShown(on) } }
     @JavascriptInterface fun log(s: String) { android.util.Log.i("CrushTube", s) }
     @JavascriptInterface fun info(title: String, channel: String) { TubeCaption.info.value = title.takeIf { it.isNotBlank() }?.let { it to channel } }
     @JavascriptInterface fun at(i: Int, s: Int) { TubeResume.ids = ids; TubeResume.at = i; TubeResume.sec = s; TubeResume.time = SystemClock.elapsedRealtime() }
@@ -137,7 +142,7 @@ private class QuietWebView(context: Context) : WebView(context) {
     override fun dispatchKeyEvent(event: android.view.KeyEvent) = false
 }
 
-private fun tubeView(context: Context, ids: List<String>, onShown: (Boolean) -> Unit): WebView = QuietWebView(context).apply {
+private fun tubeView(context: Context, ids: List<String>, bridge: (Bridge) -> Unit): WebView = QuietWebView(context).apply {
     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     setBackgroundColor(Color.BLACK)
     isFocusable = false; isFocusableInTouchMode = false // the remote never lands in the page
@@ -150,7 +155,7 @@ private fun tubeView(context: Context, ids: List<String>, onShown: (Boolean) -> 
     webChromeClient = object : WebChromeClient() {
         override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean = true // the page's console is noise; the player's errors reach logcat through Crush.log
     }
-    addJavascriptInterface(Bridge(this, ids, onShown), "Crush")
+    addJavascriptInterface(Bridge(this, ids).also(bridge), "Crush")
     val resume = TubeResume.fresh(ids)
     val at = if (resume) TubeResume.at.coerceIn(0, ids.lastIndex) else ids.indices.random()
     val start = if (resume) TubeResume.sec else (120..900).random() // fresh: a few minutes in, past any intro
@@ -158,13 +163,55 @@ private fun tubeView(context: Context, ids: List<String>, onShown: (Boolean) -> 
     loadDataWithBaseURL(TUBE_ORIGIN, page(ids, at, start), "text/html", "utf-8", null)
 }
 
+/**
+ * The page outlives its channel for a while (music paused, the channel gone): back within [KEEP_PLAYING_MS] it is still playing,
+ * so it shows at once; within [KEEP_MS] it is at least loaded. Later it is destroyed and the next channel loads afresh.
+ */
+private object TubeKeep {
+    private val main = Handler(Looper.getMainLooper())
+    private var parked: Pair<WebView, Bridge>? = null
+    private val pause = Runnable {
+        parked?.let { (v, b) ->
+            b.shown = false
+            v.evaluateJavascript("want=false;shown=false;fresh=true;clearTimeout(showT);window.player&&player.pauseVideo()", null)
+            v.onPause(); (v.parent as? ViewGroup)?.removeView(v)
+        }
+    }
+    private val drop = Runnable { parked?.first?.let { (it.parent as? ViewGroup)?.removeView(it); it.loadUrl("about:blank"); it.destroy() }; parked = null }
+
+    fun take(context: Context, ids: List<String>): Pair<WebView, Bridge>? {
+        main.removeCallbacks(pause); main.removeCallbacks(drop)
+        val p = parked ?: return null
+        parked = null
+        if (p.first.context === context && p.second.ids == ids) return p
+        (p.first.parent as? ViewGroup)?.removeView(p.first); p.first.loadUrl("about:blank"); p.first.destroy() // another list, or a new activity
+        return null
+    }
+
+    fun park(page: Pair<WebView, Bridge>) {
+        take(page.first.context, emptyList()) // one parked page at most
+        page.second.onShown = {}
+        parked = page
+        // Behind Home, still in the window: off screen a WebView pauses its video, and YouTube's pause screen would show on return.
+        val v = page.first
+        (v.parent as? ViewGroup)?.removeView(v)
+        ((v.context as? Activity)?.window?.decorView as? ViewGroup)?.addView(v, 0)
+        main.postDelayed(pause, KEEP_PLAYING_MS); main.postDelayed(drop, KEEP_MS)
+    }
+}
+
+private const val KEEP_PLAYING_MS = 60_000L
+private const val KEEP_MS = 10 * 60_000L
+
 /** A YouTube wallpaper ("Night walks", "Ryan Celsius"): [videos] in turn, playing only while the app is in front and the channel is on screen. */
 @Composable
 fun YouTubeWallViz(videos: List<String>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    var shown by remember { mutableStateOf(false) }
-    val view = remember { tubeView(context, videos) { shown = it } }
+    val page = remember { TubeKeep.take(context, videos) ?: run { var b: Bridge? = null; tubeView(context, videos) { b = it } to b!! } }
+    val view = page.first
+    var shown by remember { mutableStateOf(page.second.shown) }
+    page.second.onShown = { shown = it }
     val visible = LocalAnimate.current
     val state = remember { booleanArrayOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED), true, false) } // in front, seen, running
     fun apply() {
@@ -183,13 +230,13 @@ fun YouTubeWallViz(videos: List<String>, modifier: Modifier = Modifier) {
             if (e == Lifecycle.Event.ON_STOP) { state[0] = false; apply() } else if (e == Lifecycle.Event.ON_START) { state[0] = true; apply() }
         }
         owner.lifecycle.addObserver(obs)
-        onDispose { owner.lifecycle.removeObserver(obs); view.loadUrl("about:blank"); view.destroy() }
+        onDispose { owner.lifecycle.removeObserver(obs); TubeKeep.park(page) }
     }
     SideEffect { state[1] = visible; apply() }
     // The picture shows only while it plays clean, under a black veil otherwise (a Compose layer: cheap to fade).
     val veil by animateFloatAsState(if (shown) 0f else 1f, tween(if (shown) 800 else 250), label = "tube-veil")
     Box(modifier.sampleScreenColors(visible && shown)) {
-        AndroidView({ view }, Modifier.fillMaxSize())
+        AndroidView({ (view.parent as? ViewGroup)?.removeView(view); view }, Modifier.fillMaxSize()) // a taken-over page still sits in its old holder
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = veil }.background(androidx.compose.ui.graphics.Color.Black))
         if (!shown && visible) TubeLoading(Modifier.align(Alignment.Center))
     }

@@ -8,8 +8,6 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -21,24 +19,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.crushlauncher.apps.ConfirmDialog
 import com.crushlauncher.data.Prefs
+import com.crushlauncher.media.viz.DIM_CHOICES
+import com.crushlauncher.media.viz.K_DIM
+import com.crushlauncher.media.viz.Visualizers
 import com.crushlauncher.ui.settings.ActionRow
-import com.crushlauncher.ui.settings.ChoiceRow
-import com.crushlauncher.ui.settings.GroupLabel
 import com.crushlauncher.ui.settings.Note
 import com.crushlauncher.ui.settings.PrefChoice
+import com.crushlauncher.ui.settings.PrefSegmented
+import com.crushlauncher.ui.settings.SegmentedRow
+import com.crushlauncher.ui.settings.SettingsGroup
 import com.crushlauncher.ui.settings.SwitchRow
 import com.crushlauncher.ui.settings.ToggleRow
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val SOURCES = listOf(MusicSource.Device to "Any app on this TV", MusicSource.Off to "None", MusicSource.Spotify to "Advanced: Spotify account")
+// Same key as K_VIZ, which is private in ui/home/MusicChannel.kt: the chosen wallpaper id.
+private const val K_VIZ = "music.channel.viz"
 
 internal fun hasListenerAccess(context: Context): Boolean =
     NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
@@ -51,7 +53,7 @@ internal fun openNotificationAccess(context: Context): Boolean = try {
     false
 }
 
-/** Settings section; the settings pane scrolls, so this does not. The strip pill switch lives under Home. */
+/** Settings section; the settings pane scrolls, so this does not. */
 @Composable
 fun MusicSettings() {
     MusicActive()
@@ -77,37 +79,51 @@ fun MusicSettings() {
         if (granted) scope.launch { prefs.setString("music.reactive", "true") }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        val at = SOURCES.indexOfFirst { it.first == source }.coerceAtLeast(0)
-        ChoiceRow("Source", SOURCES[at].second, { Music.setSource(SOURCES[(at + 1) % SOURCES.size].first) }, Modifier.focusRequester(sourceRow),
+    val music = remember { prefs.string("music.channel", "true") }.collectAsState("true").value == "true"
+    val sources = listOf(MusicSource.Device, MusicSource.Spotify, MusicSource.Off) // Off last: LEFT/RIGHT between the others never lands on it
+    val wallpapers = remember { Visualizers.all.map { it.name to it.id } }
+
+    SettingsGroup(null) {
+        SegmentedRow("Source", listOf("Any app", "Spotify", "Off"), sources.indexOf(source), { Music.setSource(sources[it]) }, Modifier.focusRequester(sourceRow),
             description = when (source) {
                 MusicSource.Off -> "No music card or glow."
-                MusicSource.Spotify -> "Needs Spotify Premium, linked from a computer."
-                MusicSource.Device -> "YouTube, the Spotify app, Stremio and others. No account needed."
+                MusicSource.Spotify -> "Needs Premium, linked from a computer."
+                MusicSource.Device -> "YouTube, Spotify, Stremio and others. No account."
             })
         when (source) {
             MusicSource.Device -> when {
-                access -> Note("Can see what is playing. Notifications are not read.")
-                noScreen -> Note("To show music from any app, this TV needs a one-time setting from a computer (see the setup guide in the README).")
+                access -> Note("Can see what's playing")
+                noScreen -> Note("This TV needs a one-time setting from a computer. See the setup guide in the README.")
                 else -> ActionRow(
                     "Allow access to see what's playing", { noScreen = !openNotificationAccess(context) }, // some TV builds ship without this screen
                     description = "Only what is playing and the play, pause, next and previous keys.",
                 )
             }
-            MusicSource.Spotify -> {
-                GroupLabel("Advanced")
-                when (val l = link) {
-                    Link.NotLinked -> Note("Spotify is not linked. Link it from a computer; the steps are in the setup guide in the README.")
-                    else -> ActionRow(
-                        "Spotify", { confirmUnlink = true },
-                        value = if (l is Link.Error) "Linked, but: ${l.message}" else "Linked" + (account?.let { " as $it" } ?: ""),
-                        description = np?.deviceName?.let { "Last device: $it. OK to unlink." } ?: "OK to unlink.", chevron = false,
-                    )
-                }
+            MusicSource.Spotify -> when (val l = link) {
+                Link.NotLinked -> Note("Spotify is not linked. Link it from a computer; see the setup guide in the README.")
+                else -> ActionRow(
+                    "Spotify", { confirmUnlink = true },
+                    value = if (l is Link.Error) "Linked, but: ${l.message}" else "Linked" + (account?.let { " as $it" } ?: ""),
+                    description = np?.deviceName?.let { "Last device: $it. OK to unlink." } ?: "OK to unlink.", chevron = false,
+                )
             }
             MusicSource.Off -> {}
         }
-        if (source != MusicSource.Off) {
+    }
+
+    if (source != MusicSource.Off) {
+        SettingsGroup("On Home") {
+            SwitchRow("music.channel", "Music wallpaper", "A video or visual wallpaper above the rows while music plays.")
+            if (music) {
+                PrefChoice("Wallpaper", K_VIZ, wallpapers) // default 0 = first, same as the channel default "magazine"
+                PrefSegmented("Dim", K_DIM, DIM_CHOICES.map { (if (it.first == "Medium") "Med" else it.first) to it.second }, "low")
+            }
+            SwitchRow("music.tintBackdrop", "Bottom glow", "A soft glow along the bottom of Home that moves with the music.")
+            if (glow) PrefChoice("Glow strength", "music.glowSensitivity", GLOW_SENSITIVITY, default = 1)
+            SwitchRow("music.showWidget", "Music card", "The now-playing card in the top bar.")
+            if (!stripOn) Note("Turn on Widgets in Home \u203a Top bar to see it.")
+        }
+        SettingsGroup("Sound") {
             ToggleRow("Sound-reactive visuals", reactive, {
                 val granted = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 when {
@@ -115,13 +131,9 @@ fun MusicSettings() {
                     granted -> scope.launch { prefs.setString("music.reactive", "true") }
                     else -> permission.launch(Manifest.permission.RECORD_AUDIO)
                 }
-            }, description = "Android calls this the microphone permission. No audio is recorded.")
+            }, description = "Uses the microphone permission only to read the sound playing on the TV. Nothing is recorded.")
             if (denied && !reactive) Note("Permission denied")
             if (reactive && fallback) Note("Sound data unavailable on this device, using tempo instead")
-            SwitchRow("music.tintBackdrop", "Album-colour glow", "A glow along the bottom of Home that moves with the music.")
-            if (glow) PrefChoice("Glow sensitivity", "music.glowSensitivity", GLOW_SENSITIVITY, default = 1)
-            SwitchRow("music.channel", "Music channel", "Show the wallpaper channel above the rows while music plays")
-            if (stripOn) SwitchRow("music.showWidget", "Music card", "The now-playing card in the top bar.") // the card only exists inside the live strip
         }
     }
 

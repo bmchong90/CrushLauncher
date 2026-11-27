@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import com.crushlauncher.ui.theme.pingPongMarquee
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
@@ -168,7 +169,7 @@ fun TimeWeatherWidget() {
         if (f != null) {
             val feels = f.feelsLike?.let { "Feels ${it.roundToInt()}°" }.orEmpty()
             val rain = f.rainPct?.takeIf { it > 0 }?.let { "Rain $it%" }
-            Text(listOfNotNull(feels.takeIf { it.isNotEmpty() }, rain).joinToString(" · "), Modifier.stripExtra(strip).onLine(StripGrid.Line4).pingPongMarquee(), style = CrushType.Tabular, fontSize = 11.sp, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis) // tertiary
+            Text(listOfNotNull(feels.takeIf { it.isNotEmpty() }, rain).joinToString(" · "), Modifier.stripExtra(strip).onLine(StripGrid.Line4).pingPongMarquee(CrushType.Tabular.copy(fontSize = 11.sp), CrushColors.TextDim.copy(alpha = 0.45f)), style = CrushType.Tabular, fontSize = 11.sp, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis) // tertiary
         }
         }) { items, c ->
             val main = items[0].measure(c.copy(minWidth = 0))

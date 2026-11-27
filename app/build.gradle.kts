@@ -73,6 +73,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.tvprovider)
     implementation(libs.zxing.core)
+    implementation(libs.androidx.profileinstaller)
 
     testImplementation(libs.junit)
 }

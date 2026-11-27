@@ -39,6 +39,12 @@ class MainActivity : ComponentActivity() {
     private var homeTick by mutableIntStateOf(0)
     private var settingsSection by mutableStateOf<String?>(null)
 
+    // Media keys reach the window first (not consumed here, they go on to the playing app); Spotify's state is polled, so ask it now.
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_UP && event.keyCode in MEDIA_KEYS) com.crushlauncher.media.Spotify.nudge()
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -116,3 +122,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+private val MEDIA_KEYS = setOf(
+    android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE,
+    android.view.KeyEvent.KEYCODE_MEDIA_NEXT, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+)

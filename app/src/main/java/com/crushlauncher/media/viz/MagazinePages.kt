@@ -1,6 +1,6 @@
 package com.crushlauncher.media.viz
 
-/** The setting's untouched value; it means "play the default list". */
+/** The first of the built-in issues. */
 internal const val DEFAULT_ISSUE = "https://driftmagarchive.com/drift-tengoku/2006-11/"
 internal val DEFAULT_ISSUES = listOf(
     DEFAULT_ISSUE,
@@ -24,15 +24,9 @@ private const val SITE = "https://driftmagarchive.com"
 private val PAGE = Regex("""/media/issues/([^"'\s<>?]+?)/pages/(\d+)\.webp(?:\?release=([^"'\s<>&]+))?""")
 private val PAGE_LINK = Regex("""/page-(\d+)/""")
 
-/** Issues to play, in order and looping: the default five, or just the one the user set. */
-internal fun issuePlaylist(setting: String) = if (setting.isBlank() || setting == DEFAULT_ISSUE) DEFAULT_ISSUES else listOf(setting)
-
 /** Left and right page of spread [index] when read right to left: the cover alone on the left, then the earlier page on the right and the next on the left. */
 internal fun sides(spread: List<Int>, index: Int): Pair<Int?, Int?> =
     if (index == 0) spread.firstOrNull() to null else spread.getOrNull(1) to spread.firstOrNull()
-
-/** Only the archive's own pages are fetched: the setting is free text. */
-internal fun isIssueUrl(url: String) = Regex("""^https://(www\.)?driftmagarchive\.com/\S+$""").matches(url.trim())
 
 /**
  * Absolute URLs of every page image of the issue, in page order, or empty when the HTML has no page image.

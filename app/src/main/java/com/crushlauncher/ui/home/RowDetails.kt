@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import coil.size.Scale
 import coil.request.ImageRequest
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -111,7 +112,7 @@ private fun DetailsBlock(active: Boolean, shape: DetailShape, top: Dp, details: 
                 val h = (p.height * open.value).roundToInt()
                 layout(p.width, h) { p.place(0, 0) }
             }
-            .graphicsLayer { alpha = open.value }
+            .graphicsLayer { alpha = open.value; compositingStrategy = CompositingStrategy.ModulateAlpha } // no offscreen pass while it opens
             .height(height).padding(start = CrushDims.ScreenPadding, top = top),
     ) {
         Row(Modifier.fillMaxWidth(0.6f), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(CrushSpace.S + 2.dp)) {
