@@ -62,7 +62,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -239,7 +242,7 @@ private fun VizStage(id: String, modifier: Modifier = Modifier) {
  * OK acts, DOWN goes straight to the apps row and UP to the bar. The chip is the entry point and OK on it steps to the next wallpaper.
  */
 @Composable
-fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequester, onFocus: (Boolean) -> Unit, onDown: () -> Unit, onUp: () -> Unit = {}) {
+fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequester, onFocus: (Boolean) -> Unit, onDown: () -> Unit, onUp: () -> Unit = {}, feather: () -> Float = { 0f }) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
@@ -281,8 +284,18 @@ fun MusicChannel(focusable: Boolean, onLost: () -> Unit, requester: FocusRequest
     // While faded the controls are not stops (a focused one keeps focus); with focusable off none is.
     val hidden = !focusable || faded
     Box(Modifier.fillMaxSize().then(keys)) {
-        // The wallpaper as it is, edge to edge: no fade into the page, no dimming (the Dimmer control does that, when asked).
-        if (!full) VizStage(vizId, Modifier.fillMaxSize())
+        // The wallpaper as it is, edge to edge: no dimming (the Dimmer control does that, when asked). Only as it steps back for
+        // the apps row ([feather] 0 -> 1) does its lower edge, now on screen, melt into the page instead of ending in a line.
+        if (!full) VizStage(vizId, Modifier.fillMaxSize()
+            .graphicsLayer { compositingStrategy = if (feather() > 0.01f) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
+            .drawWithContent {
+                drawContent()
+                val f = feather().coerceIn(0f, 1f)
+                if (f > 0.01f) drawRect(
+                    Brush.verticalGradient(0f to Color.Black, *SoftFade.map { (x, c) -> x to Color.Black.copy(alpha = 1f - (1f - c.alpha) * f) }.toTypedArray(), 1f to Color.Black.copy(alpha = 1f - f)),
+                    blendMode = BlendMode.DstIn,
+                )
+            })
         // Soft scrim, so the text never sits on bare art.
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.55f).graphicsLayer { alpha = overlay }
             .background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Black.copy(alpha = 0.5f), 1f to Color.Black.copy(alpha = 0.7f)))) // to the bottom edge: a band that faded out again read as a dark spot

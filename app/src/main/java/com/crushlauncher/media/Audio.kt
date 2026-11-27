@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
 private const val TAG = "Audio"
 private const val FRAME_MS = 16L // ~60 a second: the least delay between a hit and the picture
 private const val SILENT_MS = 4_000L
+private const val PROBE_BATCH = 16
 private const val SEARCH_AGAIN_MS = 20_000L // no session with sound found: tempo for this long, then search again
 private val SILENT_BANDS = List(BAR_BANDS) { 0f }
 
@@ -104,34 +105,33 @@ object Audio {
         // Newest and oldest alternately: a player made just now sits near the top, one kept since its app started near the bottom.
         val ids = (9 until top step 8).toList()
         val order = sequence { var lo = 0; var hi = ids.lastIndex; while (lo <= hi) { yield(ids[hi]); if (lo < hi) yield(ids[lo]); hi--; lo++ } }
-        for (id in order) {
-            tries++
-            if (sessionHasSound(id)) { Log.i(TAG, "levels: capturing session $id (found in $tries tries, ${android.os.SystemClock.elapsedRealtime() - start} ms)"); return id }
+        // In batches: a new capture needs ~150 ms before it delivers data, so the candidates are listened to together.
+        for (batch in order.chunked(PROBE_BATCH)) {
+            tries += batch.size
+            heardIn(batch)?.let { id -> Log.i(TAG, "levels: capturing session $id (found in $tries tries, ${android.os.SystemClock.elapsedRealtime() - start} ms)"); return id }
         }
         Log.w(TAG, "levels: no session with sound below $top ($tries tries, ${android.os.SystemClock.elapsedRealtime() - start} ms)")
         return null
     }
 
-    private suspend fun sessionHasSound(id: Int): Boolean {
-        val v = try { Visualizer(id) } catch (e: Exception) { return false } // no such session, or not allowed
-        return try {
-            v.captureSize = Visualizer.getCaptureSizeRange()[0]
-            v.enabled = true
-            val buf = ByteArray(v.captureSize)
-            var heard = false
-            for (i in 0 until 2) {
-                delay(40)
-                if (v.getFft(buf) == Visualizer.SUCCESS && buf.any { kotlin.math.abs(it.toInt()) > 2 }) { heard = true; break }
+    /** The first of [ids] whose session plays sound within ~250 ms, or null. */
+    private suspend fun heardIn(ids: List<Int>): Int? {
+        val vs = ids.mapNotNull { id ->
+            try { id to Visualizer(id).apply { captureSize = Visualizer.getCaptureSizeRange()[0]; enabled = true } } catch (e: Exception) { null } // no such session, or not allowed
+        }
+        try {
+            val buf = ByteArray(Visualizer.getCaptureSizeRange()[0])
+            for (i in 0 until 5) {
+                delay(50)
+                for ((id, v) in vs) if (v.getFft(buf) == Visualizer.SUCCESS && buf.any { kotlin.math.abs(it.toInt()) > 2 }) return id
             }
-            heard
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            false
+            return null
         } finally {
-            runCatching { v.enabled = false; v.release() }
+            vs.forEach { (_, v) -> runCatching { v.enabled = false; v.release() } }
         }
     }
+
+    private suspend fun sessionHasSound(id: Int): Boolean = heardIn(listOf(id)) == id
 
     /** Taps [session] (0: the whole output mix). Returns false when capture failed or stayed silent; never returns while it works. */
     private suspend fun real(session: Int): Boolean {

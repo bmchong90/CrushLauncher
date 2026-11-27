@@ -273,13 +273,16 @@ fun HomeScreen(
     val appsUp = rememberUpdatedState(apps.isNotEmpty()) // the app list has loaded (favorites may still be empty: the row then holds All apps)
     val musicReady = Music.ready.collectAsState()
     val musicNow = Music.nowPlaying.collectAsState()
+    // Read at the end of the curtain, not at its start: the rows and the music state arrive meanwhile.
+    val rowsNow = rememberUpdatedState(rows)
+    val channelOnNow = rememberUpdatedState(channelOn)
     if (curtainOn) LaunchedEffect(Unit) {
         withTimeoutOrNull(CURTAIN_MAX_MS) {
             snapshotFlow { appsUp.value && listState.layoutInfo.visibleItemsInfo.isNotEmpty() && (musicReady.value || musicNow.value != null) }.first { it }
         }
         // Shader warm-up, hidden by the curtain: one trip into the first content row and back. Otherwise the first DOWN after a
         // cold start froze ~200 ms while the GPU compiled the shaders of the focused card, its details and the rows' fade.
-        rows.firstOrNull()?.let { r ->
+        rowsNow.value.firstOrNull()?.let { r ->
             if (runCatching { startOf(r.id).requester.requestFocus() }.isSuccess) {
                 delay(WARM_MS)
                 // Back to the top first: the apps row scrolled out of the list meanwhile, and a request to a row that is not there
@@ -287,7 +290,8 @@ fun HomeScreen(
                 for (n in 0 until 60) { try { listState.scrollToItem(0); break } catch (e: CancellationException) { ensureActive(); awaitFrame() } }
                 awaitFrame()
                 runCatching { firstFavorite.requestFocus() }
-                if (channelOn) { awaitFrame(); awaitFrame(); runCatching { channelReq.requestFocus() } }
+                // The channel becomes a focus stop a few frames after the apps row has focus: ask until it has taken it.
+                if (channelOnNow.value) for (n in 0 until 12) { awaitFrame(); if (channelFocus.value) break; runCatching { channelReq.requestFocus() } }
                 delay(WARM_BACK_MS)
             }
         }
@@ -436,7 +440,7 @@ fun HomeScreen(
             }.graphicsLayer { alpha = open.value }) {
                 Box(Modifier.padding(top = if (channelOn) 0.dp else barReserve)) { // the channel runs edge to edge, under the bar
                     val lost: () -> Unit = { scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } } }
-                    if (channelOn) CompositionLocalProvider(com.crushlauncher.media.LocalAnimate provides channelSeen) { MusicChannel(focusable = !inContent, onLost = lost, requester = channelReq, onFocus = { channelFocus.value = it }, onDown = { runCatching { firstFavorite.requestFocus() } }, onUp = { runCatching { barReq.requestFocus() } }) }
+                    if (channelOn) CompositionLocalProvider(com.crushlauncher.media.LocalAnimate provides channelSeen) { MusicChannel(focusable = !inContent, onLost = lost, requester = channelReq, onFocus = { channelFocus.value = it }, onDown = { runCatching { firstFavorite.requestFocus() } }, onUp = { runCatching { barReq.requestFocus() } }, feather = { 1f - grow.value }) }
                     else OpenArea(articles, { areaFocused.value = it }, { reading.value = it }, focusable = !inContent, onLost = lost)
                 }
             }
