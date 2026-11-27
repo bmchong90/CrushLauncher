@@ -201,7 +201,7 @@ private fun Bars(playing: Boolean, color: Color) {
         val real = if (k > 0f) glow?.bars() else null
         val t = glow?.time?.value ?: 0f
         for (i in 0 until BARS) {
-            val level = if (real != null) (real[i] * 1.4f).coerceIn(0f, 1f) else 0.25f + 0.75f * (0.5f + 0.5f * sin(t * (2.6f - i * 0.45f) + i * 1.7f))
+            val level = if (real != null) (real[i] * 1.1f).coerceIn(0f, 1f) else 0.25f + 0.75f * (0.5f + 0.5f * sin(t * (2.6f - i * 0.45f) + i * 1.7f))
             val h = w + (size.height - w) * level * k // a dot in silence, the slot's height at most
             drawRoundRect(color, Offset(i * 2 * w, size.height - h), Size(w, h), CornerRadius(w / 2))
         }

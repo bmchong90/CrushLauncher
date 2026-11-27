@@ -232,7 +232,12 @@ class MusicGlow(
 
     /** Per-bar heights 0..1 from real capture (once per clock tick), or null while the levels carry no spectrum (tempo fallback). */
     fun bars(): FloatArray? {
-        val b = raw().bands
+        // From the tilt-corrected, auto-gained spectrum (as the bottom glow), four of its bands per bar, the strongest of each:
+        // raw band energy put nearly all of music's weight in the lowest bar, so only the left one moved.
+        val l = raw()
+        val sp = l.spectrum
+        val per = SPECTRUM_BANDS / BAR_BANDS
+        val b = if (sp.size == SPECTRUM_BANDS) List(BAR_BANDS) { g -> (0 until per).maxOf { sp[g * per + it] } } else l.bands
         if (b.size != BAR_BANDS) return null
         val t = time.value
         if (lastBar >= 0f && t != lastBar) for (i in 0 until BAR_BANDS) bar[i] = barFollow(bar[i], b[i], t - lastBar)

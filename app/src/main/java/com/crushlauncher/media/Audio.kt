@@ -15,12 +15,15 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "Audio"
 private const val FRAME_MS = 16L // ~60 a second: the least delay between a hit and the picture
 private const val SILENT_MS = 4_000L
+private const val SEARCH_AGAIN_MS = 20_000L // no session with sound found: tempo for this long, then search again
 private val SILENT_BANDS = List(BAR_BANDS) { 0f }
 
 /**
@@ -63,8 +66,15 @@ object Audio {
                     // Silent mix: on a TV that encodes its output (surround), music bypasses the mix. Its own session still taps.
                     // Remembered for this process, with the session found, so the next start goes straight there (~1 s, not ~9 s).
                     mixSilent = true
-                    val s = lastSession.takeIf { it > 0 && sessionHasSound(it) } ?: findPlayingSession(app)
-                    if (s != null) { lastSession = s; real(s) }
+                    while (true) {
+                        val s = coroutineScope {
+                            val tempo = launch { synthetic() } // the glow keeps moving while the sessions are searched
+                            (lastSession.takeIf { it > 0 && sessionHasSound(it) } ?: findPlayingSession(app)).also { tempo.cancel() }
+                        }
+                        if (s != null) { lastSession = s; real(s) } // returns when that session goes quiet (next track, new player)
+                        _fallback.value = true
+                        withTimeoutOrNull(SEARCH_AGAIN_MS) { synthetic() } // the tempo meanwhile, then look again
+                    }
                 }
                 _fallback.value = r
                 synthetic()
@@ -91,7 +101,10 @@ object Audio {
         val top = (app.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager).generateAudioSessionId()
         val start = android.os.SystemClock.elapsedRealtime()
         var tries = 0
-        for (id in 9 until top step 8) {
+        // Newest and oldest alternately: a player made just now sits near the top, one kept since its app started near the bottom.
+        val ids = (9 until top step 8).toList()
+        val order = sequence { var lo = 0; var hi = ids.lastIndex; while (lo <= hi) { yield(ids[hi]); if (lo < hi) yield(ids[lo]); hi--; lo++ } }
+        for (id in order) {
             tries++
             if (sessionHasSound(id)) { Log.i(TAG, "levels: capturing session $id (found in $tries tries, ${android.os.SystemClock.elapsedRealtime() - start} ms)"); return id }
         }
@@ -106,8 +119,8 @@ object Audio {
             v.enabled = true
             val buf = ByteArray(v.captureSize)
             var heard = false
-            for (i in 0 until 3) {
-                delay(50)
+            for (i in 0 until 2) {
+                delay(40)
                 if (v.getFft(buf) == Visualizer.SUCCESS && buf.any { kotlin.math.abs(it.toInt()) > 2 }) { heard = true; break }
             }
             heard
