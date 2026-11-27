@@ -39,7 +39,6 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     val recents: StateFlow<List<String>> = prefs.recents.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val appRows: StateFlow<List<AppRow>> = prefs.appRows.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val showRecents: StateFlow<Boolean> = flag("home.showRecents")
-    val showLiveStrip: StateFlow<Boolean> = flag("home.showLiveStrip")
     val wallpaper: StateFlow<String> =
         prefs.string("wallpaper.value", DefaultWallpaper).stateIn(viewModelScope, SharingStarted.Eagerly, DefaultWallpaper)
 

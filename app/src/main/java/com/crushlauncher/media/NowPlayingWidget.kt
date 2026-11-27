@@ -6,6 +6,9 @@ import androidx.compose.ui.graphics.luminance
 import kotlin.math.sin
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +37,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.crushlauncher.ui.theme.pingPongMarquee
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -107,7 +113,7 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit, width: Dp = NowPlayingWidth, titl
     val palette by Music.palette.collectAsState()
     val barColor = remember(palette) { palette.maxByOrNull { it.luminance() }?.takeIf { it.luminance() > 0.3f } ?: Color.White.copy(alpha = 0.9f) } // brightest palette colour, white if the palette is dark
     // Paused: the bars go grey and the progress row dims, crossfading with play.
-    val rest by animateFloatAsState(if (s != null && !s.isPlaying) 1f else 0f, CrushMotion.fade(), label = "paused")
+    val rest by animateFloatAsState(if (idle || (s != null && !s.isPlaying)) 1f else 0f, CrushMotion.fade(), label = "paused") // idle is drawn as a paused card
     val art = rememberTinyArt(if (glass) s?.artUrl else null)
     Box {
     // Own layer behind the group; as tall as the visible part of the bar (compact lines 1-2, or all four lines when expanded).
@@ -132,49 +138,71 @@ fun NowPlayingWidget(onOpenPlayer: () -> Unit, width: Dp = NowPlayingWidth, titl
                 Box(Modifier.height(StripGrid.Line4.height))
             }
         } else {
-            StripStop("music", onOpenPlayer) { lit ->
+            // Lines 3-4. Idle: inside the stop, so the whole card is one focus area.
+            val playStop = remember { FocusRequester() }
+            val extra = @Composable {
+                // The stop above pads 6 dp below its two lines; pulling this up by that puts lines 3-4 on the grid.
+                if (s != null || idle) Column(Modifier.stripExtra(strip).offset(y = (-6).dp)) {
+                    val b = StripGrid.Line3.height
+                    // The equalizer sits at the end of the controls' row, so the title above gets the full width.
+                    Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val playing = s?.isPlaying == true
+                        if (idle) IdleTransport(b, groupFocused && !strip.asleep) else {
+                            StripIcon("music.prev", CrushIcons.Previous, "Previous", Music::previous, track = false, size = b)
+                            StripIcon("music.play", if (playing) CrushIcons.Pause else CrushIcons.Play, if (playing) "Pause" else "Play", Music::toggle, track = false, size = b, modifier = Modifier.focusRequester(playStop))
+                            StripIcon("music.next", CrushIcons.Next, "Next", Music::next, track = false, size = b)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Bars(playing, androidx.compose.ui.graphics.lerp(barColor, CrushColors.TextDim.copy(alpha = 0.5f), rest))
+                    }
+                    // Lifted 4 dp so the times keep 12 dp to the card's bottom edge.
+                    Row(Modifier.offset(y = (-4).dp).padding(horizontal = 8.dp).fillMaxWidth().height(StripGrid.Line4.height).graphicsLayer { alpha = 1f - 0.5f * rest }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (idle || (s != null && s.durationMs > 0)) {
+                            val dur = s?.durationMs ?: 0L
+                            Text(formatTime(position), style = CrushType.Tabular, fontSize = TimeSize, color = CrushColors.TextDim, maxLines = 1)
+                            Box(Modifier.weight(1f).height(2.dp).background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(1.dp))) {
+                                Box(Modifier.fillMaxHeight().fillMaxWidth((if (dur > 0) position.toFloat() / dur else 0f).coerceIn(0f, 1f)).background(androidx.compose.ui.graphics.lerp(CrushColors.Accent, CrushColors.TextDim, rest), RoundedCornerShape(1.dp))) // grey while paused
+                            }
+                            Text(if (idle) "--:--" else formatTime(dur), style = CrushType.Tabular, fontSize = TimeSize, color = CrushColors.TextDim, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            // Idle: the same card at rest with placeholder content; OK anywhere plays. Padded inside so lines 3-4 keep their place.
+            StripStop("music", if (idle) Music::toggle else onOpenPlayer, if (s != null) Modifier.focusProperties { down = playStop } else Modifier, padding = if (idle) 0.dp else 8.dp) { lit -> // DOWN from the title lands on play, not previous
                 // Focused: a small full-screen mark in the card's top right says OK opens the player; the title always leaves room for it.
                 val mark by animateFloatAsState(if (lit) 1f else 0f, CrushMotion.fade(150), label = "full-mark")
-                Icon(CrushIcons.Fullscreen, "Open player", Modifier.align(Alignment.TopEnd).onLineCentered(StripGrid.Line1).size(12.dp).graphicsLayer { alpha = mark }, tint = CrushColors.TextDim)
-                val titleColor = if (s == null) CrushColors.TextDim else CrushColors.Text
-                Row(Modifier.fillMaxWidth().height(StripGrid.Compact), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(30.dp).clip(CrushFocus.TileShape).background(Color.White.copy(alpha = 0.06f))) {
+                if (!idle) Icon(CrushIcons.Fullscreen, "Open player", Modifier.align(Alignment.TopEnd).onLineCentered(StripGrid.Line1).size(12.dp).graphicsLayer { alpha = mark }, tint = CrushColors.TextDim)
+                val titleColor = if (s == null && !idle) CrushColors.TextDim else CrushColors.Text
+                Column {
+                Row(Modifier.then(if (idle) Modifier.padding(horizontal = 8.dp, vertical = 6.dp) else Modifier).fillMaxWidth().height(StripGrid.Compact), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(30.dp).clip(CrushFocus.TileShape).background(if (idle) Brush.verticalGradient(listOf(CrushColors.SurfaceHigh, CrushColors.Surface)) else SolidColor(Color.White.copy(alpha = 0.06f)))) {
                         s?.artUrl?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                             ?: Icon(CrushIcons.Note, null, Modifier.align(Alignment.Center).size(18.dp), tint = CrushColors.TextDim)
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(s?.title ?: if (idle) "Spotify" else "Nothing playing", Modifier.onLine(StripGrid.Line1).padding(end = 16.dp).pingPongMarquee(TextStyle(fontSize = titleSize, fontWeight = FontWeight.Medium), titleColor), fontSize = titleSize, fontWeight = FontWeight.Medium, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s?.title ?: "Nothing playing", Modifier.onLine(StripGrid.Line1).padding(end = 16.dp).pingPongMarquee(TextStyle(fontSize = titleSize, fontWeight = FontWeight.Medium), titleColor), fontSize = titleSize, fontWeight = FontWeight.Medium, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(s?.artists ?: if (idle) "Press play to start" else "", Modifier.onLine(StripGrid.Line2).pingPongMarquee(TextStyle(fontSize = CrushType.Caption), CrushColors.TextDim), fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-            }
-            // The stop above pads 6 dp below its two lines; pulling this up by that puts lines 3-4 on the grid.
-            if (s != null || idle) Column(Modifier.stripExtra(strip).offset(y = (-6).dp)) {
-                val b = StripGrid.Line3.height
-                // The equalizer sits at the end of the controls' row, so the title above gets the full width.
-                Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val playing = s?.isPlaying == true
-                    // Previous and next need an active device, so the idle card has play only.
-                    if (s != null) StripIcon("music.prev", CrushIcons.Previous, "Previous", Music::previous, track = false, size = b)
-                    StripIcon("music.play", if (playing) CrushIcons.Pause else CrushIcons.Play, if (playing) "Pause" else "Play", Music::toggle, track = false, size = b)
-                    if (s != null) StripIcon("music.next", CrushIcons.Next, "Next", Music::next, track = false, size = b)
-                    Spacer(Modifier.weight(1f))
-                    if (s != null) Bars(playing, androidx.compose.ui.graphics.lerp(barColor, CrushColors.TextDim.copy(alpha = 0.5f), rest))
-                }
-                // Lifted 4 dp so the times keep 12 dp to the card's bottom edge.
-                Row(Modifier.offset(y = (-4).dp).padding(horizontal = 8.dp).fillMaxWidth().height(StripGrid.Line4.height).graphicsLayer { alpha = 1f - 0.5f * rest }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (s != null && s.durationMs > 0) {
-                        Text(formatTime(position), style = CrushType.Tabular, fontSize = TimeSize, color = CrushColors.TextDim, maxLines = 1)
-                        Box(Modifier.weight(1f).height(2.dp).background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(1.dp))) {
-                            Box(Modifier.fillMaxHeight().fillMaxWidth((position.toFloat() / s.durationMs).coerceIn(0f, 1f)).background(androidx.compose.ui.graphics.lerp(CrushColors.Accent, CrushColors.TextDim, rest), RoundedCornerShape(1.dp))) // grey while paused
-                        }
-                        Text(formatTime(s.durationMs), style = CrushType.Tabular, fontSize = TimeSize, color = CrushColors.TextDim, maxLines = 1)
-                    }
+                if (idle) extra()
                 }
             }
+            if (!idle) extra()
         }
     }
     }
+}
+
+/** The paused card's transport row for the idle card: dim previous and next (nothing to skip), play lights up with the card's focus. */
+@Composable
+private fun IdleTransport(size: Dp, lit: Boolean) {
+    val fill by animateColorAsState(if (lit) CrushColors.Text else Color.Transparent, CrushMotion.fade(150), label = "idle-play")
+    val glyph by animateColorAsState(if (lit) CrushColors.Background else CrushColors.Text, CrushMotion.fade(150), label = "idle-glyph")
+    val scale by animateFloatAsState(if (lit) 1.08f else 1f, CrushMotion.fade(150), label = "idle-scale")
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) { Icon(CrushIcons.Previous, null, Modifier.size(size * 0.55f), tint = CrushColors.Text.copy(alpha = 0.35f)) }
+    Box(Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }.background(fill, CircleShape), contentAlignment = Alignment.Center) { Icon(CrushIcons.Play, "Play music", Modifier.size(size * 0.55f), tint = glyph) }
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) { Icon(CrushIcons.Next, null, Modifier.size(size * 0.55f), tint = CrushColors.Text.copy(alpha = 0.35f)) }
 }
 
 /** The group's width in the bar. */

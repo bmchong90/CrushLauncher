@@ -125,7 +125,7 @@ fun parseDevices(body: String): List<Device> =
         )
     }
 
-private fun nameMatches(a: String, b: String): Boolean {
+internal fun nameMatches(a: String, b: String): Boolean {
     val x = a.trim().lowercase()
     val y = b.trim().lowercase()
     return x.length >= 3 && y.length >= 3 && (x.contains(y) || y.contains(x))

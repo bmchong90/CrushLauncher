@@ -28,6 +28,7 @@ import com.crushlauncher.media.viz.DIM_CHOICES
 import com.crushlauncher.media.viz.K_DIM
 import com.crushlauncher.media.viz.Visualizers
 import com.crushlauncher.ui.settings.ActionRow
+import com.crushlauncher.ui.settings.GroupDivider
 import com.crushlauncher.ui.settings.Note
 import com.crushlauncher.ui.settings.PrefChoice
 import com.crushlauncher.ui.settings.PrefSegmented
@@ -69,7 +70,6 @@ fun MusicSettings() {
     var noScreen by remember { mutableStateOf(false) }
     val fallback by Audio.usingFallback.collectAsState()
     val reactive = prefs.string("music.reactive", "false").collectAsState("false").value == "true"
-    val stripOn = prefs.string("home.showLiveStrip", "true").collectAsState("true").value == "true"
     val glow = remember { prefs.string("music.tintBackdrop", "true") }.collectAsState("true").value == "true"
     var confirmUnlink by remember { mutableStateOf(false) }
     val sourceRow = remember { FocusRequester() }
@@ -81,7 +81,7 @@ fun MusicSettings() {
 
     val music = remember { prefs.string("music.channel", "true") }.collectAsState("true").value == "true"
     val sources = listOf(MusicSource.Device, MusicSource.Spotify, MusicSource.Off) // Off last: LEFT/RIGHT between the others never lands on it
-    val wallpapers = remember { Visualizers.all.map { it.name to it.id } }
+    val wallpapers = remember { Visualizers.all.map { (if (it.id == "all") "\u2605 ${it.name}" else it.name) to it.id } }
 
     SettingsGroup(null) {
         SegmentedRow("Source", listOf("Any app", "Spotify", "Off"), sources.indexOf(source), { Music.setSource(sources[it]) }, Modifier.focusRequester(sourceRow),
@@ -118,10 +118,11 @@ fun MusicSettings() {
                 PrefChoice("Wallpaper", K_VIZ, wallpapers) // default 0 = first, same as the channel default "magazine"
                 PrefSegmented("Dim", K_DIM, DIM_CHOICES.map { (if (it.first == "Medium") "Med" else it.first) to it.second }, "low")
             }
+            GroupDivider()
             SwitchRow("music.tintBackdrop", "Bottom glow", "A soft glow along the bottom of Home that moves with the music.")
             if (glow) PrefChoice("Glow strength", "music.glowSensitivity", GLOW_SENSITIVITY, default = 1)
+            GroupDivider()
             SwitchRow("music.showWidget", "Music card", "The now-playing card in the top bar.")
-            if (!stripOn) Note("Turn on Widgets in Home \u203a Top bar to see it.")
         }
         SettingsGroup("Sound") {
             ToggleRow("Sound-reactive visuals", reactive, {

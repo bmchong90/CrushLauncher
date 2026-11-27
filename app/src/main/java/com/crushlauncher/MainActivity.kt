@@ -56,7 +56,6 @@ class MainActivity : ComponentActivity() {
                 val recents by vm.recents.collectAsStateWithLifecycle()
                 val appRows by vm.appRows.collectAsStateWithLifecycle()
                 val showRecents by vm.showRecents.collectAsStateWithLifecycle()
-                val showLiveStrip by vm.showLiveStrip.collectAsStateWithLifecycle()
                 val wallpaper by vm.wallpaper.collectAsStateWithLifecycle()
                 // null until the pref is read: draw nothing rather than flash Home before setup.
                 val setupDone by remember { Prefs(this@MainActivity).string("setup.done", "") }.collectAsStateWithLifecycle(null)
@@ -86,7 +85,6 @@ class MainActivity : ComponentActivity() {
                             rows = rows,
                             wallpaper = wallpaper,
                             showRecents = showRecents,
-                            showLiveStrip = showLiveStrip,
                             onLaunch = vm::launch,
                             onOpenAllApps = { screen = Screen.AllApps },
                             onOpenSettings = { settingsSection = null; screen = Screen.Settings },

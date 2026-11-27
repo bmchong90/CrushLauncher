@@ -74,6 +74,9 @@ object Spotify {
     private const val API = "https://api.spotify.com/v1"
     private const val TOKEN_URL = "https://accounts.spotify.com/api/token"
     private const val POLL_MS = 5_000L
+    private const val FROZEN_MS = 5_000L // position unchanged this long while "playing" = a dead device
+    private const val RESCUE_GAP_MS = 60_000L // at most once a minute, so it never fights a deliberate choice
+    private const val PLAY_CHECK_MS = 2_500L // long enough for Spotify to report the play, short enough to feel like one press
     private const val PICKER_EVERY_MS = 300_000L
     private const val REFUSED_BACKOFF_MS = 300_000L
     private val APP_PACKAGES = listOf("com.spotify.tv.android", "com.spotify.music")
@@ -236,7 +239,7 @@ object Spotify {
             200 -> {
                 _link.value = Link.Linked
                 val s = parsePlayer(r.body, now())
-                if (s == null) idle() else _nowPlaying.value = withIsrc(s)
+                if (s == null) idle() else { _nowPlaying.value = withIsrc(s); rescueFrozen(s) }
             }
             // Nothing active: keep the last track on screen, paused, so it can still be resumed.
             204 -> { _link.value = Link.Linked; idle() }
@@ -246,6 +249,25 @@ object Spotify {
     }
 
     private fun idle() = _nowPlaying.update { it?.copy(isPlaying = false) }
+
+    private var frozenAt = -1L
+    private var frozenSince = 0L
+    private var lastRescue = 0L
+
+    /**
+     * Spotify sometimes moves playback to this TV's own Cast entry ("Chromecast"), which reports playing with the position stuck
+     * and stays silent. A real remote device keeps advancing, so only a frozen one elsewhere is moved back to this TV.
+     */
+    private suspend fun rescueFrozen(s: NowPlayingState) {
+        val name = s.deviceName
+        if (!s.isPlaying || name == null || tvHints().any { nameMatches(name, it) }) { frozenAt = -1; return }
+        if (s.positionMs != frozenAt) { frozenAt = s.positionMs; frozenSince = now(); return }
+        if (now() - frozenSince < FROZEN_MS || now() - lastRescue < RESCUE_GAP_MS) return
+        val here = devices().firstOrNull { d -> tvHints().any { nameMatches(d.name, it) } } ?: return
+        lastRescue = now(); frozenAt = -1
+        Log.i(TAG, "playback stuck on another device; moving it to this TV")
+        playOn(here, null, null)
+    }
 
     private suspend fun withIsrc(s: NowPlayingState): NowPlayingState {
         if (s.isrc != null || s.isEpisode) return s.copy(isrc = s.isrc ?: "")
@@ -341,9 +363,28 @@ object Spotify {
 
     private suspend fun play(contextUri: String?) {
         val body = contextUri?.let { buildJsonObject { put("context_uri", it) }.toString() }
+        // Pressed on this TV: play here. The account's active device can be a Cast entry that cannot play (seen after a restart:
+        // "Chromecast" took the play, reported playing, and stayed silent).
+        val here = devices().firstOrNull { d -> tvHints().any { nameMatches(d.name, it) } }
+        if (here != null && !here.isActive) { playOn(here, contextUri, body); return }
         val r = send("PUT", "/me/player/play", body) ?: return
-        if (r.code != 404) return // 404 = no active device
+        if (r.code == 404) { playHere(contextUri, body); return } // 404 = no active device
+        if (r.code !in 200..299) return
+        // Accepted is not playing: after a TV restart Spotify sends it to a dead Cast entry for this TV and it stops at once.
+        delay(PLAY_CHECK_MS)
+        poll()
+        if (_nowPlaying.value?.isPlaying != true) playHere(contextUri, body)
+    }
+
+    /** Plays on this TV's own Spotify, opening the app when it is not a Connect device yet, then comes back to Crush. */
+    private suspend fun playHere(contextUri: String?, body: String?) {
+        launched = false
         val device = findOrLaunchDevice() ?: return
+        playOn(device, contextUri, body)
+        if (launched) { delay(1_200); backToCrush() } // Spotify only had to wake up; the user stays on Home
+    }
+
+    private suspend fun playOn(device: Device, contextUri: String?, body: String?) {
         if (contextUri == null) {
             send("PUT", "/me/player", buildJsonObject { put("device_ids", buildJsonArray { add(device.id) }); put("play", true) }.toString())
         } else {
@@ -351,13 +392,24 @@ object Spotify {
         }
     }
 
+    private fun tvHints() = listOfNotNull(Build.MODEL, Build.DEVICE, Settings.Global.getString(app.contentResolver, "device_name"))
+
+    private var launched = false
+
+    private fun backToCrush() {
+        val pm = app.packageManager
+        val home = pm.getLeanbackLaunchIntentForPackage(app.packageName) ?: pm.getLaunchIntentForPackage(app.packageName) ?: return
+        try { app.startActivity(home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) } catch (e: Exception) { Log.w(TAG, "back to Crush failed") }
+    }
+
     private suspend fun devices(): List<Device> =
         api("GET", "/me/player/devices")?.takeIf { it.code == 200 }?.let { parseDevices(it.body) }.orEmpty()
 
     private suspend fun findOrLaunchDevice(): Device? {
-        val hints = listOfNotNull(Build.MODEL, Build.DEVICE, Settings.Global.getString(app.contentResolver, "device_name"))
+        val hints = tvHints()
         chooseDevice(devices(), hints)?.let { return it }
         if (!launchSpotifyApp()) { notice("The Spotify app is not installed on this device"); return null }
+        launched = true
         repeat(10) { // about 15 s for the app to register as a Connect device
             delay(1_500)
             chooseDevice(devices(), hints)?.let { return it }

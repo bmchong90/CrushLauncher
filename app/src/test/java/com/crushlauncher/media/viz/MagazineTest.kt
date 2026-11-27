@@ -95,7 +95,8 @@ class MagazineTest {
 
     @Test fun visualizerStepWraps() {
         assertEquals("drive", Visualizers.step("magazine", 1).id)
-        assertEquals("aurora", Visualizers.step("magazine", -1).id)
+        assertEquals("all", Visualizers.step("magazine", -1).id)
+        assertEquals("aurora", Visualizers.step("all", -1).id)
         assertEquals("magazine", Visualizers.byId("gone").id)
     }
 

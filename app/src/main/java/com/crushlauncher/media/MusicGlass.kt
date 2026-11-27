@@ -220,6 +220,8 @@ class MusicGlow(
     internal val haloOwn = FloatArray(HALO_POINTS)
     internal var haloLast = -1f
     internal var haloEnv = 0f
+    internal val wisps = Wisps()
+    internal val strands = Strands()
     private var deg = 0f
     private var last = -1f
     private var hit = 0f
@@ -370,7 +372,7 @@ fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift:
     val inner = 14.dp.toPx(); val dens = density
     onDrawBehind {
         val f = glow.halo.value * fade()
-        if (f <= 0.003f || len <= 0f) return@onDrawBehind
+        if (f <= 0.003f || len <= 0f) { glow.wisps.reset(); glow.strands.reset(); return@onDrawBehind }
         val t = glow.time.value
         val dt = if (glow.haloLast < 0f) 1f else t - glow.haloLast
         glow.haloLast = t
@@ -400,6 +402,8 @@ fun Modifier.musicHalo(glow: MusicGlow, shape: Shape, fade: () -> Float, yShift:
         }
         translate(0f, yShift()) {
             drawContext.canvas.nativeCanvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, verts.size, verts, 0, null, 0, cols, 0, idx, 0, idx.size, paint)
+            if (WISPS_ON) glow.wisps.frame(this, f, glow, px, py, nx, ny, own, cx, cy, dens)
+            if (STRANDS_ON) glow.strands.frame(this, f, glow, px, py, nx, ny, own, cx, cy, dens)
         }
     }
 }
@@ -413,6 +417,20 @@ fun rememberTinyArt(url: String?): ImageBitmap? {
         val r = runCatching { context.imageLoader.execute(ImageRequest.Builder(context).data(url).size(16).allowHardware(false).build()).drawable }.getOrNull()
         (r as? BitmapDrawable)?.bitmap?.let { value = it.asImageBitmap() }
     }.value
+}
+
+private val lumaCache = java.util.WeakHashMap<ImageBitmap, Float>()
+
+/** Mean luma 0..1 of the (16 px) cover, computed once per bitmap; 0 without art. */
+private fun artLuma(art: ImageBitmap?): Float {
+    if (art == null) return 0f
+    return lumaCache.getOrPut(art) {
+        val px = IntArray(art.width * art.height)
+        art.readPixels(px)
+        var sum = 0f
+        for (c in px) sum += 0.299f * ((c shr 16) and 255) + 0.587f * ((c shr 8) and 255) + 0.114f * (c and 255)
+        if (px.isEmpty()) 0f else sum / (px.size * 255f)
+    }
 }
 
 /**
@@ -430,6 +448,7 @@ fun Modifier.musicGlass(glow: MusicGlow, art: ImageBitmap?, radius: Dp = 14.dp, 
         val g2 = softBrush(glow.art2.value)
         val arc = lerp(glow.art1.value, Color.White, 0.3f)
         val rims = glassRims(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)), lerp(Color.White, glow.art1.value, 0.6f), glow.live.value, 1.25f)
+        val extra = 0.3f * ((artLuma(art) - 0.5f) / 0.5f).coerceIn(0f, 1f) // bright art: darker scrim, for the text
         val dst = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
         onDrawBehind {
             val live = glow.live.value
@@ -442,7 +461,7 @@ fun Modifier.musicGlass(glow: MusicGlow, art: ImageBitmap?, radius: Dp = 14.dp, 
                 val cf = if (z > 0.001f) androidx.compose.ui.graphics.ColorFilter.colorMatrix(sat.apply { setToSaturation(1f - 0.7f * z) }) else null
                 drawImage(it, dstSize = dst, alpha = 0.35f * live * (1f - 0.5f * z), filterQuality = FilterQuality.Low, colorFilter = cf)
             }
-            drawRect(Color.Black.copy(alpha = 0.3f * live))
+            drawRect(Color.Black.copy(alpha = (0.3f + extra) * live))
             drawRect(glow.art1.value.copy(alpha = 0.07f * live * (1f - 0.5f * z))) // a little more tint than the bar around it
             val k = max(size.width, size.height) * (0.55f + 0.12f * l.bass) / 1000f
             val a = (0.1f + 0.08f * (0.5f * l.bass + 0.5f * l.beat)) * live * (1f - 0.5f * z)

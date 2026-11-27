@@ -196,7 +196,6 @@ fun HomeScreen(
     rows: List<ContentRow>,
     wallpaper: String,
     showRecents: Boolean,
-    showLiveStrip: Boolean,
     onLaunch: (AppEntry) -> Unit,
     onOpenAllApps: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -503,7 +502,7 @@ fun HomeScreen(
                     val active = rowActive(focusedRowState, section.id)
                     HomeRow(RowInfo(section.id, kind, section.title)) { start ->
                         val icons = when (prefs.pref("row.style.${section.id}", "")) { "icons" -> true; "cards" -> false; else -> globalIcons }
-                        RowTitle(section.title, active.value)
+                        RowTitle(section.title, active.value && !inBar && !barHeld && !channelFocus.value && !areaFocused.value) // the row stays "active" while focus is above it
                         LazyRow(
                             state = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(NestedCards) }),
                             modifier = Modifier.activeRow(active.value).focusRestorer(),
@@ -618,7 +617,7 @@ fun HomeScreen(
             } }
         }
         // One quiet glass island: time and weather | music | tickers | actions. Expanded at home, docked or hidden further down.
-        LiveBar(bar, barScroll, showLiveStrip, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart), barReq, onFocusHeld = { barHeld = it }) { if (channelOn) channelReq else firstFavorite }
+        LiveBar(bar, barScroll, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart), barReq, onFocusHeld = { barHeld = it }) { if (channelOn) channelReq else firstFavorite }
         }
         menuRow?.let { info ->
             RowMenu(

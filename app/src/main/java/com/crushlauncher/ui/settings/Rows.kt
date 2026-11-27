@@ -6,11 +6,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,6 +72,7 @@ private val RowShape = RoundedCornerShape(8.dp)
 private val FocusFill = Color.White.copy(alpha = 0.16f)
 private val CurrentFill = Color.White.copy(alpha = 0.07f)
 private val RowPad = 16.dp
+private val FaintText = CrushColors.TextDim.copy(alpha = 0.55f) // a hidden row, until it is focused
 
 @Composable
 internal fun RowBase(
@@ -97,9 +100,9 @@ internal fun RowBase(
 }
 
 @Composable
-private fun RowScope.Titles(title: String, description: String?, dim: Boolean = false) {
+private fun RowScope.Titles(title: String, description: String?, dim: Boolean = false, faint: Boolean = false) {
     Column(Modifier.weight(1f)) {
-        Text(title, fontSize = CrushType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (dim) CrushColors.TextDim else CrushColors.Text)
+        Text(title, fontSize = CrushType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (faint) FaintText else if (dim) CrushColors.TextDim else CrushColors.Text)
         description?.let { Text(it, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
@@ -115,7 +118,7 @@ internal fun ChoiceRow(title: String, value: String, onClick: () -> Unit, modifi
         Text(value, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1)
     }
 
-/** [value] sits before the arrow; [chevron] false for rows that act in place (Check for updates). */
+/** [value] sits before the arrow; [chevron] false for rows that act in place (Check for updates); [dim] marks a hidden row (fainter until focused). */
 @Composable
 internal fun ActionRow(
     title: String,
@@ -125,11 +128,21 @@ internal fun ActionRow(
     value: String? = null,
     chevron: Boolean = true,
     enabled: Boolean = true,
-) = RowBase(if (enabled) onClick else ({}), if (enabled) modifier else modifier.focusProperties { canFocus = false }) { // a disabled row is skipped by the D-pad
-    Titles(title, description, dim = !enabled)
-    value?.let { Text(it, fontSize = CrushType.Label, color = CrushColors.TextDim, maxLines = 1) }
-    if (chevron) Text("›", fontSize = CrushType.Label, color = CrushColors.TextDim)
+    dim: Boolean = false,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val faint = dim && !focused
+    RowBase(if (enabled) onClick else ({}), (if (enabled) modifier else modifier.focusProperties { canFocus = false }).onFocusChanged { focused = it.hasFocus }) { // a disabled row is skipped by the D-pad
+        Titles(title, description, dim = !enabled || dim, faint = faint)
+        value?.let { Text(it, fontSize = CrushType.Label, color = if (faint) FaintText else CrushColors.TextDim, maxLines = 1) }
+        if (chevron) Text("›", fontSize = CrushType.Label, color = if (faint) FaintText else CrushColors.TextDim)
+    }
 }
+
+/** A hairline between clusters of rows inside one [SettingsGroup], inset like the rows' text. */
+@Composable
+internal fun GroupDivider() =
+    Box(Modifier.fillMaxWidth().padding(horizontal = RowPad, vertical = 4.dp).height(1.dp).background(Color.White.copy(alpha = 0.07f)))
 
 @Composable
 internal fun GroupLabel(text: String, top: Dp = 20.dp) =
@@ -274,8 +287,8 @@ internal fun SubHost(nav: SubNav, sub: @Composable (String) -> Unit, main: @Comp
 }
 
 @Composable
-internal fun SubNav.Link(id: String, title: String, value: String? = null, description: String? = null) =
-    ActionRow(title, { open(id) }, Modifier.focusRequester(req(id)), description, value)
+internal fun SubNav.Link(id: String, title: String, value: String? = null, description: String? = null, dim: Boolean = false) =
+    ActionRow(title, { open(id) }, Modifier.focusRequester(req(id)), description, value, dim = dim)
 
 /** BACK steps out. [showTitle] false when a nested page below draws the heading instead. [back] is the page's content group: focusing it lands on the first row that is there, so rows that vanish can hand focus to it. */
 @Composable

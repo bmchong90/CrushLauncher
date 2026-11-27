@@ -13,6 +13,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.animation.Crossfade
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.crushlauncher.ui.theme.CrushMotion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -170,7 +178,8 @@ fun TickersWidget() {
     if (loaded.isEmpty()) return
     val strip = LocalStrip.current
     // One stop for the whole group: OK opens its settings. Shows as many tickers as fit in the width left over by the widgets before it.
-    StripStop("tickers", { strip.openSection("tickers") }) { TickerRow(loaded) }
+    val stack = remember { prefs.string("tickers.view", "ticker") }.collectAsState("ticker").value == "stack"
+    StripStop("tickers", { strip.openSection("tickers") }) { if (stack) StackRows(loaded) else TickerRow(loaded) }
 }
 
 private val ScrollSpeed = 24.dp // per second: slow enough to read, calm enough to ignore
@@ -224,6 +233,52 @@ private fun TickerRow(loaded: List<Pair<Ticker, Quote>>) {
             layout(c.maxWidth, h) {
                 listOf(a to 0, b to loop[0]).forEach { (ps, dx) ->
                     ps.forEachIndexed { i, p -> p.placeRelativeWithLayer(xs[i] + dx, 0) { translationX = -travelled.floatValue } }
+                }
+            }
+        }
+    }
+}
+
+private val StackLines = listOf(StripGrid.Line1, StripGrid.Line2, StripGrid.Line3, StripGrid.Line4)
+
+/**
+ * The compact view: one row per stock on the strip's line slots (symbol, price, change, 24h line in fixed columns, so it has a
+ * fixed width). Compact shows the two slots of the compact bar, expanded all four; more stocks than slots take turns every 5 s.
+ * Rows 3-4 fade in with the bar's extra lines. The timer is the only motion: nothing runs per frame.
+ */
+@Composable
+private fun StackRows(loaded: List<Pair<Ticker, Quote>>) {
+    val strip = LocalStrip.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val perPage = if (strip.expanded) StackLines.size else 2
+    var first by remember { mutableIntStateOf(0) }
+    LaunchedEffect(loaded.size, perPage, lifecycle) {
+        first = 0
+        if (loaded.size <= perPage) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) { delay(5000); first = (first + perPage) % loaded.size }
+        }
+    }
+    Crossfade(first, animationSpec = CrushMotion.fade(400), label = "stack-page") { start ->
+        Column {
+            StackLines.forEachIndexed { i, line ->
+                val item = if (i < perPage && i < loaded.size) loaded[(start + i) % loaded.size] else null
+                Row(
+                    Modifier.height(line.height).then(if (i >= 2) Modifier.stripExtra(strip) else Modifier),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (item != null) {
+                        val (t, q) = item
+                        val color = when {
+                            q.changePct == null -> CrushColors.TextDim
+                            q.changePct >= 0 -> CrushColors.Up
+                            else -> CrushColors.Down
+                        }
+                        Text(t.label, Modifier.width(40.dp), fontSize = 11.sp, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(formatPrice(q.price), Modifier.width(48.dp), style = CrushType.Tabular, fontSize = 11.sp, color = CrushColors.Text.copy(alpha = 0.92f), maxLines = 1, softWrap = false, textAlign = TextAlign.End)
+                        Text(q.changePct?.let(::formatPct) ?: "", Modifier.width(46.dp), style = CrushType.Tabular, fontSize = 11.sp, color = color.copy(alpha = 0.85f), maxLines = 1, softWrap = false, textAlign = TextAlign.End)
+                        if (q.line.size >= 2) Sparkline(q.line, color, Modifier.size(36.dp, 14.dp)) else Spacer(Modifier.width(36.dp))
+                    } else Spacer(Modifier.width(40.dp + 48.dp + 46.dp + 36.dp + 18.dp))
                 }
             }
         }

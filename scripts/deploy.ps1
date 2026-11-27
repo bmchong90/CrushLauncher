@@ -60,6 +60,9 @@ try {
     # every deploy (frames of 150-500 ms on the Shield). Compiling it all now makes the build smooth from its first launch.
     & $adb -s $target shell cmd package compile -m speed -f com.crushlauncher | Out-Null
     Write-Host "Compiled ahead of time."
+    # The install closes Crush; open it again so the restart is visibly deliberate.
+    & $adb -s $target shell am start -n com.crushlauncher/.MainActivity | Out-Null
+    Write-Host "Reopened Crush."
 }
 finally {
     Pop-Location

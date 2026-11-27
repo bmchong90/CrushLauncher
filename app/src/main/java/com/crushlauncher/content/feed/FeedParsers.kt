@@ -21,21 +21,39 @@ private const val MAX_SUMMARY = 300
 private const val MAX_ITEMS = 30
 
 private val tagRe = Regex("<[^>]*>")
-private val imgRe = Regex("""<img[^>]+src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+private val imgTagRe = Regex("""<img\b[^>]*>""", RegexOption.IGNORE_CASE)
+private val srcRe = Regex("""(?<![\w-])src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+private val sizeRe = Regex("""(?<![\w-])(?:width|height)\s*=\s*["']?(\d+)""", RegexOption.IGNORE_CASE)
 private val numEntity = Regex("&#(x?)([0-9a-fA-F]+);")
+private val metaRe = Regex("""<meta\b[^>]*>""", RegexOption.IGNORE_CASE)
+private val metaKeyRe = Regex("""(?:property|name)\s*=\s*["'](?:og:image(?::secure_url)?|twitter:image)["']""", RegexOption.IGNORE_CASE)
+private val metaContentRe = Regex("""content\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
+/** Images in an HTML fragment, in order; a width or height under 40 is a tracking pixel or an icon. */
+internal fun htmlImages(html: String): List<String> = imgTagRe.findAll(html).mapNotNull { m ->
+    val tag = m.value
+    if (sizeRe.findAll(tag).any { it.groupValues[1].toInt() < 40 }) return@mapNotNull null
+    srcRe.find(tag)?.groupValues?.get(1)?.let { unescape(it).trim() }
+}.toList()
+
+/** The page's og:image (or twitter:image), made absolute over https; null when there is none. */
+internal fun parseOgImage(html: String): String? = metaRe.findAll(html).firstNotNullOfOrNull { m ->
+    if (!metaKeyRe.containsMatchIn(m.value)) return@firstNotNullOfOrNull null
+    metaContentRe.find(m.value)?.groupValues?.get(1)?.let { unescape(it).trim() }
+        ?.let { if (it.startsWith("//")) "https:$it" else it }?.takeIf { it.startsWith("https://") }
+}
 
 /** Drops tags, decodes the common entities, collapses whitespace and trims to [max]. */
 internal fun cleanText(html: String, max: Int = MAX_SUMMARY): String {
-    var s = tagRe.replace(html, " ")
-    s = numEntity.replace(s) { m ->
-        val cp = m.groupValues[2].toIntOrNull(if (m.groupValues[1].isEmpty()) 10 else 16)
-        if (cp != null && cp in 1..0x10FFFF) String(Character.toChars(cp)) else " "
-    }
-    s = s.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
-        .replace("&apos;", "'").replace("&amp;", "&")
-    s = s.replace(Regex("\\s+"), " ").trim()
+    val s = unescape(tagRe.replace(html, " ")).replace(Regex("\\s+"), " ").trim()
     return if (s.length > max) s.take(max - 1).trimEnd() + "…" else s
 }
+
+/** The common HTML entities; &amp; last so "&amp;lt;" stays "&lt;". */
+internal fun unescape(text: String): String = numEntity.replace(text) { m ->
+    val cp = m.groupValues[2].toIntOrNull(if (m.groupValues[1].isEmpty()) 10 else 16)
+    if (cp != null && cp in 1..0x10FFFF) String(Character.toChars(cp)) else " "
+}.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 
 private fun parseDate(s: String?): Long {
     val t = s?.trim().orEmpty()
@@ -89,7 +107,7 @@ private fun entry(e: Element, sourceId: String, sourceName: String): FeedItem? {
     val rawTitle = cleanText(e.text("title") ?: "", 200)
     val (title, outlet) = if (link.startsWith("https://news.google.com/")) splitOutlet(rawTitle) else rawTitle to null
     if (title.isEmpty() || !isHttp(link)) return null
-    val rawBody = e.text("description", "summary", "content") ?: ""
+    val rawBody = e.text("description", "summary", "content", "content:encoded") ?: ""
     val images = buildList {
         e.descendants("media:content").forEach { m ->
             val type = m.getAttribute("type")
@@ -99,7 +117,7 @@ private fun entry(e: Element, sourceId: String, sourceName: String): FeedItem? {
         e.descendants("media:thumbnail").forEach { add(it.getAttribute("url")) }
         e.kids("enclosure").filter { it.getAttribute("type").startsWith("image") }.forEach { add(it.getAttribute("url")) }
         listOf("content:encoded", "description", "summary", "content").forEach { n ->
-            e.kids(n).forEach { b -> imgRe.findAll(b.textContent).forEach { add(it.groupValues[1]) } }
+            e.kids(n).forEach { b -> addAll(htmlImages(b.textContent)) }
         }
     }
     // hnrss gives a link dump and Google News repeats the headline; neither is a summary.

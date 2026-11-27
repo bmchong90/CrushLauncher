@@ -19,7 +19,7 @@ data class LiveWidget(val id: String, val content: @Composable () -> Unit)
 object LiveWidgets {
     val all: List<LiveWidget> = listOf(
         LiveWidget("timeweather") { TimeWeatherWidget() },
-        LiveWidget("nowplaying") { NowPlayingWidget(onOpenPlayer = PlayerNav::open, hug = !LocalStrip.current.tickers) },
+        LiveWidget("nowplaying") { NowPlayingWidget(onOpenPlayer = PlayerNav::open, hug = true) },
         LiveWidget("tickers") { TickersWidget() },
     )
 }

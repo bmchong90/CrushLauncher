@@ -114,6 +114,9 @@ private class Slot(context: Context, val onSize: () -> Unit) {
 }
 
 /** What the last deck had on screen when it was released (its clip, how far in, the clips queued after it), and when. */
+/** What the drive footage shows right now, for the channel's details corner. */
+internal object WallCaption { val place = kotlinx.coroutines.flow.MutableStateFlow<String?>(null) }
+
 private object WallResume {
     var clip: WallClip? = null
     var posMs = 0
@@ -216,12 +219,12 @@ private class Deck(context: Context) {
         }
         for (s in listOf(f, o)) if (s.state == S.PREPARING && now - s.since > PREPARE_TIMEOUT_MS) fail(s)
         if (f.state == S.READY && !f.started) {
-            f.mp?.start(); f.started = true
+            f.mp?.start(); f.started = true; WallCaption.place.value = f.clip?.place
             f.view.animate().alpha(1f).setDuration(if (quick) 250L else FADE_MS).start(); quick = false
         }
         val p = f.mp
         if (f.started && p != null && o.state == S.READY && (f.done || p.currentPosition >= handoverAt(p.duration))) {
-            o.mp?.start(); o.started = true
+            o.mp?.start(); o.started = true; WallCaption.place.value = o.clip?.place
             // Only the upper view fades, over the other at full strength, so the picture never dips towards dark mid-way.
             if (o === b) { o.view.animate().alpha(1f).setDuration(FADE_MS).withEndAction { f.view.alpha = 0f }.start() }
             else { o.view.alpha = 1f; f.view.animate().alpha(0f).setDuration(FADE_MS).start() }

@@ -128,7 +128,6 @@ fun HomeSettings(allApps: List<AppEntry>) {
     val hidden by prefs.hidden.collectAsState(emptySet())
     val favorites by prefs.favorites.collectAsState(emptyList())
     val city = prefs.string("weather.city", "").collectAsState("").value
-    val stripOn = prefs.string("home.showLiveStrip", "true").collectAsState("true").value == "true"
     val stocksOn = prefs.string("tickers.show", "true").collectAsState("true").value == "true"
     val scroll = prefs.string("bar.scroll", "pinned").collectAsState("pinned").value
     var clearing by remember { mutableStateOf(false) }
@@ -154,11 +153,13 @@ fun HomeSettings(allApps: List<AppEntry>) {
                         else -> "Stays as it is at the top."
                     },
                 )
-                SwitchRow("home.showLiveStrip", "Widgets", "Clock, weather, music and stocks in the top bar.")
-                if (stripOn) { // these only exist in the bar
-                    nav.Link("city", "City", city.ifBlank { "Not set" }, "Where the weather comes from.")
-                    SwitchRow("tickers.show", "Stocks", "Off: the bar shrinks to fit.")
-                    if (stocksOn) nav.Link("tickers", "Tickers", "$tickers", "The symbols shown.")
+                GroupDivider()
+                nav.Link("city", "City", city.ifBlank { "Not set" }, "Where the weather comes from.")
+                GroupDivider()
+                SwitchRow("tickers.show", "Stocks", "Off: the bar shrinks to fit.")
+                if (stocksOn) Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { // children of Stocks
+                    PrefSegmented("View", "tickers.view", listOf("Scrolling" to "ticker", "Stacked" to "stack"), "ticker", description = "Scrolling: one line that moves. Stacked: a short list, a stock per row.")
+                    nav.Link("tickers", "Tickers", "$tickers", "The symbols shown.")
                 }
             }
             SettingsGroup("Rows") {

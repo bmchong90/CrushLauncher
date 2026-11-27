@@ -170,7 +170,9 @@ class StripState {
     var inMusic = false
     /** No key for [IDLE_FADE_MS] with focus in the bar: the focused stop keeps focus but shows no highlight until the next key. */
     var asleep by mutableStateOf(false)
-    /** The tickers group is shown (pref `tickers.show`); off, the bar hugs its content and the music group widens to its title. */
+    /** Where DOWN out of the bar lands (the channel or the first row); set by LiveBar. */
+    var down: () -> FocusRequester = { FocusRequester.Default }
+    /** The tickers group is shown (pref `tickers.show`); off, only the music group and the buttons remain. */
     var tickers by mutableStateOf(true)
     internal var last: String? = null
     internal val stops = HashMap<String, FocusRequester>()
@@ -207,7 +209,10 @@ fun StripStop(
         onDispose { strip.stops.remove(id); if (strip.last == id) strip.last = null }
     }
     Box(
-        modifier.focusProperties { canFocus = strip.focusable && (!expandedOnly || strip.expanded || strip.asleep) && (track || (strip.inMusic && (strip.expanded || strip.asleep))) } // asleep: the bar shrinks, but its focused stop keeps focus
+        modifier.focusProperties {
+            canFocus = strip.focusable && (!expandedOnly || strip.expanded || strip.asleep) && (track || (strip.inMusic && (strip.expanded || strip.asleep))) // asleep: the bar shrinks, but its focused stop keeps focus
+            if (!track) down = strip.down() // the music card's bottom row leaves the bar, not via the wallpaper button beside it
+        }
             .drawBehind {
                 val h = if (grows) lerp((StripGrid.Compact + StopPad * 2).toPx(), size.height, strip.grow.value) else size.height
                 drawRoundRect(fill, size = Size(size.width, h), cornerRadius = CornerRadius(16.dp.toPx()))
@@ -222,8 +227,8 @@ fun StripStop(
 
 /** A round icon stop. [quiet] (All apps, Settings): a small dim glyph that only lights up on focus. [badge]: a small accent dot. */
 @Composable
-fun StripIcon(id: String, icon: ImageVector, description: String, onClick: () -> Unit, track: Boolean = true, size: Dp = 40.dp, quiet: Boolean = false, badge: Boolean = false, expandedOnly: Boolean = false) {
-    StripStop(id, onClick, Modifier.size(size), track, padding = 0.dp, grows = false, expandedOnly = expandedOnly) { focused ->
+fun StripIcon(id: String, icon: ImageVector, description: String, onClick: () -> Unit, track: Boolean = true, size: Dp = 40.dp, quiet: Boolean = false, badge: Boolean = false, expandedOnly: Boolean = false, modifier: Modifier = Modifier) {
+    StripStop(id, onClick, modifier.size(size), track, padding = 0.dp, grows = false, expandedOnly = expandedOnly) { focused ->
         val tint by animateColorAsState(if (!quiet || focused) CrushColors.Text else CrushColors.Text.copy(alpha = 0.45f), CrushMotion.fade(120), label = "icon-tint") // quiet: quaternary until focused
         Icon(icon, description, Modifier.align(Alignment.Center).size(if (quiet) 17.dp else size * 0.55f), tint = tint)
         if (badge) Box(Modifier.align(Alignment.Center).offset(7.dp, (-7).dp).size(7.dp).background(CrushColors.Accent, CircleShape))
@@ -310,7 +315,6 @@ private fun barShape(e: State<Float>, d: State<Float>, scale: Float) = object : 
 fun LiveBar(
     state: BarState,
     scroll: BarScroll,
-    showStrip: Boolean,
     onOpenSettings: () -> Unit,
     onOpenUpdates: () -> Unit,
     onOpenSection: (String) -> Unit,
@@ -323,6 +327,7 @@ fun LiveBar(
 ) {
     val strip = remember { StripState() }
     strip.openSection = onOpenSection
+    strip.down = down
     var weather by remember { mutableStateOf(false) }
     strip.openWeather = { weather = true }
     if (weather) WeatherDetails({ weather = false }) { weather = false; onOpenSection("city") }
@@ -331,7 +336,6 @@ fun LiveBar(
     strip.expanded = expanded
     val context = LocalContext.current
     strip.tickers = remember { Prefs(context).string("tickers.show", "true") }.collectAsState("true").value == "true"
-    val hug = showStrip && !strip.tickers
     strip.focusable = state == BarState.Expanded || state == BarState.Compact
     val e = animateFloatAsState(if (expanded) 1f else 0f, CrushMotion.snap(), label = "bar-expand")
     val d = animateFloatAsState(if (docked) 1f else 0f, CrushMotion.snap(), label = "bar-dock")
@@ -363,15 +367,15 @@ fun LiveBar(
     LaunchedEffect(inside) { onFocusHeld(inside) }
     CompositionLocalProvider(LocalStrip provides strip, LocalMusicGlow provides glow, LocalDensity provides scaled) {
         Box(
-            (if (hug) modifier else modifier.fillMaxWidth())
+            modifier
                 // Halo in a layer of its own behind the bar's layer; it follows the bar's translation and is gone docked or hidden.
                 .graphicsLayer {}
                 .musicHalo(glow, shape, { (1f - d.value) * (1f - hid.value) }, { with(scaled) { val y = lerp(BarTop.toPx(), 0f, d.value); y - (y + CompactH.toPx()) * hid.value } })
                 .layout { m, c ->
                     val h = lerp(CompactH.toPx(), ExpandedH.toPx(), e.value).roundToInt()
-                    // Hugging: as wide as the content, growing to the full width only while docked. Measured with a minimum width, not
+                    // Always as wide as the content (docked too), up to the screen width. Measured with plain constraints, not
                     // intrinsics: the bar's own layouts fix their width to the incoming maximum, unbounded in an intrinsic pass (crashed).
-                    val p = if (hug) m.measure(Constraints((c.maxWidth * d.value).roundToInt(), c.maxWidth, h, h)) else m.measure(Constraints.fixed(c.maxWidth, h))
+                    val p = m.measure(Constraints(0, c.maxWidth, h, h))
                     layout(p.width, p.height) {
                         p.placeWithLayer(0, 0) {
                             val y = lerp(BarTop.toPx(), 0f, d.value)
@@ -399,12 +403,11 @@ fun LiveBar(
                 .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
                 .focusGroup(),
         ) {
-            // The text sits CrushDims.ScreenPadding + L from the screen edge whatever the glass does (docked it spans the full width).
-            Row(Modifier.then(if (hug) Modifier.fillMaxHeight() else Modifier.fillMaxSize()).clipToBounds().padding(horizontal = (CrushDims.ScreenPadding + CrushSpace.L) / ts, vertical = BarInset)) {
-                if (showStrip) {
-                    LiveStrip(Modifier.then(if (hug) Modifier else Modifier.weight(1f)).wrapContentHeight(Alignment.Top, unbounded = true)) // taller than the compact bar: the rest is clipped
-                    Spacer(Modifier.width(12.dp)) // no rule before settings: the gap is enough
-                } else Spacer(Modifier.weight(1f))
+            // The text sits CrushDims.ScreenPadding + L inside the bar's box whatever the glass does (docked it reaches the edge).
+            Row(Modifier.fillMaxHeight().clipToBounds().padding(horizontal = (CrushDims.ScreenPadding + CrushSpace.L) / ts, vertical = BarInset)) {
+                // fill = false: the strip takes only its content, but is measured after the buttons so they never get squeezed out.
+                LiveStrip(Modifier.weight(1f, fill = false).wrapContentHeight(Alignment.Top, unbounded = true)) // taller than the compact bar: the rest is clipped
+                Spacer(Modifier.width(12.dp)) // no rule before settings: the gap is enough
                 // The first slot keeps the gear where it was; the wallpaper toggle hangs below it, clipped away while compact.
                 Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true), horizontalAlignment = Alignment.End) {
                     Row(Modifier.height(StripGrid.Compact + StopPad * 2), horizontalArrangement = Arrangement.spacedBy(CrushSpace.S), verticalAlignment = Alignment.CenterVertically) {

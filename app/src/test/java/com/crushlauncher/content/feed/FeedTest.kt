@@ -130,17 +130,49 @@ class FeedTest {
         assertEquals("https://cdn.bsky.app/img/x.jpg", r[1].imageUrl)
     }
 
-    private fun item(url: String, at: Long, src: String = "s") = FeedItem(url, url, "", url, null, src, src, at)
+    private val now = 1_800_000_000_000L
+    private val h = 3_600_000L
+    private fun item(url: String, ageH: Long, src: String = "s", cat: String = "") =
+        FeedItem(url, url, "", url, null, src, src, now - ageH * h, cat)
 
     @Test fun merge() {
-        val a = listOf(item("u1", 100), item("u2", 300), item("dup", 50))
-        val b = listOf(item("dup", 400, "b"), item("u3", 200, "b"))
-        assertEquals(listOf("dup", "u2", "u3", "u1"), mergeItems(listOf(a, b)).map { it.url })
-        assertEquals("b", mergeItems(listOf(a, b)).first().sourceId) // the newest copy of a duplicate wins
-        val many = listOf((1..60).map { item("m$it", it.toLong()) })
-        assertEquals(40, mergeItems(many, perSource = 60).size)
-        assertEquals(15, mergeItems(many).size)
-        assertEquals("m15", mergeItems(many).first().url) // per source = feed order, first 15
+        val a = listOf(item("u1", 5), item("u2", 1), item("dup", 9))
+        val b = listOf(item("dup", 0, "b"), item("u3", 3, "b"))
+        assertEquals(listOf("dup", "u2", "u3", "u1"), mergeItems(listOf(a, b), now = now).map { it.url })
+        assertEquals("b", mergeItems(listOf(a, b), now = now).first().sourceId) // the newest copy of a duplicate wins
+        val many = listOf((1..60).map { item("m$it", 1) })
+        assertEquals(40, mergeItems(many, perSource = 60, now = now).size)
+        assertEquals(15, mergeItems(many, now = now).size)
+        assertEquals("m1", mergeItems(many, now = now).first().url) // per source = feed order, first 15
+    }
+
+    @Test fun oldItemsAreSkippedUnlessTooFewRemain() {
+        val fresh = (1..10).map { item("f$it", 2L) }
+        val old = (1..5).map { item("o$it", 40L + it) }
+        assertEquals(10, mergeItems(listOf(fresh, old).mapIndexed { i, l -> l.map { it.copy(sourceId = "s$i") } }, now = now).size)
+        val few = listOf(fresh.take(4).map { it.copy(sourceId = "a") }, old.map { it.copy(sourceId = "b") })
+        val r = mergeItems(few, now = now).map { it.url }
+        assertEquals(9, r.size) // 4 fresh topped up with the 5 newest old ones, all that exist
+        assertEquals(setOf("o1", "o2", "o3", "o4", "o5"), r.filter { it.startsWith("o") }.toSet())
+        assertEquals(3, mergeItems(listOf(listOf(item("x", 50), item("y", 60), item("z", 70))), now = now).size)
+    }
+
+    @Test fun noSourceThreeInARow() {
+        val a = (1..5).map { item("a$it", it.toLong(), "a") }
+        val b = (1..3).map { item("b$it", 10L + it, "b") }
+        val ids = mergeItems(listOf(a, b), now = now).map { it.sourceId }
+        assertEquals(8, ids.size)
+        assertTrue(ids.windowed(3).none { w -> w.all { it == w[0] } })
+        // nothing else to interleave: the rule yields rather than dropping items
+        assertEquals(5, mergeItems(listOf(a), now = now).size)
+    }
+
+    @Test fun canadaItemWithinTheFirstThree() {
+        val world = (1..6).flatMap { n -> listOf("w", "x").map { s -> item("$s$n", n.toLong(), s, "World") } }
+        val ca = listOf(item("c1", 20, "c", CANADA), item("c2", 21, "c", CANADA))
+        val top = mergeItems(listOf(world.filter { it.sourceId == "w" }, world.filter { it.sourceId == "x" }, ca), now = now).take(3)
+        assertTrue(top.any { it.category == CANADA })
+        assertEquals(0, mergeItems(listOf(world), now = now).count { it.category == CANADA })
     }
 
     @Test fun age() {
@@ -160,6 +192,9 @@ class FeedTest {
         assertEquals(DEFAULT_FEED_SOURCES, parseSources(DEFAULT_SOURCES_JSON))
         assertEquals(emptyList<FeedSource>(), parseSources("[]"))
         assertEquals(DEFAULT_FEED_SOURCES, parseSources("{corrupt"))
+        val disabled = list.map { it.copy(enabled = false) }
+        assertEquals(emptyList<FeedSource>(), parseSources(encodeSources(disabled)))
+        assertEquals(disabled, parseSources(encodeSources(disabled), all = true))
         assertEquals(DEFAULT_FEED_SOURCES, parseSources(""))
         assertEquals(list.take(1), parseSources("""[{"id":"1","name":"Mine","type":"reddit","value":"worldnews"},{"id":"2","name":"x","type":"twitter","value":"y"}]"""))
     }
@@ -176,5 +211,41 @@ class FeedTest {
         assertEquals("The Outlet", items[0].sourceName)
         assertEquals("Kept - as is", items[1].title)
         assertEquals("Google News", items[1].sourceName)
+    }
+
+    @Test fun oldDefaultsMigrateAndKnownFeedsGetACategory() {
+        val old = listOf(
+            FeedSource("gnews", "Google News", "rss", "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en"),
+            FeedSource("bbc", "BBC World", "rss", "https://feeds.bbci.co.uk/news/world/rss.xml"),
+            FeedSource("npr", "NPR News", "rss", "https://feeds.npr.org/1001/rss.xml"),
+            FeedSource("hn", "Hacker News", "rss", "https://hnrss.org/frontpage"),
+            FeedSource("bsky-hot", "Bluesky What's Hot", "bluesky", "whats-hot"),
+        )
+        assertEquals(DEFAULT_FEED_SOURCES, parseSources(encodeSources(old)))
+        assertTrue(DEFAULT_FEED_SOURCES.none { it.id == "gnews" })
+        // an edited list stays, with categories filled in where the feed is a known default
+        val mine = old.drop(1) + FeedSource("mine", "Mine", "rss", "https://a.b/rss")
+        val r = parseSources(encodeSources(mine))
+        assertEquals(mine.map { it.id }, r.map { it.id })
+        assertEquals(listOf("World", "World", "Tech", "Social", ""), r.map { it.category })
+        // old JSON without the new fields still loads
+        assertEquals("", parseSources("""[{"id":"1","name":"M","type":"reddit","value":"x"}]""")[0].category)
+    }
+
+    @Test fun imagesInHtmlSkipPixelsAndDecodeEntities() {
+        val html = """<p><img src="https://t.example/p.gif" width="1" height="1"><img data-src="https://x/lazy.jpg" src="https://i.example/a.jpg?x=1&amp;y=2" width="620"></p>"""
+        assertEquals(listOf("https://i.example/a.jpg?x=1&y=2"), htmlImages(html))
+        val xml = "<rss><channel><item><title>t</title><link>https://a.b/c</link><description>&lt;img src=&quot;https://i.example/p.gif&quot; width=&quot;1&quot;&gt;&lt;img src=&quot;https://i.example/ok.jpg&quot;&gt;Hi</description></item></channel></rss>"
+        val i = parseFeed(xml, "s", "S")[0]
+        assertEquals("https://i.example/ok.jpg", i.imageUrl)
+        assertEquals("Hi", i.summary)
+    }
+
+    @Test fun ogImage() {
+        val page = """<html><head><meta property="og:title" content="T"><meta content="https://img.example/o.jpg?a=1&amp;b=2" property="og:image"></head>"""
+        assertEquals("https://img.example/o.jpg?a=1&b=2", parseOgImage(page))
+        assertEquals("https://img.example/t.jpg", parseOgImage("""<meta name="twitter:image" content="//img.example/t.jpg">"""))
+        assertNull(parseOgImage("""<meta property="og:image" content="http://insecure/o.jpg">"""))
+        assertNull(parseOgImage("<html></html>"))
     }
 }

@@ -66,7 +66,7 @@ internal fun RowsSettings(parent: SubNav, startAdding: Boolean = false) {
     LaunchedEffect(startAdding) { if (startAdding && nav.current == null) nav.open("add") }
 
     val ts = tv.settings
-    fun on(b: Boolean) = if (b) "Shown" else "Hidden"
+    fun on(b: Boolean) = if (b) null else "Hidden" // shown rows say nothing; hidden ones are dimmed and labelled
     fun appOn(pkg: String) = pkg !in ts.disabledApps
     fun perApp(ch: TvChannel) = tv.channels.count { it.pkg == ch.pkg }
     fun chShown(ch: TvChannel) = appOn(ch.pkg) && isChannelEnabled(ch, perApp(ch), ts)
@@ -184,18 +184,18 @@ internal fun RowsSettings(parent: SubNav, startAdding: Boolean = false) {
         }) {
             SettingsGroup("Your rows") {
                 nav.Link("row:favorites", "Apps", "${favorites.size}")
-                nav.Link("row:recent", "Recent apps", on(recentsOn))
+                nav.Link("row:recent", "Recent apps", on(recentsOn), dim = !recentsOn)
                 rows.forEach { nav.Link("row:${it.id}", it.name, "${it.packages.size}") }
-                nav.Link("row:feed", "News", on(feedOn))
+                nav.Link("row:feed", "News", on(feedOn), dim = !feedOn)
             }
             SettingsGroup("From apps") {
                 if (!tv.granted) {
                     Note("Allow access to show Continue watching and app recommendations.")
                     ActionRow("Allow access", tv.request)
                 } else {
-                    nav.Link("row:watch", "Continue watching", on(watchShown))
+                    nav.Link("row:watch", "Continue watching", on(watchShown), dim = !watchShown)
                     if (tv.channels.isEmpty()) Note("Other apps' rows appear here once you use them.")
-                    tv.channels.forEach { nav.Link("row:ch:${it.id}", chTitle(it), on(chShown(it))) }
+                    tv.channels.forEach { nav.Link("row:ch:${it.id}", chTitle(it), on(chShown(it)), dim = !chShown(it)) } // user order, kept
                 }
             }
             SettingsGroup(null) { ActionRow("+ Add row", { nav.open("add") }, Modifier.focusRequester(nav.req("add")), chevron = false) }
