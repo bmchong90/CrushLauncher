@@ -43,6 +43,9 @@ object Audio {
     @Volatile private var rampStart = 0L
     /** Real capture has delivered sound in this process: from then on silence is real silence (volume 0, a quiet part), never the tempo fallback. */
     @Volatile private var captureWorks = false
+    /** The output mix stayed silent while music played (encoded/surround output); then [lastSession] is tapped instead. */
+    @Volatile private var mixSilent = false
+    @Volatile private var lastSession = 0
     private fun publish(l: AudioLevels) { _levels.value = rampLevels(l, (System.currentTimeMillis() - rampStart) / RAMP_MS.toFloat()) }
 
     private suspend fun run() {
@@ -55,7 +58,14 @@ object Audio {
                 rampStart = System.currentTimeMillis()
                 val granted = app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 Log.i(TAG, if (r && granted) "levels: capturing the output mix" else "levels: tempo (reactive=$r, permission=$granted)")
-                if (r && granted) real() // returns only on failure; a cancel ends the whole block
+                // real() returns only on failure; a cancel ends the whole block.
+                if (r && granted && (mixSilent || !real(0))) {
+                    // Silent mix: on a TV that encodes its output (surround), music bypasses the mix. Its own session still taps.
+                    // Remembered for this process, with the session found, so the next start goes straight there (~1 s, not ~9 s).
+                    mixSilent = true
+                    val s = lastSession.takeIf { it > 0 && sessionHasSound(it) } ?: findPlayingSession(app)
+                    if (s != null) { lastSession = s; real(s) }
+                }
                 _fallback.value = r
                 synthetic()
             }
@@ -72,13 +82,51 @@ object Audio {
         }
     }
 
-    /** Returns false when real capture failed or stayed silent; never returns while it works. */
-    private suspend fun real(): Boolean {
+    /**
+     * Finds the audio session that is playing sound, for TVs whose output mix is idle while music plays (the Shield in
+     * surround mode routes it to a bus and a Dolby encoder; the mix capture then hears silence). Android 11 numbers sessions
+     * 9, 17, 25…, and the next free number bounds the search: each candidate is listened to for a moment, the first with sound wins.
+     */
+    private suspend fun findPlayingSession(app: android.content.Context): Int? {
+        val top = (app.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager).generateAudioSessionId()
+        val start = android.os.SystemClock.elapsedRealtime()
+        var tries = 0
+        for (id in 9 until top step 8) {
+            tries++
+            if (sessionHasSound(id)) { Log.i(TAG, "levels: capturing session $id (found in $tries tries, ${android.os.SystemClock.elapsedRealtime() - start} ms)"); return id }
+        }
+        Log.w(TAG, "levels: no session with sound below $top ($tries tries, ${android.os.SystemClock.elapsedRealtime() - start} ms)")
+        return null
+    }
+
+    private suspend fun sessionHasSound(id: Int): Boolean {
+        val v = try { Visualizer(id) } catch (e: Exception) { return false } // no such session, or not allowed
+        return try {
+            v.captureSize = Visualizer.getCaptureSizeRange()[0]
+            v.enabled = true
+            val buf = ByteArray(v.captureSize)
+            var heard = false
+            for (i in 0 until 3) {
+                delay(50)
+                if (v.getFft(buf) == Visualizer.SUCCESS && buf.any { kotlin.math.abs(it.toInt()) > 2 }) { heard = true; break }
+            }
+            heard
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        } finally {
+            runCatching { v.enabled = false; v.release() }
+        }
+    }
+
+    /** Taps [session] (0: the whole output mix). Returns false when capture failed or stayed silent; never returns while it works. */
+    private suspend fun real(session: Int): Boolean {
         var measured = false
         var asPlayed = false
         var made: Visualizer? = null
         val v = try {
-            Visualizer(0).also { made = it }.apply {
+            Visualizer(session).also { made = it }.apply {
                 enabled = false
                 captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
                 // As played, the data follows the volume; the default normalises every buffer to full scale, so loud and quiet look alike.
@@ -105,7 +153,7 @@ object Audio {
                 lastNs = ns
                 val now = System.currentTimeMillis()
                 if (maxOf(l.bass, l.mid, l.treble) > 0.01f) { lastSound = now; captureWorks = true }
-                if (!captureWorks && now - lastSound > SILENT_MS) {
+                if ((session != 0 || !captureWorks) && now - lastSound > SILENT_MS) { // a session can end (next track): look again
                     // Some boxes return zeros as played: try the normalised data once before giving up on capture.
                     if (asPlayed && runCatching { v.enabled = false; v.setScalingMode(Visualizer.SCALING_MODE_NORMALIZED); v.enabled = true }.isSuccess) {
                         asPlayed = false; lastSound = now; continue
