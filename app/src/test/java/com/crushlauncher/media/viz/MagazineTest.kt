@@ -142,6 +142,13 @@ class MagazineTest {
         assertEquals(300_000L, retryDelayMs(500))
     }
 
+    @Test fun landingWithoutImagePlusPageOneParses() {
+        val landing = (1..146).joinToString("") { """<a href="/drift-tengoku/legend-of-180sx/2015-02/page-$it/">$it</a>""" }
+        val page1 = """<img src="https://driftmagarchive.com/media/issues/dt-180sx-v1/pages/0001.webp?release=issues-dt-180sx-v1">"""
+        assertTrue(pageUrls(landing).isEmpty())
+        assertEquals(146, pageUrls(landing + page1).size)
+    }
+
     @Test fun pageCountIsCapped() {
         val html = img("a-v1", "0001") + link(99999999)
         assertEquals(MAX_PAGES, pageUrls(html).size)

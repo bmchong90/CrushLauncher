@@ -147,7 +147,6 @@ internal val PromoVideos = listOf(
     "Zj-NcZsCRkk", // Masa Takagi's Pastel Color, 1982 laserdisc (Reely Interesting)
     "J6qBKxc-gfY", // JVC Victor's Green Horizon, 1987 QX VHD demo (Reely Interesting)
     "umXNxgflbWI", // Sony's Fireworks, 1987 laserdisc visual demo (Reely Interesting)
-    "rIzRs7510is", // Alps/Himalaya, 1986 Victor AHD ambient disc (Reely Interesting)
     "J-seBrJs4xk", // dip in the pool: A Scandinavian Essay, 1986 Victor AHD (Reely Interesting)
 )
 

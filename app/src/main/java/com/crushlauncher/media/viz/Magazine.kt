@@ -134,7 +134,12 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
     val fetched by produceState<Pair<List<String>, IssueInfo?>?>(null, issue, retry) {
         value = null
         value = withContext(Dispatchers.IO) {
-            runCatching { val html = httpGet(issue, BROWSER_UA); pageUrls(html) to issueInfo(html, issue) }.getOrDefault(emptyList<String>() to null)
+            runCatching {
+                val html = httpGet(issue, BROWSER_UA)
+                // Some issues show no page image on their landing page; page 1 has it, the landing page has the page count.
+                val pages = pageUrls(html).ifEmpty { pageUrls(html + httpGet(issue.trimEnd('/') + "/page-1/", BROWSER_UA)) }
+                pages to issueInfo(html, issue)
+            }.getOrDefault(emptyList<String>() to null)
         }
     }
     val list = fetched?.first.orEmpty()

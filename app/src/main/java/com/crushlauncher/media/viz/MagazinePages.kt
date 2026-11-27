@@ -18,6 +18,12 @@ internal val DEFAULT_ISSUES = listOf(
     "https://driftmagarchive.com/rev-speed/2007-03/",
     "https://driftmagarchive.com/hyper-rev/2007-05-vol120-skyline-gtr-no6/",
     "https://driftmagarchive.com/cartop/1999-05-evo-mark-ii-chaser-cresta/",
+    "https://driftmagarchive.com/cartop/2005-11-r32-skyline-gt-r-best-album/",
+    "https://driftmagarchive.com/drift-tengoku/legend-of-180sx/2015-02/",
+    "https://driftmagarchive.com/autoworks/2005-03/",
+    "https://driftmagarchive.com/autosport/1992-10/",
+    "https://driftmagarchive.com/autosport/2002-11/",
+    "https://driftmagarchive.com/autosport-archives/2011-07/",
 )
 private const val SITE = "https://driftmagarchive.com"
 // The issue folder may be nested (newer issues: /media/issues/<magazine>/<issue>/pages/...); the release query is reused as given.
