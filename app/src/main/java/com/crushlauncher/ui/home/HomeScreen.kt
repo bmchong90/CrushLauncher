@@ -757,7 +757,7 @@ fun HomeScreen(
     menuItem?.let { item ->
         CrushDialog(item.title, { menuItem = null }) {
             DialogGap()
-            DialogRow("Hide", destructive = true) { onHideItem(item.id); menuItem = null }
+            DialogRow("Hide", destructive = true, icon = CrushIcons.Hide) { onHideItem(item.id); menuItem = null }
         }
     }
 }

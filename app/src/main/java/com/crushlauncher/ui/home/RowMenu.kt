@@ -66,6 +66,7 @@ import com.crushlauncher.data.AppRow
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.theme.CARD_DP
 import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushIcons
 import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.theme.CrushMotion
 import com.crushlauncher.ui.theme.CrushSizes
@@ -219,8 +220,8 @@ fun RowMenu(
             val (icon, text) = when (act) {
                 RowAct.MoveUp -> ArrowUp to "Move up"
                 RowAct.MoveDown -> ArrowDown to "Move down"
-                RowAct.HideRow -> Hide to "Hide row"
-                RowAct.Delete -> Trash to "Delete row"
+                RowAct.HideRow -> CrushIcons.Hide to "Hide row"
+                RowAct.Delete -> CrushIcons.Trash to "Delete row"
             }
             MenuOption(icon, text, enabled, Modifier.focusRequester(reqs[i]), ::focusFirstUsable) {
                 when (act) {
@@ -248,8 +249,6 @@ fun RowMenu(
 private val MenuInset = 10.dp // the options' text lines up with the screen padding; their highlight reaches a little past it
 private val ArrowUp = icon("arrow-up", "M12,19V5 M6.5,10.5l5.5,-5.5l5.5,5.5")
 private val ArrowDown = icon("arrow-down", "M12,5v14 M6.5,13.5l5.5,5.5l5.5,-5.5")
-private val Hide = icon("hide", "M3,12s3.5,-6 9,-6s9,6 9,6s-3.5,6 -9,6s-9,-6 -9,-6z", "M12,9.5a2.5,2.5 0 1,0 0.01,0z", "M4.5,4.5l15,15")
-private val Trash = icon("trash", "M5,7h14 M10,7V5h4v2 M7,7l0.8,12h8.4l0.8,-12")
 
 /** One option: a small icon and a label; the focused one gets a soft filled highlight and full-strength text. A disabled one is dim and inert. */
 @Composable

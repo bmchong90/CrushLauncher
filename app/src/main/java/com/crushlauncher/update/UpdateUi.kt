@@ -56,7 +56,7 @@ fun UpdateSettings() {
             Text(it, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
         }
         if (!busy) ActionRow("Check for updates", { Updater.check(force = true) }, description = "Look for a newer version now.", chevron = false)
-        SwitchRow(Updater.PREF_AUTO, "Automatic updates", "Downloads by itself; Android asks you to confirm the install.", default = false)
+        SwitchRow(Updater.PREF_AUTO, "Automatic updates", "Downloads by itself; Android asks you to confirm the install.", default = true)
     }
 }
 

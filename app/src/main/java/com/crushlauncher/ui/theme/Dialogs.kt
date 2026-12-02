@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +31,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -76,7 +78,7 @@ fun DialogGap() { Spacer(Modifier.height(CrushSpace.S)) }
 
 /** One row: light text, a soft fill when focused. [destructive] rows never take the initial focus and are tinted. */
 @Composable
-fun DialogRow(text: String, modifier: Modifier = Modifier, destructive: Boolean = false, back: Boolean = false, onClick: () -> Unit) {
+fun DialogRow(text: String, modifier: Modifier = Modifier, destructive: Boolean = false, back: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) {
     val entry = LocalEntry.current
     val mine = remember(entry) { !back && !destructive && !entry.claimed && run { entry.claimed = true; true } }
     var focused by remember { mutableStateOf(false) }
@@ -89,8 +91,11 @@ fun DialogRow(text: String, modifier: Modifier = Modifier, destructive: Boolean 
             .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
             .padding(horizontal = CrushSpace.S + 2.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CrushSpace.S),
     ) {
-        Text(text, fontSize = CrushType.Label, color = if (focused || destructive) tint else CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val ink = if (focused || destructive) tint else CrushColors.TextDim
+        icon?.let { androidx.tv.material3.Icon(it, null, Modifier.size(16.dp), tint = ink) }
+        Text(text, fontSize = CrushType.Label, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

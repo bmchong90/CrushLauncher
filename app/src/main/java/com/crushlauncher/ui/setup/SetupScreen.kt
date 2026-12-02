@@ -55,6 +55,7 @@ import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushListItem
 import com.crushlauncher.ui.theme.CrushMotion
 import com.crushlauncher.ui.theme.CrushSpace
+import com.crushlauncher.ui.theme.CrushSwitch
 import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.overallIndex
 import com.crushlauncher.media.hasListenerAccess
@@ -129,8 +130,14 @@ fun SetupScreen(onDone: () -> Unit) {
                         }
                     }
                 }
+                // Filled only while focused: an always-filled Next read as "focused" even when focus was on a choice above.
+                var nextFocused by remember { mutableStateOf(false) }
                 Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
-                    CrushButton(onClick = ::next, Modifier.focusRequester(nextButton), primary = true) { Text(if (last) "Done" else "Next", fontSize = CrushType.Label) }
+                    CrushButton(
+                        onClick = ::next,
+                        Modifier.focusRequester(nextButton).onFocusChanged { nextFocused = it.isFocused },
+                        primary = nextFocused,
+                    ) { Text(if (last) "Done  ›" else "Next  ›", fontSize = CrushType.Label) }
                 }
             }
         }
@@ -295,13 +302,13 @@ private fun ExtrasStep() {
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
     val (reactive, setReactive) = pref("music.reactive", "false")
-    val (auto, setAuto) = pref(Updater.PREF_AUTO, "false")
+    val (auto, setAuto) = pref(Updater.PREF_AUTO, "true")
     var denied by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         denied = !granted
         if (granted) scope.launch { prefs.setString("music.reactive", "true") }
     }
-    Heading("Extras", "Both optional. Change them anytime in Settings.")
+    Heading("Two good extras", "We recommend both. Turn either off anytime in Settings.")
     CrushListItem(
         selected = reactive == "true",
         onClick = {
@@ -312,17 +319,24 @@ private fun ExtrasStep() {
                 else -> permission.launch(Manifest.permission.RECORD_AUDIO)
             }
         },
-        headlineContent = { Text("Sound-reactive visuals", fontSize = CrushType.Label) },
-        supportingContent = { Text("Android calls this the microphone permission, but Crush never uses the microphone or records anything. It only reads the TV's own sound levels to move the visuals.", fontSize = CrushType.Caption, color = CrushColors.TextDim) },
-        trailingContent = { Text(if (reactive == "true") "On" else "Off", fontSize = CrushType.Label) },
+        headlineContent = { Text("Visuals that move with your music", fontSize = CrushType.Label) },
+        supportingContent = {
+            Text(
+                if (reactive == "true") "On. The glow and visuals now pulse to whatever is playing."
+                else "The glow and visuals pulse to whatever is playing. Android will then ask about the microphone: choose Allow. " +
+                    "Crush never records; it only reads the TV's own sound level.",
+                fontSize = CrushType.Caption, color = CrushColors.TextDim,
+            )
+        },
+        trailingContent = { CrushSwitch(reactive == "true", null) },
     )
-    if (denied && reactive != "true") Text("Permission denied", fontSize = CrushType.Label, color = CrushColors.TextDim)
+    if (denied && reactive != "true") Text("Not allowed this time. Select it again to get the prompt back.", fontSize = CrushType.Label, color = CrushColors.TextDim)
     CrushListItem(
         selected = auto == "true",
         onClick = { setAuto(if (auto == "true") "false" else "true") },
-        headlineContent = { Text("Install updates automatically", fontSize = CrushType.Label) },
-        supportingContent = { Text("Downloads new versions by itself; Android still asks you to confirm each install.", fontSize = CrushType.Caption, color = CrushColors.TextDim) },
-        trailingContent = { Text(if (auto == "true") "On" else "Off", fontSize = CrushType.Label) },
+        headlineContent = { Text("Stay up to date automatically", fontSize = CrushType.Label) },
+        supportingContent = { Text("New versions download on their own. Android asks you before each install.", fontSize = CrushType.Caption, color = CrushColors.TextDim) },
+        trailingContent = { CrushSwitch(auto == "true", null) },
     )
 }
 
@@ -332,6 +346,7 @@ private fun LookStep() {
     val (overall, setOverall) = pref("size.overall", "")
     Heading("Look", "Applies now. Change anytime in Settings.")
     PillChoice("App rows", listOf("Cards" to "cards", "Icons" to "icons"), style, setStyle)
-    val sizes = listOf("70%" to "70", "80%" to "80", "90%" to "90", "100%" to "100")
-    PillChoice("Size", sizes, sizes[overallIndex(overall)].second, setOverall)
+    // Settings keeps the finer 70/80/90/100 steps; a stored 90 shows here as Large.
+    val current = when (overallIndex(overall)) { 0 -> "70"; 1 -> "80"; else -> "100" }
+    PillChoice("Size", listOf("Small" to "70", "Default" to "80", "Large" to "100"), current, setOverall)
 }

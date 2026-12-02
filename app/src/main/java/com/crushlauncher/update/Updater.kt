@@ -74,7 +74,7 @@ object Updater {
         val app = appContext ?: return
         val s = _state.value
         if (s !is UpdateState.Available && s !is UpdateState.Ready) return // not busy, not failed, not current
-        val auto = Prefs(app).string(PREF_AUTO, "false").first() == "true"
+        val auto = Prefs(app).string(PREF_AUTO, "true").first() == "true"
         val have = staged?.takeIf { it.file.exists() }?.info?.version
         val step = autoStep(
             auto, canInstall(app), (s as? UpdateState.Available)?.version, have, declined, lastFail, System.currentTimeMillis(),

@@ -35,6 +35,7 @@ import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.theme.Bezel
 import com.crushlauncher.ui.theme.CrushButton
 import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushIcons
 import com.crushlauncher.ui.theme.CrushSpace
 import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.CrushDialog
@@ -177,7 +178,7 @@ fun WeatherDetails(onDismiss: () -> Unit, onChangeCity: () -> Unit = {}) {
                 else -> Details(city, d, unit)
             }
         }
-        DialogRow("Change city", onClick = onChangeCity)
+        DialogRow("Change city", icon = CrushIcons.Pin, onClick = onChangeCity)
     }
 }
 

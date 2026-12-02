@@ -2,6 +2,8 @@ package com.crushlauncher.apps
 
 import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.CrushButton
+import com.crushlauncher.ui.theme.CrushIcons
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -134,8 +136,8 @@ fun AppMenu(app: AppEntry, onMove: (() -> Unit)? = null, fromRow: AppRow? = null
         false
     }
     @Composable
-    fun Item(text: String, destructive: Boolean = false, req: FocusRequester? = null, onClick: () -> Unit) =
-        DialogRow(text, (if (req != null) watch.focusRequester(req) else watch), destructive) {
+    fun Item(text: String, destructive: Boolean = false, req: FocusRequester? = null, icon: ImageVector? = null, onClick: () -> Unit) =
+        DialogRow(text, (if (req != null) watch.focusRequester(req) else watch), destructive, icon = icon) {
             if (stale[0]) stale[0] = false else onClick()
         }
     fun start(intent: Intent) {
@@ -174,18 +176,18 @@ fun AppMenu(app: AppEntry, onMove: (() -> Unit)? = null, fromRow: AppRow? = null
     CrushDialog(app.label, onDismiss, icon = {
         art?.let { Image(it.image, null, Modifier.height(36.dp).aspectRatio(it.image.width.toFloat() / it.image.height).clip(RoundedCornerShape(8.dp))) }
     }) {
-        if (idx < 0) Item("Add to Apps row") { editFavorites { toggleFavorite(it, pkg) }; onDismiss() }
-        if (onMove != null) Item("Move") { onDismiss(); onMove() }
-        Item("Add to row", req = rowReq) { mode = Mode.Rows }
-        Item("App info") { start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))) }
+        if (idx < 0) Item("Add to Apps row", icon = CrushIcons.Plus) { editFavorites { toggleFavorite(it, pkg) }; onDismiss() }
+        if (onMove != null) Item("Move", icon = CrushIcons.Move) { onDismiss(); onMove() }
+        Item("Add to row", req = rowReq, icon = CrushIcons.ListPlus) { mode = Mode.Rows }
+        Item("App info", icon = CrushIcons.Info) { start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))) }
         DialogGap()
-        if (idx >= 0) Item("Remove from Apps row", destructive = true) { editFavorites { toggleFavorite(it, pkg) }; onDismiss() }
-        if (fromRow != null) Item("Remove from ${fromRow.name}", destructive = true) {
+        if (idx >= 0) Item("Remove from Apps row", destructive = true, icon = CrushIcons.Remove) { editFavorites { toggleFavorite(it, pkg) }; onDismiss() }
+        if (fromRow != null) Item("Remove from ${fromRow.name}", destructive = true, icon = CrushIcons.Remove) {
             scope.launch { prefs.setAppRows(toggleInRow(prefs.appRows.first(), fromRow.id, pkg)) }
             onDismiss()
         }
-        Item("Hide", destructive = true) { scope.launch { prefs.setHidden(prefs.hidden.first() + pkg); onDismiss() } }
-        if (!isSystem) Item("Uninstall", destructive = true) { start(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))) }
+        Item("Hide", destructive = true, icon = CrushIcons.Hide) { scope.launch { prefs.setHidden(prefs.hidden.first() + pkg); onDismiss() } }
+        if (!isSystem) Item("Uninstall", destructive = true, icon = CrushIcons.Trash) { start(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))) }
         LaunchedEffect(favorites) {
             val target = want[0] ?: return@LaunchedEffect
             withFrameNanos { }
