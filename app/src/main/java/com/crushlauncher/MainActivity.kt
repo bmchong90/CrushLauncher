@@ -26,6 +26,7 @@ import com.crushlauncher.media.PlayerNav
 import com.crushlauncher.media.PlayerScreen
 import com.crushlauncher.ui.apps.AllAppsScreen
 import com.crushlauncher.ui.home.HomeScreen
+import com.crushlauncher.ui.home.StartSkeleton
 import com.crushlauncher.ui.settings.SettingsScreen
 import com.crushlauncher.ui.theme.CrushMotion
 import com.crushlauncher.ui.theme.CrushTheme
@@ -60,7 +61,7 @@ class MainActivity : ComponentActivity() {
                 // null until the pref is read: draw nothing rather than flash Home before setup.
                 val setupDone by remember { Prefs(this@MainActivity).string("setup.done", "") }.collectAsStateWithLifecycle(null)
                 if (setupDone != "true") {
-                    if (setupDone != null) SetupScreen(onDone = { screen = Screen.Home })
+                    if (setupDone != null) SetupScreen(onDone = { screen = Screen.Home }) else StartSkeleton() // the same shapes Home's curtain then shows
                     return@CrushTheme
                 }
                 TvListingsPermission(onGranted = { vm.tv.refresh() })

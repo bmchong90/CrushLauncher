@@ -716,7 +716,7 @@ fun HomeScreen(
                 }
             }
         }
-        if (curtainOn) Spacer(Modifier.fillMaxSize().drawBehind { drawRect(CrushColors.Background, alpha = curtain.value) })
+        if (curtainOn) StartSkeleton({ curtain.value }) // Home's shapes on the curtain, so the wait is not a blank page
     }
 
     menuApp?.let { (app, rowId) ->
