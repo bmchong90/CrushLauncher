@@ -495,6 +495,9 @@ object CrushIcons {
     val Note = icon("note", "M9,18V6l10,-2v12 M9,18a2.5,2.5 0 1 1 -5,0a2.5,2.5 0 1 1 5,0z M19,16a2.5,2.5 0 1 1 -5,0a2.5,2.5 0 1 1 5,0z")
     val Wallpaper = icon("wallpaper", "M4,6h16v12h-16z", "M4,16l5,-5l4,4l3,-3l4,4", "M15,9a1.2,1.2 0 1 0 2.4,0a1.2,1.2 0 1 0 -2.4,0z")
     val WallpaperOff = icon("wallpaper-off", "M4,6h16v12h-16z", "M4,16l5,-5l4,4l3,-3l4,4", "M15,9a1.2,1.2 0 1 0 2.4,0a1.2,1.2 0 1 0 -2.4,0z", "M4,4l16,16")
+    val Home = icon("home", "M4,11l8,-6.5l8,6.5", "M6,9.5V19h12V9.5", "M10,19v-5h4v5")
+    val Look = icon("look", "M12,4a8,8 0 1 0 0,16a8,8 0 1 0 0,-16z", "M12,4v16", "M12,8h4.5 M12,12h8 M12,16h4.5")
+    val Moon = icon("moon", "M19,14.5A7.5,7.5 0 1 1 9.5,5a6,6 0 0 0 9.5,9.5z")
     val Pin = icon("pin", "M12,21s-6,-5.5 -6,-11a6,6 0 0 1 12,0c0,5.5 -6,11 -6,11z", "M10,10a2,2 0 1 0 4,0a2,2 0 1 0 -4,0z")
 }
 

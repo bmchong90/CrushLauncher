@@ -104,12 +104,15 @@ internal val iconCache = LruCache<String, ImageBitmap>(30)
 internal fun rememberAppIcon(packageName: String?): ImageBitmap? {
     val context = LocalContext.current
     return produceState(packageName?.let(iconCache::get), packageName) {
-        value = packageName?.let { p ->
-            iconCache.get(p) ?: withContext(Dispatchers.IO) {
-                runCatching { context.packageManager.getApplicationIcon(p).toBitmap(72, 72).asImageBitmap() }.getOrNull()?.also { iconCache.put(p, it) }
-            }
-        }
+        value = packageName?.let { p -> iconCache.get(p) ?: loadAppIcon(context, p) }
     }.value
+}
+
+/** Loads (and caches) [packageName]'s icon ahead of time, so a row's details show it from the first focus. */
+internal suspend fun warmAppIcon(context: android.content.Context, packageName: String?) { if (packageName != null && iconCache.get(packageName) == null) loadAppIcon(context, packageName) }
+
+private suspend fun loadAppIcon(context: android.content.Context, p: String) = withContext(Dispatchers.IO) {
+    runCatching { context.packageManager.getApplicationIcon(p).toBitmap(72, 72).asImageBitmap() }.getOrNull()?.also { iconCache.put(p, it) }
 }
 
 /** [modifier] is an addition to the brief's signature (trailing, defaulted) so callers can attach a FocusRequester. */

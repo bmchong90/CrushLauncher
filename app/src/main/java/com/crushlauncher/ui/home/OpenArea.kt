@@ -178,10 +178,12 @@ fun ArticleImage(articles: Articles?, open: State<Float>, modifier: Modifier) {
         val drift = remember(id) { Animatable(0f) }
         LaunchedEffect(id) { while (true) { drift.animateTo(1f, tween(DRIFT_MS, easing = FastOutSlowInEasing)); drift.animateTo(0f, tween(DRIFT_MS, easing = FastOutSlowInEasing)) } }
         val way = if (id.hashCode() % 2 == 0) 1f else -1f
-        Box(Modifier.fillMaxSize().articleMask { level * plain * open.value }.drift(drift, way).sourceWash(item.sourceName))
+        // Drift outside the mask: the masked layer stays the same frame to frame, so it is drawn once and only moved (it was
+        // redrawn every frame at full size before, most of Home's idle GPU time). The fade edges move with it, too little to see.
+        Box(Modifier.fillMaxSize().drift(drift, way).articleMask { level * plain * open.value }.sourceWash(item.sourceName))
         if (url != null) AsyncImage(
             url, null,
-            Modifier.fillMaxSize().articleMask { level * loaded * open.value }.drift(drift, way),
+            Modifier.fillMaxSize().drift(drift, way).articleMask { level * loaded * open.value },
             contentScale = ContentScale.Crop,
             alignment = BiasAlignment(0.3f, -0.35f), // keeps faces in view; the crop favours the right, away from the text
             colorFilter = gray,
@@ -191,7 +193,7 @@ fun ArticleImage(articles: Articles?, open: State<Float>, modifier: Modifier) {
     }
 }
 
-/** Inside the mask, so the picture moves under fixed fade edges: up to 6% larger, panned 2% of the width ([way] picks the side) and 1% up. */
+/** Outside the mask (see ArticleImage): up to 6% larger, panned 2% of the width ([way] picks the side) and 1% up. */
 private fun Modifier.drift(t: Animatable<Float, *>, way: Float) = graphicsLayer {
     val v = t.value
     scaleX = 1.04f + 0.06f * v; scaleY = scaleX

@@ -177,6 +177,8 @@ private const val CURTAIN_MAX_MS = 900L
 private const val CURTAIN_FADE_MS = 450
 private const val CHANNEL_FADE_MS = 1000 // the music wallpaper dissolving into the news after the pause hold
 private const val REVEAL_MS = 1100
+private const val WARM_DELAY_MS = 2_500L // after the start reveal
+private const val WARM_ROWS = 6
 /** Each part's share of the start reveal: it starts at its own point of [REVEAL_MS] and takes this much of it. */
 private const val REVEAL_SPAN = 0.6f
 private const val CHANNEL_IN_MS = 1400 // and coming in over the news when music starts: a little slower, with a settle
@@ -343,6 +345,13 @@ fun HomeScreen(
             curtain.animateTo(0f, tween(CURTAIN_FADE_MS, easing = CrushMotion.Ease))
         }
         curtainOn = false
+    }
+    // Once Home has settled: what the first content rows show on their first focus (the light's colour, the details' app icon),
+    // worked out in the background now, so the first scroll down has nothing left to fetch.
+    LaunchedEffect(rows.isNotEmpty()) {
+        if (rows.isEmpty()) return@LaunchedEffect
+        delay(WARM_DELAY_MS)
+        for (r in rows.take(WARM_ROWS)) { val first = r.items.firstOrNull() ?: continue; warmGlow(context, first.imageUrl); com.crushlauncher.apps.warmAppIcon(context, first.appPackage) }
     }
 
     // A docked bar is in the way of the previous row's peek: the keyline drops below it.
