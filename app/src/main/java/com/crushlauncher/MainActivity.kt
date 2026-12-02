@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
     private val vm: HomeViewModel by viewModels()
     private var screen by mutableStateOf(Screen.Home)
     private var homeTick by mutableIntStateOf(0)
+    private var resumedOnce = false
     private var settingsSection by mutableStateOf<String?>(null)
 
     // Media keys reach the window first (not consumed here, they go on to the playing app); Spotify's state is polled, so ask it now.
@@ -109,7 +110,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        vm.tv.refresh()
+        if (resumedOnce) vm.tv.refresh() // the ViewModel's init already loads it for the first resume
+        resumedOnce = true
         Updater.onHomeResumed(this) // check, then automatic download or install prompt; on every return to Home: a launcher process lives for weeks
     }
 

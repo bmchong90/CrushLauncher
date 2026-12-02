@@ -43,6 +43,11 @@ object Music {
     val ready: StateFlow<Boolean> = pick(Spotify.link.map { it != Link.NotLinked }, DeviceMedia.ready, false)
     val palette: StateFlow<List<Color>> = pick(Spotify.palette, DeviceMedia.palette, Spotify.palette.value)
 
+    private val resolved = MutableStateFlow(false) // the saved choice has been read; _source starts at Off so it can't say so
+    /** The source is known and, for the device, has polled once: Home's start curtain can stop waiting on music. */
+    val settled: StateFlow<Boolean> = combine(resolved, _source, DeviceMedia.polled) { r, s, polled -> r && (s != MusicSource.Device || polled) }
+        .stateIn(musicScope, SharingStarted.Eagerly, false)
+
     private var prefs: Prefs? = null
 
     /** Call before the first [lease]; safe to repeat. */
@@ -54,7 +59,7 @@ object Music {
         musicScope.launch {
             combine(p.string(K_SOURCE, ABSENT), p.string(Spotify.K_CLIENT_ID, ""), p.string(Spotify.K_REFRESH, "")) { s, id, r ->
                 sourceOf(s, id.isNotBlank() && r.isNotBlank())
-            }.distinctUntilChanged().collect { _source.value = it }
+            }.distinctUntilChanged().collect { _source.value = it; resolved.value = true }
         }
     }
 

@@ -93,6 +93,7 @@ import com.crushlauncher.media.viz.Visualizers
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -212,7 +213,7 @@ private fun WallDetails(vizId: String, modifier: Modifier = Modifier) {
         else -> if (Visualizers.byId(id).tube) tube?.let { (title, channel) -> title to listOf(channel, "YouTube", from).filter(String::isNotBlank).joinToString(" · ") } else null
     }
     Crossfade(lines, modifier, animationSpec = tween(SWITCH_MS), label = "details") { l ->
-        if (l != null) Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+        if (l != null) Column(Modifier.fillMaxWidth().wrapContentHeight(unbounded = true), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) { // two lines need a bit more than the button height they centre on: let them, rather than clip the second
             Text(l.first, fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.pingPongMarquee(TextStyle(fontSize = CrushType.Caption), CrushColors.TextDim.copy(alpha = 0.6f)))
             Text(l.second, fontSize = CrushType.Caption * 0.85f, color = CrushColors.TextDim.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

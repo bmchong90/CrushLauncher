@@ -79,6 +79,9 @@ object DeviceMedia {
     private val _ready = MutableStateFlow(false)
     /** True while the platform lets us list media sessions (notification access granted). */
     val ready: StateFlow<Boolean> = _ready
+    private val _polled = MutableStateFlow(false)
+    /** True once a poll has completed, so [ready] is no longer just its initial false. */
+    val polled: StateFlow<Boolean> = _polled
     private val _now = MutableStateFlow<NowPlayingState?>(null)
     val nowPlaying: StateFlow<NowPlayingState?> = _now
     private val _palette = MutableStateFlow(listOf(Color(0xFF5C6BC0), Color(0xFF26A69A), Color(0xFFAB47BC)))
@@ -124,6 +127,7 @@ object DeviceMedia {
             app.getSystemService(MediaSessionManager::class.java).getActiveSessions(ComponentName(app, MediaAccessService::class.java))
         } catch (e: SecurityException) { // access not granted, or revoked meanwhile
             _ready.value = false
+            _polled.value = true
             clear()
             return
         }
@@ -134,6 +138,7 @@ object DeviceMedia {
         val next = c?.let { read(it) }
         if (needsUpdate(_now.value, next, System.currentTimeMillis())) _now.value = next
         if (next == null) dropArt()
+        _polled.value = true // after _now: a playing song is known before the start curtain lifts
     }
 
     private fun titleOf(m: MediaMetadata?) = m?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: m?.getString(MediaMetadata.METADATA_KEY_TITLE)

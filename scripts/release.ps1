@@ -25,6 +25,7 @@ try {
         throw 'git push failed; the local tag was removed.'
     }
     Write-Host "Pushed $tag. Watch the build: https://github.com/bmchong90/CrushLauncher/actions"
+    & "$PSScriptRoot\publish-release.ps1" -Version $Version
 }
 finally {
     Pop-Location

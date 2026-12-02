@@ -1,5 +1,6 @@
 package com.crushlauncher.ui.home
 
+import com.crushlauncher.BuildConfig
 import com.crushlauncher.apps.moveAmong
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
@@ -310,17 +311,18 @@ fun HomeScreen(
     // 0..1 while the curtain lifts: the bar, the news and the rows rise into place one after another (see revealIn).
     val reveal = remember { Animatable(if (StartReveal.done) 1f else 0f) }
     val appsUp = rememberUpdatedState(apps.isNotEmpty()) // the app list has loaded (favorites may still be empty: the row then holds All apps)
-    val musicReady = Music.ready.collectAsState()
-    val musicNow = Music.nowPlaying.collectAsState()
+    val musicSettled = Music.settled.collectAsState()
     // Read at the end of the curtain, not at its start: the rows and the music state arrive meanwhile.
     val rowsNow = rememberUpdatedState(rows)
     if (curtainOn) LaunchedEffect(Unit) {
         withTimeoutOrNull(CURTAIN_MAX_MS) {
-            snapshotFlow { appsUp.value && listState.layoutInfo.visibleItemsInfo.isNotEmpty() && (musicReady.value || musicNow.value != null) }.first { it }
+            snapshotFlow { appsUp.value && listState.layoutInfo.visibleItemsInfo.isNotEmpty() && musicSettled.value }.first { it }
         }
+        // HWUI keeps compiled shaders on disk until the app is updated, so warm up once per version.
+        val warmed = prefs.string("warm.version", "").first() == BuildConfig.VERSION_CODE.toString()
         // Shader warm-up, hidden by the curtain: one trip into the first content row and back. Otherwise the first DOWN after a
         // cold start froze ~200 ms while the GPU compiled the shaders of the focused card, its details and the rows' fade.
-        rowsNow.value.firstOrNull()?.let { r ->
+        if (!warmed) rowsNow.value.firstOrNull()?.let { r ->
             if (runCatching { startOf(r.id).requester.requestFocus() }.isSuccess) {
                 delay(WARM_MS)
                 // The next two rows as well (each composed and its images decoded once focus nears it): a cold start's first browse
@@ -337,6 +339,7 @@ fun HomeScreen(
                 // The channel becomes a focus stop a few frames after the apps row has focus: ask until it has taken it.
                 if (channelOnNow.value) for (n in 0 until 12) { awaitFrame(); if (channelFocus.value) break; runCatching { channelReq.requestFocus() } }
                 delay(WARM_BACK_MS)
+                prefs.setString("warm.version", BuildConfig.VERSION_CODE.toString())
             }
         }
         StartReveal.done = true
@@ -345,6 +348,7 @@ fun HomeScreen(
             curtain.animateTo(0f, tween(CURTAIN_FADE_MS, easing = CrushMotion.Ease))
         }
         curtainOn = false
+        (context as? android.app.Activity)?.reportFullyDrawn()
     }
     // Once Home has settled: what the first content rows show on their first focus (the light's colour, the details' app icon),
     // worked out in the background now, so the first scroll down has nothing left to fetch.
@@ -753,7 +757,7 @@ fun HomeScreen(
     menuItem?.let { item ->
         CrushDialog(item.title, { menuItem = null }) {
             DialogGap()
-            DialogRow("Hide", destructive = true) { onHideItem(item.id); menuItem = null }
+            DialogRow("Hide", destructive = true, icon = CrushIcons.Hide) { onHideItem(item.id); menuItem = null }
         }
     }
 }

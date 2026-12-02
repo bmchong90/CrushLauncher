@@ -498,6 +498,13 @@ object CrushIcons {
     val Home = icon("home", "M4,11l8,-6.5l8,6.5", "M6,9.5V19h12V9.5", "M10,19v-5h4v5")
     val Look = icon("look", "M12,4a8,8 0 1 0 0,16a8,8 0 1 0 0,-16z", "M12,4v16", "M12,8h4.5 M12,12h8 M12,16h4.5")
     val Moon = icon("moon", "M19,14.5A7.5,7.5 0 1 1 9.5,5a6,6 0 0 0 9.5,9.5z")
+    val Plus = icon("plus", "M12,5v14 M5,12h14")
+    val ListPlus = icon("list-plus", "M4,7h10 M4,12h10 M4,17h6 M17,14v6 M14,17h6")
+    val Remove = icon("remove", "M12,4a8,8 0 1 0 0,16a8,8 0 1 0 0,-16z", "M8.5,12h7")
+    val Move = icon("move", "M3,12h18 M7,8l-4,4l4,4 M17,8l4,4l-4,4")
+    val Info = icon("info", "M12,4a8,8 0 1 0 0,16a8,8 0 1 0 0,-16z", "M12,11v5 M12,8v0.01")
+    val Hide = icon("hide", "M3,12s3.5,-6 9,-6s9,6 9,6s-3.5,6 -9,6s-9,-6 -9,-6z", "M12,9.5a2.5,2.5 0 1,0 0.01,0z", "M4.5,4.5l15,15")
+    val Trash = icon("trash", "M5,7h14 M10,7V5h4v2 M7,7l0.8,12h8.4l0.8,-12")
     val Pin = icon("pin", "M12,21s-6,-5.5 -6,-11a6,6 0 0 1 12,0c0,5.5 -6,11 -6,11z", "M10,10a2,2 0 1 0 4,0a2,2 0 1 0 -4,0z")
 }
 

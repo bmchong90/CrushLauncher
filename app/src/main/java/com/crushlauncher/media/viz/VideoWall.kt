@@ -240,7 +240,7 @@ private class Deck(context: Context) {
 fun VideoWallViz(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val deck = remember { Deck(context) }
+    val deck = remember { WallCaption.place.value = null; Deck(context) } // the last wallpaper's caption goes until a clip starts
     val visible = LocalAnimate.current
     val inFront = remember { booleanArrayOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     val seen = remember { booleanArrayOf(true) }.also { it[0] = visible } // the observer below outlives this composition: it reads the latest

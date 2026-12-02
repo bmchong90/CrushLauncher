@@ -1,6 +1,6 @@
 # CrushLauncher on an Nvidia Shield TV
 
-CrushLauncher is a custom home screen for Android TV. You install it from the APK file on the GitHub Releases page of `bmchong90/CrushLauncher`: https://github.com/bmchong90/CrushLauncher/releases
+CrushLauncher is a custom home screen for Android TV. You install it from the APK file on the public Releases page: https://github.com/bmchong90/CrushLauncher-releases/releases
 
 This guide uses ADB, a command-line tool, from a Windows PC. Run every command in PowerShell, from the folder where you saved the APK.
 
@@ -126,7 +126,7 @@ This also fixes a black screen on Home. That can happen if CrushLauncher was uni
 .\scripts\release.ps1 -Version 1.2.3
 ```
 
-This tags the current commit and pushes the tag. GitHub Actions builds and publishes the APK in a few minutes.
+This tags the current commit and pushes the tag. GitHub Actions builds the APK in a few minutes; the script waits for it, then copies the release to the public `bmchong90/CrushLauncher-releases` repo, which is where installed launchers look for updates. If that copy step fails, rerun it alone with `.\scripts\publish-release.ps1 -Version 1.2.3`.
 
 2. Developer shortcut that skips GitHub. It builds and installs directly over the network:
 
