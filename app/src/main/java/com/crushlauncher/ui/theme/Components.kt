@@ -492,6 +492,8 @@ object CrushIcons {
     val Pause = icon("pause", "M9,5.5v13 M15,5.5v13")
     val Previous = icon("previous", "M7,6v12 M18,6.5v11l-8,-5.5z")
     val Next = icon("next", "M17,6v12 M6,6.5v11l8,-5.5z")
+    val ChevronLeft = icon("chevron-left", "M14.5,6l-6,6l6,6")
+    val ChevronRight = icon("chevron-right", "M9.5,6l6,6l-6,6")
     val Note = icon("note", "M9,18V6l10,-2v12 M9,18a2.5,2.5 0 1 1 -5,0a2.5,2.5 0 1 1 5,0z M19,16a2.5,2.5 0 1 1 -5,0a2.5,2.5 0 1 1 5,0z")
     val Wallpaper = icon("wallpaper", "M4,6h16v12h-16z", "M4,16l5,-5l4,4l3,-3l4,4", "M15,9a1.2,1.2 0 1 0 2.4,0a1.2,1.2 0 1 0 -2.4,0z")
     val WallpaperOff = icon("wallpaper-off", "M4,6h16v12h-16z", "M4,16l5,-5l4,4l3,-3l4,4", "M15,9a1.2,1.2 0 1 0 2.4,0a1.2,1.2 0 1 0 -2.4,0z", "M4,4l16,16")

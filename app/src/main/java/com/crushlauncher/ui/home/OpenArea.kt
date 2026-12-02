@@ -74,6 +74,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.Text
+import androidx.tv.material3.Icon
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.crushlauncher.content.feed.FRESH_MS
+import com.crushlauncher.content.feed.MIN_FRESH
+import com.crushlauncher.ui.theme.CrushIcons
+import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import coil.compose.AsyncImage
@@ -109,12 +116,17 @@ internal val SoftFade: Array<Pair<Float, Color>> = Array(5) { i ->
 
 /**
  * Up to [count] articles mixed across the sources: only "rss" ones (social posts are not articles) unless there are
- * none; items with a summary first, then newest; each source's best taken in turn so no one source fills the pool.
+ * none; the ticker's 36-hour freshness rule (topped up with the newest older ones when fewer than 10 are fresh); items with a
+ * summary first, then newest; each source's best taken in turn so no one source fills the pool.
  */
-fun pickArticles(sources: List<FeedSource>, byId: Map<String, List<FeedItem>>, count: Int = 30): List<FeedItem> {
+fun pickArticles(sources: List<FeedSource>, byId: Map<String, List<FeedItem>>, count: Int = 50, now: Long = System.currentTimeMillis()): List<FeedItem> {
     fun lists(types: Set<String>) = sources.filter { it.type in types }.mapNotNull { byId[it.id] }.filter { it.isNotEmpty() }
     val chosen = lists(setOf("rss")).ifEmpty { lists(sources.map { it.type }.toSet()) }
-    val ranked = chosen.map { l -> l.sortedWith(compareBy({ it.summary.isBlank() }, { -it.publishedAt })) }.sortedByDescending { it.first().publishedAt }
+    // An undated item (0) cannot be judged, so it counts as fresh, as in mergeItems.
+    val (fresh, old) = chosen.flatten().partition { it.publishedAt == 0L || now - it.publishedAt <= FRESH_MS }
+    val keep = (fresh + old.sortedByDescending { it.publishedAt }.take((MIN_FRESH - fresh.size).coerceAtLeast(0))).map { it.id }.toSet()
+    val ranked = chosen.map { l -> l.filter { it.id in keep }.sortedWith(compareBy({ it.summary.isBlank() }, { -it.publishedAt })) }
+        .filter { it.isNotEmpty() }.sortedByDescending { it.first().publishedAt }
     return (0 until (ranked.maxOfOrNull { it.size } ?: 0)).flatMap { n -> ranked.mapNotNull { it.getOrNull(n) } }.distinctBy { it.url }
         .sortedBy { (if (it.summary.isBlank()) 2 else 0) + (if (it.imageUrl == null) 1 else 0) }.take(count) // stable: complete articles first, still mixed
 }
@@ -141,6 +153,7 @@ fun rememberArticles(focused: State<Boolean>, reading: State<FeedItem?>, visible
     val all by FeedData.items.collectAsState()
     var currentId by remember { mutableStateOf<String?>(null) }
     val pool = remember(sources, all) { pickArticles(sources, all) }
+    LaunchedEffect(Unit) { FeedData.reloads.drop(1).collect { currentId = null } } // a manual reload starts over at the newest
     val at = pool.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, pool.getOrNull(at)?.id) { // paused while Home is stopped, the area is collapsed or focused, or an article is open
@@ -241,17 +254,19 @@ fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem
     var lines by remember { mutableIntStateOf(EXCERPT_LINES) }
     LaunchedEffect(isFocused) { if (isFocused) lines = EXCERPT_OPEN else { delay(EXCERPT_CLOSE_MS); lines = EXCERPT_LINES } }
     DisposableEffect(Unit) { onDispose { focused(false); if (has[0]) onLost() } }
+    var pressed by remember { mutableIntStateOf(0) } // -1 left, 1 right: that chevron shows held down
     var keys: Modifier = Modifier
     if (focusable) keys = keys.focusRequester(self)
         .focusProperties { this.up = up; this.down = down } // the box is half the screen tall: a geometric search from it is a guess
         .onPreviewKeyEvent { e ->
             val d = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
             val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
-            if (d != 0 && e.type == KeyEventType.KeyDown) articles.step(d)
+            if (d != 0 && e.type == KeyEventType.KeyDown) { pressed = d; articles.step(d) }
+            if (d != 0 && e.type == KeyEventType.KeyUp && pressed == d) pressed = 0
             if (ok && e.type == KeyEventType.KeyUp) reading(item) // on key up, so the dialog does not see the press that opened it
             d != 0 || ok
         }
-        .onFocusChanged { has[0] = it.isFocused; focused(it.isFocused) }
+        .onFocusChanged { has[0] = it.isFocused; focused(it.isFocused); if (!it.isFocused) pressed = 0 }
         .focusable()
     val density = LocalDensity.current
     val titleSize = LocalSizes.current.title * 1.1f
@@ -291,8 +306,12 @@ fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem
                 exit = fadeOut(CrushMotion.snap()) + shrinkVertically(CrushMotion.snap(), shrinkTowards = Alignment.Top)) {
             DisposableEffect(Unit) { onDispose { below.intValue = 0 } } // gone: no size report for the last frame
             Row(Modifier.padding(top = CrushSpace.S), horizontalArrangement = Arrangement.spacedBy(CrushSpace.Xs + 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Up to 30 articles: a counter, not a dot each.
-                if (articles.pool.size > 1) Text("${articles.at + 1} / ${articles.pool.size}", fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.9f), maxLines = 1)
+                // Up to 50 articles: a counter, not a dot each, between chevrons that press in with the d-pad.
+                if (articles.pool.size > 1) {
+                    Chevron(CrushIcons.ChevronLeft, pressed == -1)
+                    Text("${articles.at + 1} / ${articles.pool.size}", fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.9f), maxLines = 1)
+                    Chevron(CrushIcons.ChevronRight, pressed == 1)
+                }
                 Text("Read", fontSize = CrushType.Label, fontWeight = FontWeight.SemiBold, color = Color.Black,
                     modifier = Modifier.padding(start = CrushSpace.S)
                         .graphicsLayer { alpha = pill; scaleX = 0.9f + 0.1f * pill; scaleY = scaleX }
@@ -313,6 +332,16 @@ private val SourceH = 24.dp
 private val TitleGap = 8.dp // extra air between the headline and the excerpt, on top of the column's spacing
 
 /** The publisher's site icon, small, then the age; the source's name instead when the site has no icon. */
+/** Dim at rest; held down it shrinks, turns white and gets a faint disc behind it. Quick in, softer out. */
+@Composable
+private fun Chevron(icon: ImageVector, down: Boolean) {
+    val p by animateFloatAsState(if (down) 1f else 0f, tween(if (down) 60 else 220), label = "chevron")
+    Box(Modifier.size(20.dp).graphicsLayer { scaleX = 1f - 0.18f * p; scaleY = scaleX }
+        .background(Color.White.copy(alpha = 0.16f * p), CircleShape), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(14.dp), tint = lerp(CrushColors.TextDim.copy(alpha = 0.9f), Color.White, p))
+    }
+}
+
 @Composable
 private fun SourceLine(a: FeedItem) {
     val host = remember(a.url) { runCatching { android.net.Uri.parse(a.url).host?.removePrefix("www.") }.getOrNull() }

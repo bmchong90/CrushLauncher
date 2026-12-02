@@ -9,7 +9,8 @@ import org.junit.Test
 class OpenAreaTest {
     private fun item(src: String, n: Int, at: Long, summary: String = "s") = FeedItem("$src$n", "$src$n", summary, "$src$n", null, src, src, at)
     private fun src(id: String, type: String = "rss") = FeedSource(id, id, type, "v")
-    private fun ids(s: List<FeedSource>, m: Map<String, List<FeedItem>>, count: Int = 30) = pickArticles(s, m, count).map { it.id }
+    private val now = 1_000L // every test item is fresh unless a test says otherwise
+    private fun ids(s: List<FeedSource>, m: Map<String, List<FeedItem>>, count: Int = 50) = pickArticles(s, m, count, now).map { it.id }
 
     @Test fun mixesSourcesNewestFirstAndCaps() {
         val m = mapOf("a" to listOf(item("a", 1, 100), item("a", 2, 90), item("a", 3, 80)), "b" to listOf(item("b", 1, 95), item("b", 2, 10)), "c" to listOf(item("c", 1, 99)))
@@ -35,13 +36,29 @@ class OpenAreaTest {
         assertEquals(listOf("b1", "b2", "a1"), ids(listOf(src("a"), src("b")), m))
     }
 
-    @Test fun poolHoldsThirtySpreadAcrossSources() {
+    @Test fun poolHoldsFiftySpreadAcrossSources() {
         val s = listOf("a", "b", "c", "d").map { src(it) }
         val m = s.associate { x -> x.id to (1..20).map { item(x.id, it, 1000L - it * 10 - x.id.first().code) } }
-        val picked = pickArticles(s, m)
-        assertEquals(30, picked.size)
+        val picked = pickArticles(s, m, now = now)
+        assertEquals(50, picked.size)
         assertEquals(4, picked.map { it.sourceId }.toSet().size)
-        assertTrue(picked.groupingBy { it.sourceId }.eachCount().values.all { it in 7..8 }) // round-robin, not one source's run
+        assertTrue(picked.groupingBy { it.sourceId }.eachCount().values.all { it in 12..13 }) // round-robin, not one source's run
+    }
+
+    @Test fun staleArticlesDropOutUnlessTooFewAreFresh() {
+        val day = 24 * 3_600_000L
+        val t = 10 * day
+        // 12 fresh, plus an old one with a summary and image that used to sit up front for days
+        val m = mapOf("a" to (1..12).map { item("a", it, t - it * 60_000L) }, "old" to listOf(item("old", 1, t - 3 * day)))
+        val s = listOf(src("a"), src("old"))
+        assertTrue("old1" !in pickArticles(s, m, now = t).map { it.id })
+        // only 2 fresh: topped up to 10 with the newest stale ones, oldest last to go
+        val few = mapOf("a" to (1..2).map { item("a", it, t - it) }, "b" to (1..12).map { item("b", it, t - 2 * day - it) })
+        val picked = pickArticles(listOf(src("a"), src("b")), few, now = t).map { it.id }
+        assertEquals(10, picked.size)
+        assertEquals((1..8).map { "b$it" }.toSet(), picked.filter { it.startsWith("b") }.toSet())
+        // undated counts as fresh
+        assertEquals(listOf("u0"), pickArticles(listOf(src("u")), mapOf("u" to listOf(item("u", 0, 0))), now = t).map { it.id })
     }
 
     @Test fun bbcThumbnailsAreRewrittenToLarger() {

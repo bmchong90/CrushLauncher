@@ -116,7 +116,7 @@ internal fun RowBase(
 private fun RowScope.Titles(title: String, description: String?, dim: Boolean = false, faint: Boolean = false) {
     Column(Modifier.weight(1f)) {
         Text(title, fontSize = CrushType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (faint) FaintText else if (dim) CrushColors.TextDim else CrushColors.Text)
-        description?.let { Text(it, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        description?.let { Text(it, fontSize = CrushType.Caption, color = CrushColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 

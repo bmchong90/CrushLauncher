@@ -37,6 +37,16 @@ object FeedData {
     // The key includes the value, so editing a source's feed URL means a fresh fetch.
     private val nextAt = ConcurrentHashMap<String, Long>()
 
+    /** Counts manual reloads; the Home carousel goes back to its first article on each. */
+    val reloads = MutableStateFlow(0)
+
+    /** Settings' "Load new articles": asks every source now, past the throttle. */
+    suspend fun reload(sources: List<FeedSource>) {
+        sources.forEach { nextAt.remove("${it.id}|${it.value}") }
+        refresh(sources)
+        reloads.value++
+    }
+
     suspend fun refresh(sources: List<FeedSource>) {
         val now = System.currentTimeMillis()
         val due = sources.filter { now >= (nextAt["${it.id}|${it.value}"] ?: 0L) }
