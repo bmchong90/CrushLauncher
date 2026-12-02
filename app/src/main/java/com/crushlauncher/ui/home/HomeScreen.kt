@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalDensity
@@ -93,14 +94,16 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.lazy.LazyListLayoutInfo
-import androidx.compose.foundation.lazy.LazyListPrefetchScope
 import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
-import androidx.compose.foundation.lazy.layout.LazyLayoutPrefetchState
-import androidx.compose.foundation.lazy.layout.NestedPrefetchScope
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.SemanticsModifierNode
+import androidx.compose.ui.node.invalidateSemantics
+import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -185,11 +188,9 @@ private const val ChannelParallax = 0.5f
 private val AppsScrimRise = 150.dp
 private val NewsPush = 40.dp // how far the rows step down while the news has focus
 private const val GLIDE_K = 500f
-private val GLIDE_C = 2f * kotlin.math.sqrt(GLIDE_K)
-/** Holding UP/DOWN: the first rows step this far apart, each next one [HOLD_ACCEL_MS] sooner, down to [HOLD_MIN_MS] (key repeats come every 50 ms). */
-private const val HOLD_STEP_MS = 100L
-private const val HOLD_ACCEL_MS = 12L
-private const val HOLD_MIN_MS = 45L
+private const val GLIDE_K_HELD = 1400f // stiffer while UP/DOWN is held: it catches up sooner, so the next step comes sooner
+/** Holding UP/DOWN: the next row is taken once the list is within this much of the current one (Android TV's grid also never lets focus run ahead). */
+private val HOLD_LAG = 90.dp
 
 private class AppSection(val id: String, val title: String, val apps: List<AppEntry>)
 
@@ -287,7 +288,9 @@ fun HomeScreen(
     var rescueRow by remember { mutableStateOf<String?>(null) }
     var rescueIdx by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState(prefetchStrategy = remember { RowsPrefetch() })
+    // Rows within two screens either side stay composed (and are composed ahead in idle frames): a row scrolled past is not torn
+    // down and rebuilt with all its cards and images, which is what made holding UP/DOWN stutter. Home has a dozen rows or so.
+    val listState = rememberLazyListState(cacheWindow = LazyLayoutCacheWindow(aheadFraction = 2f, behindFraction = 2f))
     val firstFavorite = remember { FocusRequester() }
     val rescue = remember { FocusRequester() }
 
@@ -336,8 +339,16 @@ fun HomeScreen(
     // The list glides on one spring whose speed survives every retarget (as Android TV's grid does): holding UP/DOWN is one
     // continuous scroll instead of a stop and restart per row. Not state: a new target must not reset it.
     val glide = remember { FloatArray(1) } // px per second
+    val holdLagPx = with(LocalDensity.current) { HOLD_LAG.toPx() }
     val held = remember { mutableStateOf(false) } // UP/DOWN held down: the rows skip their details until it is let go
-    val lastStep = remember { LongArray(2) } // time of the last row step, steps taken in this hold
+    val lag = remember { FloatArray(1) } // px the focused row still has to travel to the keyline
+    val gliding = remember { mutableStateOf(false) } // the list is moving: see quietSemantics
+    // A screen reader (spoken or braille feedback) is on: then the rows' semantics always stay. Read once per Home.
+    val reader = remember {
+        context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+            ?.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_SPOKEN or android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_BRAILLE)
+            ?.isNotEmpty() == true
+    }
     LaunchedEffect(focusedIndex, rest) {
         // Where the focused row is (px from the top); estimated from the rows in view when a fast hold has run ahead of them.
         fun at(): Int? {
@@ -353,16 +364,20 @@ fun HomeScreen(
         listState.scroll(MutatePriority.PreventUserInput) {
             var last = withFrameNanos { it }
             var still = 0
+            gliding.value = true
             while (still < 30) {
                 val now = withFrameNanos { it }
                 val dt = ((now - last) / 1e9f).coerceIn(0f, 1f / 30f)
                 last = now
                 val e = ((at() ?: break) - rest).toFloat() // how far the row is from the keyline
+                lag[0] = e
                 val v = glide[0]
-                if (abs(e) < 0.5f && abs(v) < 20f) { if (e != 0f) scrollBy(e); glide[0] = 0f; still++; continue }
+                if (abs(e) < 0.5f && abs(v) < 20f) { if (e != 0f) scrollBy(e); glide[0] = 0f; lag[0] = 0f; if (++still == 3) gliding.value = false; continue }
+                if (still > 0) gliding.value = true
                 still = 0
-                // Critically damped, as CrushMotion.snap(): stiffness 500, damping 2 * sqrt(500).
-                val nv = v + (-GLIDE_K * e - GLIDE_C * v) * dt
+                // Critically damped (at rest as CrushMotion.snap(): stiffness 500).
+                val k = if (held.value) GLIDE_K_HELD else GLIDE_K
+                val nv = v + (-k * e - 2f * kotlin.math.sqrt(k) * v) * dt
                 glide[0] = nv
                 scrollBy(-nv * dt)
             }
@@ -531,14 +546,12 @@ fun HomeScreen(
                     when {
                         e.type == KeyEventType.KeyUp -> { held.value = false; false }
                         e.type != KeyEventType.KeyDown -> false
-                        n.repeatCount == 0 -> { lastStep[0] = n.eventTime; lastStep[1] = 0; false }
-                        // A repeat: the steps come quicker the longer it is held (as on Android TV), up to every key repeat;
-                        // repeats in between are swallowed, so the pace builds smoothly instead of starting flat out.
-                        else -> {
-                            held.value = true
-                            val gap = (HOLD_STEP_MS - HOLD_ACCEL_MS * lastStep[1]).coerceAtLeast(HOLD_MIN_MS)
-                            (n.eventTime - lastStep[0] < gap).also { if (!it) { lastStep[0] = n.eventTime; lastStep[1]++ } }
-                        }
+                        n.repeatCount == 0 -> false
+                        // A hold stops at the apps row: the news and the bar above it take a fresh press.
+                        e.key == Key.DirectionUp && focusedIndex == 0 -> true
+                        // A repeat moves on only once the list has (nearly) caught up: focus never runs off screen ahead of
+                        // the scroll, and the pace is whatever the TV can draw. The repeats in between are swallowed.
+                        else -> { held.value = true; abs(lag[0]) > holdLagPx }
                     }
                 }.layout { m, c ->
                     // Taller than the room left (the rows are composed and focusable even when the channel fills the screen),
@@ -548,7 +561,7 @@ fun HomeScreen(
                     val p = m.measure(c.copy(minHeight = h, maxHeight = h))
                     // No lap with the music channel: the first row's title stays fully below the screen.
                     layout(p.width, c.maxHeight) { p.place(0, (-lap * open.value * (1f - grow.value) + NewsPush.toPx() * newsPush.value).roundToInt()) }
-                }.fadeEdges({ 1f - open.value }, { docked.value }, pinLift),
+                }.fadeEdges({ 1f - open.value }, { docked.value }, pinLift).quietSemantics(gliding, !reader),
                 verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap - 12.dp), // tighter than RowGap: the rows' own top padding grew by 8 dp (air under the title)
                 // The bottom padding lets even the last row reach the keyline.
                 contentPadding = PaddingValues(top = CrushSpace.L, bottom = this@BoxWithConstraints.maxHeight),
@@ -635,7 +648,8 @@ fun HomeScreen(
                         val focusScale = if (rowFactor(ratios) >= PORTRAIT_ROW) 1.15f else CrushFocus.CardScale
                         val images = rememberCardImages()
                         val keyline = remember { KeylineFocus() }
-                        KeylineRow(cardH * (ratios.lastOrNull() ?: DEFAULT_RATIO), active = on, focus = keyline) {
+                        // While UP/DOWN is held the rows keep their size: only the row it stops on grows (no heights changing mid-scroll).
+                        KeylineRow(cardH * (ratios.lastOrNull() ?: DEFAULT_RATIO), active = on && !held.value, focus = keyline) {
                             itemsIndexed(row.items, key = { _, it -> it.id }, contentType = { _, _ -> "card" }) { i, item ->
                                 val id = "${row.id}|${item.id}"
                                 val isRescue = row.id == rescueRow && i == rescueIdx.coerceAtMost(row.items.lastIndex)
@@ -727,21 +741,23 @@ private fun Prefs.pref(key: String, default: String): String = remember(key) { s
 private fun rowActive(focusedRow: State<String?>, id: String): State<Boolean> = remember(id) { derivedStateOf { focusedRow.value == id } }
 
 /**
- * The rows just outside the viewport (three below: a held DOWN outruns two; one above) are composed ahead, in idle frames, and kept: the next DOWN finds its
- * row ready. The default strategy only reads ahead while the list scrolls, which for a list that Home steers itself is too late.
+ * While [moving] (and [allowed]: no screen reader is on) the rows' semantics are left out. With any accessibility service
+ * enabled (the Shield's button remapper is one) Compose walks the whole semantics tree about every 100 ms while things move,
+ * ~12 ms on the Shield: a dropped frame each time. The tree is back as soon as the list settles. Toggled without recomposing.
  */
-@OptIn(ExperimentalFoundationApi::class)
-private class RowsPrefetch(private val below: Int = 3, private val above: Int = 1) : LazyListPrefetchStrategy {
-    private val handles = HashMap<Int, LazyLayoutPrefetchState.PrefetchHandle>()
-    override fun LazyListPrefetchScope.onScroll(delta: Float, layoutInfo: LazyListLayoutInfo) = Unit
-    override fun LazyListPrefetchScope.onVisibleItemsUpdated(layoutInfo: LazyListLayoutInfo) {
-        val visible = layoutInfo.visibleItemsInfo.map { it.index }
-        if (visible.isEmpty()) return
-        val wanted = (visible.min() - above..visible.max() + below).filter { it in 0 until layoutInfo.totalItemsCount && it !in visible }
-        handles.keys.filter { it !in wanted }.forEach { i -> handles.remove(i)?.let { if (i !in visible) it.cancel() } }
-        wanted.forEach { i -> if (i !in handles) handles[i] = schedulePrefetch(i) }
-    }
-    override fun NestedPrefetchScope.onNestedPrefetch(firstVisibleItemIndex: Int) = Unit
+private fun Modifier.quietSemantics(moving: State<Boolean>, allowed: Boolean) = if (allowed) this then QuietSemanticsElement(moving) else this
+
+private data class QuietSemanticsElement(val moving: State<Boolean>) : ModifierNodeElement<QuietSemanticsNode>() {
+    override fun create() = QuietSemanticsNode(moving)
+    override fun update(node: QuietSemanticsNode) { node.moving = moving; node.onObservedReadsChanged() }
+}
+
+private class QuietSemanticsNode(var moving: State<Boolean>) : Modifier.Node(), SemanticsModifierNode, ObserverModifierNode {
+    private var quiet = false
+    override val shouldClearDescendantSemantics get() = quiet
+    override fun SemanticsPropertyReceiver.applySemantics() = Unit
+    override fun onAttach() = onObservedReadsChanged()
+    override fun onObservedReadsChanged() = observeReads { val q = moving.value; if (q != quiet) { quiet = q; invalidateSemantics() } }
 }
 
 /** The eyebrow title of a row; the active row's is full strength. */
