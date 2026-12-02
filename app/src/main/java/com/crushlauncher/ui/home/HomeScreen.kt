@@ -8,6 +8,9 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,7 +66,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -174,6 +176,12 @@ private val wallpaperScrim = Brush.verticalGradient(0f to Color.Black.copy(alpha
 private const val CURTAIN_MAX_MS = 900L
 private const val CURTAIN_FADE_MS = 450
 private const val CHANNEL_FADE_MS = 1000 // the music wallpaper dissolving into the news after the pause hold
+private const val REVEAL_MS = 1100
+private const val WARM_DELAY_MS = 2_500L // after the start reveal
+private const val WARM_ROWS = 6
+/** Each part's share of the start reveal: it starts at its own point of [REVEAL_MS] and takes this much of it. */
+private const val REVEAL_SPAN = 0.6f
+private const val CHANNEL_IN_MS = 1400 // and coming in over the news when music starts: a little slower, with a settle
 private const val WARM_MS = 700L // long enough for the content row's look to be fully drawn (details open after the move)
 private const val WARM_NEXT_MS = 350L // per further row: composed, laid out, first images up
 private const val WARM_BACK_MS = 400L // and for the way back to settle before the curtain lifts
@@ -186,7 +194,6 @@ internal val RowsLap = 40.dp
 /** Music mode, apps row focused: how far the wallpaper follows the rows up (0.5 = half their distance), and where the row's dark gradient starts above it. */
 private const val ChannelParallax = 0.5f
 private val AppsScrimRise = 150.dp
-private val NewsPush = 40.dp // how far the rows step down while the news has focus
 private const val GLIDE_K = 500f
 private const val GLIDE_K_HELD = 1400f // stiffer while UP/DOWN is held: it catches up sooner, so the next step comes sooner
 /** Holding UP/DOWN: the next row is taken once the list is within this much of the current one (Android TV's grid also never lets focus run ahead). */
@@ -252,18 +259,20 @@ fun HomeScreen(
     val areaFocused = remember { mutableStateOf(false) }
     val reading = remember { mutableStateOf<FeedItem?>(null) }
     val articles = rememberArticles(areaFocused, reading) { open.value > 0.5f }
-    // The news focused: the rows step down a little to give it room. Animated outside composition, read in layout only.
-    val newsPush = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { snapshotFlow { areaFocused.value }.collectLatest { newsPush.animateTo(if (it) 1f else 0f, CrushMotion.snap()) } }
+    // The news focused: its counter and Read row pops in below the text, and the rows step down by its height. Read in layout only.
+    val newsBelow = remember { mutableIntStateOf(0) }
     // While focus is on a content row, its card's colour is what the bar and the bottom glow follow; the wallpaper takes over again after.
     val screenOwner = remember { Any() }
     DisposableEffect(Unit) { onDispose { ScreenColors.clear(screenOwner) } }
     if (inContent && !inBar) LaunchedEffect(Ambient.color) { ScreenColors.publish(screenOwner, listOf(Ambient.color)) }
     else SideEffect { ScreenColors.clear(screenOwner) }
     val channelOn = rememberMusicChannel().value
-    // Fades the wallpaper out over the news once the hold is over; it stays composed (not focusable) until the fade is done.
-    val channelFade = animateFloatAsState(if (channelOn) 1f else 0f, tween(CHANNEL_FADE_MS, easing = CrushMotion.Ease), label = "channel-fade")
-    val channelStage = channelOn || channelFade.value > 0.01f
+    // Crossfades the wallpaper and the news both ways: in over the news when music starts, out over it once the pause hold is over.
+    // Each side stays composed (the one leaving no longer focusable) until the other covers it. Flags derived: no recomposition per frame.
+    val channelFade = animateFloatAsState(if (channelOn) 1f else 0f, tween(if (channelOn) CHANNEL_IN_MS else CHANNEL_FADE_MS, easing = CrushMotion.Ease), label = "channel-fade")
+    val channelOnNow = rememberUpdatedState(channelOn)
+    val channelStage by remember { derivedStateOf { channelOnNow.value || channelFade.value > 0.01f } }
+    val channelCovers by remember { derivedStateOf { channelOnNow.value && channelFade.value > 0.99f } }
     val channelFocus = remember { mutableStateOf(false) }
     val channelReq = remember { FocusRequester() }
     val barReq = remember { FocusRequester() }
@@ -298,12 +307,13 @@ fun HomeScreen(
     // known, or after CURTAIN_MAX_MS. Draw only, never takes input or focus; the fade-ins underneath jump to their end state meanwhile.
     var curtainOn by remember { mutableStateOf(!StartReveal.done) }
     val curtain = remember { Animatable(1f) }
+    // 0..1 while the curtain lifts: the bar, the news and the rows rise into place one after another (see revealIn).
+    val reveal = remember { Animatable(if (StartReveal.done) 1f else 0f) }
     val appsUp = rememberUpdatedState(apps.isNotEmpty()) // the app list has loaded (favorites may still be empty: the row then holds All apps)
     val musicReady = Music.ready.collectAsState()
     val musicNow = Music.nowPlaying.collectAsState()
     // Read at the end of the curtain, not at its start: the rows and the music state arrive meanwhile.
     val rowsNow = rememberUpdatedState(rows)
-    val channelOnNow = rememberUpdatedState(channelOn)
     if (curtainOn) LaunchedEffect(Unit) {
         withTimeoutOrNull(CURTAIN_MAX_MS) {
             snapshotFlow { appsUp.value && listState.layoutInfo.visibleItemsInfo.isNotEmpty() && (musicReady.value || musicNow.value != null) }.first { it }
@@ -330,8 +340,18 @@ fun HomeScreen(
             }
         }
         StartReveal.done = true
-        curtain.animateTo(0f, tween(CURTAIN_FADE_MS, easing = CrushMotion.Ease))
+        coroutineScope {
+            launch { reveal.animateTo(1f, tween(REVEAL_MS, easing = LinearEasing)) } // each part eases its own stretch of it
+            curtain.animateTo(0f, tween(CURTAIN_FADE_MS, easing = CrushMotion.Ease))
+        }
         curtainOn = false
+    }
+    // Once Home has settled: what the first content rows show on their first focus (the light's colour, the details' app icon),
+    // worked out in the background now, so the first scroll down has nothing left to fetch.
+    LaunchedEffect(rows.isNotEmpty()) {
+        if (rows.isEmpty()) return@LaunchedEffect
+        delay(WARM_DELAY_MS)
+        for (r in rows.take(WARM_ROWS)) { val first = r.items.firstOrNull() ?: continue; warmGlow(context, first.imageUrl); com.crushlauncher.apps.warmAppIcon(context, first.appPackage) }
     }
 
     // A docked bar is in the way of the previous row's peek: the keyline drops below it.
@@ -484,7 +504,7 @@ fun HomeScreen(
         RowsBackdrop(open)
         // Everything but the wallpaper slides right and steps back while the row menu bar is out; one layer, read at draw time.
         Box(Modifier.fillMaxSize().graphicsLayer { translationX = barPx * barShift.value; alpha = 1f - 0.45f * barShift.value }) {
-        ArticleImage(if (channelOn) null else articles, open, Modifier.align(Alignment.TopEnd))
+        ArticleImage(if (channelCovers) null else articles, open, Modifier.align(Alignment.TopEnd).revealIn(reveal, 0.1f))
         Column(Modifier.fillMaxSize()) {
             // The open area: one quiet article, below the space the compact live bar (drawn over this, last) reserves.
             // Its height is read in layout, so collapsing never recomposes Home.
@@ -511,7 +531,7 @@ fun HomeScreen(
                 val slot = normal + (screenHeight - normal) * grow.value
                 if (channelStage) {
                     val p = m.measure(Constraints.fixed(c.maxWidth, screenHeight))
-                    layout(p.width, (slot * open.value).roundToInt()) { p.place(0, -((screenHeight - slot) * ChannelParallax).roundToInt()) }
+                    layout(p.width, (slot * open.value).roundToInt()) { p.place(0, 0) } // the drift is the channel layer's own (below), never the news'
                 } else {
                     val p = m.measure(Constraints.fixed(c.maxWidth, slot.roundToInt()))
                     layout(p.width, (slot * open.value).roundToInt()) { p.place(0, 0) }
@@ -520,14 +540,20 @@ fun HomeScreen(
                 Box {
                     val lost: () -> Unit = { scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } } }
                     // The news in its own slot-sized layer: in place from the first frame of the fade, whatever size the channel layer has.
-                    if (!channelOn) Box(Modifier.fillMaxWidth().clipToBounds().layout { m, c ->
+                    if (!channelCovers) Box(Modifier.fillMaxWidth().revealIn(reveal, 0.18f).clipToBounds().layout { m, c ->
                         val p = m.measure(Constraints.fixed(c.maxWidth, normalArea.roundToInt()))
                         layout(p.width, p.height) { p.place(0, 0) }
                     }.padding(top = barReserve)) {
-                        OpenArea(articles, { areaFocused.value = it }, { reading.value = it }, focusable = !inContent, onLost = lost, self = newsReq, up = barReq, down = appsRow)
+                        OpenArea(articles, { areaFocused.value = it }, { reading.value = it }, focusable = !inContent && !channelOn, onLost = lost, self = newsReq, up = barReq, down = appsRow, below = newsBelow)
                     }
                     // The channel runs edge to edge, under the bar, and fades out on top of the news.
-                    if (channelStage) Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (channelOn) 1f else channelFade.value }) {
+                    if (channelStage) Box(Modifier.fillMaxSize().revealIn(reveal, 0.1f, rise = false).graphicsLayer {
+                        val f = channelFade.value
+                        alpha = f
+                        scaleX = 1f + 0.03f * (1f - f); scaleY = scaleX // settles in from a touch larger
+                        // On the apps row the wallpaper drifts up at half the rows' pace (it keeps its full size).
+                        translationY = -(screenHeight - normalArea) * (1f - grow.value) * ChannelParallax
+                    }) {
                         CompositionLocalProvider(com.crushlauncher.media.LocalAnimate provides channelSeen) { MusicChannel(focusable = channelOn && !inContent, onLost = lost, requester = channelReq, onFocus = { channelFocus.value = it }, onDown = { runCatching { appsRow.requestFocus() } }, onUp = { runCatching { barReq.requestFocus() } }, feather = { 1f - grow.value }) }
                     }
                 }
@@ -540,7 +566,7 @@ fun HomeScreen(
             }) { MusicBackdrop(Modifier.fillMaxSize(), strength = { 0.5f + 0.5f * open.value }) } // half as bright over the content rows
             CompositionLocalProvider(LocalBringIntoViewSpec provides NoFocusScroll) { LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxWidth().weight(1f).onPreviewKeyEvent { e ->
+                modifier = Modifier.fillMaxWidth().weight(1f).revealIn(reveal, 0.32f).onPreviewKeyEvent { e ->
                     if (e.key != Key.DirectionUp && e.key != Key.DirectionDown) return@onPreviewKeyEvent false
                     val n = e.nativeKeyEvent
                     when {
@@ -560,7 +586,7 @@ fun HomeScreen(
                     val h = maxOf(c.maxHeight, screenHeight / 2) + lap
                     val p = m.measure(c.copy(minHeight = h, maxHeight = h))
                     // No lap with the music channel: the first row's title stays fully below the screen.
-                    layout(p.width, c.maxHeight) { p.place(0, (-lap * open.value * (1f - grow.value) + NewsPush.toPx() * newsPush.value).roundToInt()) }
+                    layout(p.width, c.maxHeight) { p.place(0, (-lap * open.value * (1f - grow.value)).roundToInt() + newsBelow.intValue) }
                 }.fadeEdges({ 1f - open.value }, { docked.value }, pinLift).quietSemantics(gliding, !reader),
                 verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap - 12.dp), // tighter than RowGap: the rows' own top padding grew by 8 dp (air under the title)
                 // The bottom padding lets even the last row reach the keyline.
@@ -689,7 +715,7 @@ fun HomeScreen(
             } }
         }
         // One quiet glass island: time and weather | music | tickers | actions. Expanded at home, docked or hidden further down.
-        LiveBar(bar, barScroll, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart), barReq, onFocusHeld = { barHeld = it }) {
+        LiveBar(bar, barScroll, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart).revealIn(reveal, 0f), barReq, onFocusHeld = { barHeld = it }) {
             when { // the news is the next stop down, as the channel is; below the apps row those are gone, and the row under the bar is next
                 inContent -> FocusRequester.Default
                 channelOn -> channelReq
@@ -758,6 +784,16 @@ private class QuietSemanticsNode(var moving: State<Boolean>) : Modifier.Node(), 
     override fun SemanticsPropertyReceiver.applySemantics() = Unit
     override fun onAttach() = onObservedReadsChanged()
     override fun onObservedReadsChanged() = observeReads { val q = moving.value; if (q != quiet) { quiet = q; invalidateSemantics() } }
+}
+
+/**
+ * Start reveal: fades in and rises 14 dp into place over its stretch of [reveal] (from [start], [REVEAL_SPAN] long, eased),
+ * so the parts come in one after another where the skeleton showed them. Identity once done. Read in draw only.
+ */
+private fun Modifier.revealIn(reveal: Animatable<Float, *>, start: Float, rise: Boolean = true) = graphicsLayer {
+    val p = FastOutSlowInEasing.transform(((reveal.value - start) / REVEAL_SPAN).coerceIn(0f, 1f))
+    alpha = p
+    if (rise) translationY = (1f - p) * 14.dp.toPx()
 }
 
 /** The eyebrow title of a row; the active row's is full strength. */

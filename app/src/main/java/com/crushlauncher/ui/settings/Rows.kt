@@ -1,7 +1,14 @@
 package com.crushlauncher.ui.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -81,14 +88,20 @@ internal fun RowBase(
     onLongClick: (() -> Unit)? = null,
     lifted: Boolean = false,
     selected: Boolean = false,
+    fill: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    // Eased, so focus glides from row to row instead of blinking; [fill] false for rows that sit on a shared sliding fill.
+    val bg by animateColorAsState(
+        if (lifted) CrushColors.Accent.copy(alpha = 0.26f) else if (!fill) Color.Transparent else if (focused) FocusFill else if (selected) CurrentFill else Color.Transparent,
+        CrushMotion.fade(140), label = "row-fill",
+    )
     Row(
         modifier.fillMaxWidth()
             .graphicsLayer { if (lifted) { scaleX = 1.02f; scaleY = 1.02f } }
             .clip(RowShape)
-            .background(if (lifted) CrushColors.Accent.copy(alpha = 0.26f) else if (focused) FocusFill else if (selected) CurrentFill else Color.Transparent)
+            .drawBehind { drawRect(bg) }
             .onFocusChanged { focused = it.hasFocus }
             .tvClick(onClick, onLongClick)
             .heightIn(min = 40.dp)
@@ -109,7 +122,7 @@ private fun RowScope.Titles(title: String, description: String?, dim: Boolean = 
 
 @Composable
 internal fun ToggleRow(title: String, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, description: String? = null) =
-    SegmentedRow(title, listOf("Off", "On"), if (on) 1 else 0, { onChange(it == 1) }, modifier, description) // LEFT = Off, RIGHT = On; no click-to-toggle
+    SegmentedRow(title, listOf("Off", "On"), if (on) 1 else 0, { onChange(it == 1) }, modifier, description) // OK flips it
 
 @Composable
 internal fun ChoiceRow(title: String, value: String, onClick: () -> Unit, modifier: Modifier = Modifier, description: String? = null) =
@@ -207,8 +220,8 @@ internal fun SettingsGroup(label: String?, modifier: Modifier = Modifier, conten
 
 /**
  * Title (and [description]) on the left, every option as a small pill on the right, the [selected] one filled. One focus stop:
- * while focused, LEFT/RIGHT change the selection at once and stop at the ends (no wrap); at an end the key is NOT consumed, so
- * LEFT at the first option still leaves the pane for the rail. OK does nothing.
+ * OK steps to the next option (wrapping). LEFT/RIGHT only move focus, like every other row: when they changed the value,
+ * LEFT back to the menu flipped settings by accident.
  */
 @Composable
 internal fun SegmentedRow(
@@ -217,13 +230,8 @@ internal fun SegmentedRow(
 ) {
     var focused by remember { mutableStateOf(false) }
     RowBase(
-        onClick = {},
-        modifier = modifier.onFocusChanged { focused = it.hasFocus }.onPreviewKeyEvent { e ->
-            val to = selected + when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> return@onPreviewKeyEvent false }
-            if (to !in options.indices) return@onPreviewKeyEvent false
-            if (e.type == KeyEventType.KeyDown) onSelect(to)
-            true
-        },
+        onClick = { onSelect((selected + 1) % options.size) },
+        modifier = modifier.onFocusChanged { focused = it.hasFocus },
     ) {
         Titles(title, description)
         Row(Modifier.semantics { stateDescription = options.getOrElse(selected) { "" } }, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -283,7 +291,20 @@ internal fun rememberSubNav(): SubNav {
 internal fun SubHost(nav: SubNav, sub: @Composable (String) -> Unit, main: @Composable () -> Unit) {
     val id = nav.current
     LaunchedEffect(id) { if (id == null) nav.restore() }
-    if (id == null) main() else sub(id)
+    val subOpen = LocalSubOpen.current
+    val open = id != null
+    DisposableEffect(open) { if (open) subOpen(true); onDispose { if (open) subOpen(false) } } // the sub-screen's heading replaces the section's own title
+    // Deeper pages come in from the right, BACK brings the page before back from the left; the old one only fades.
+    AnimatedContent(
+        id,
+        transitionSpec = {
+            val way = if (targetState != null) 1 else -1
+            (fadeIn(CrushMotion.fade(260)) + slideInHorizontally(CrushMotion.fade(320)) { it / 14 * way }) togetherWith fadeOut(CrushMotion.fade(90)) using SizeTransform(clip = false)
+        },
+        label = "sub-screen",
+    ) { shown -> // a page may be several rows, not one: keep them stacked as the page around them would
+        Column(verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs / 2)) { if (shown == null) main() else sub(shown) }
+    }
 }
 
 @Composable
@@ -293,9 +314,7 @@ internal fun SubNav.Link(id: String, title: String, value: String? = null, descr
 /** BACK steps out. [showTitle] false when a nested page below draws the heading instead. [back] is the page's content group: focusing it lands on the first row that is there, so rows that vanish can hand focus to it. */
 @Composable
 internal fun SubNav.Screen(title: String, showTitle: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-    BackHandler { close() }
-    val subOpen = LocalSubOpen.current
-    DisposableEffect(Unit) { subOpen(true); onDispose { subOpen(false) } } // this heading replaces the section's own title
+    BackHandler(enabled = current != null) { close() } // not while it slides out, or a quick second BACK is lost on it
     LaunchedEffect(Unit) { awaitFrame(); runCatching { back.requestFocus() } }
     Column {
         if (showTitle) SectionTitle(title)

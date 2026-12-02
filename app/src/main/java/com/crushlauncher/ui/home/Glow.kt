@@ -63,17 +63,24 @@ fun rememberGlow(url: String?): Color {
     val color by produceState(url?.let(cache::get) ?: CrushColors.Accent, url) {
         value = if (url == null) CrushColors.Accent else cache.get(url) ?: run {
             delay(80) // not for every card a held key runs past
-            val res = context.imageLoader.execute(ImageRequest.Builder(context).data(url).size(32).allowHardware(false).build())
-            val bmp = ((res as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
-            if (bmp == null) CrushColors.Accent else withContext(Dispatchers.Default) {
-                val px = IntArray(bmp.width * bmp.height)
-                bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-                Color(glowColor(px))
-            }.also { cache.put(url, it) }
+            loadGlow(context, url)
         }
         Ambient.color = value
     }
     return color
+}
+
+/** Works out (and caches) [url]'s glow colour ahead of focus, so the light behind the rows is right from a card's first focus. */
+suspend fun warmGlow(context: android.content.Context, url: String?) { if (url != null && cache.get(url) == null) loadGlow(context, url) }
+
+private suspend fun loadGlow(context: android.content.Context, url: String): Color {
+    val res = context.imageLoader.execute(ImageRequest.Builder(context).data(url).size(32).allowHardware(false).build())
+    val bmp = ((res as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap ?: return CrushColors.Accent
+    return withContext(Dispatchers.Default) {
+        val px = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        Color(glowColor(px))
+    }.also { cache.put(url, it) }
 }
 
 /**
@@ -83,6 +90,7 @@ fun rememberGlow(url: String?): Color {
  */
 @Composable
 fun RowsBackdrop(open: State<Float>) {
+    val warmed = androidx.compose.runtime.remember { BooleanArray(1) }
     val tint = rememberSnapFirstColor(Ambient.color, startFade(1200, CrushMotion.Ease), CrushColors.Accent)
     Spacer(
         Modifier.fillMaxSize().drawWithCache {
@@ -93,8 +101,9 @@ fun RowsBackdrop(open: State<Float>) {
             )
             val a = pool(0.12f, 0.2f, 0.75f); val b = pool(0.95f, 0.95f, 0.7f)
             onDrawBehind {
-                val k = (1f - open.value).coerceIn(0f, 1f)
-                if (k <= 0.001f) return@onDrawBehind
+                var k = (1f - open.value).coerceIn(0f, 1f)
+                // Drawn once while still hidden (far too faint to see), so its shaders are ready before the first scroll needs them.
+                if (k <= 0.001f) { if (warmed[0]) return@onDrawBehind; warmed[0] = true; k = 0.01f }
                 drawDitheredRect(a, alpha = 0.16f * k)
                 drawDitheredRect(b, alpha = 0.10f * k)
             }

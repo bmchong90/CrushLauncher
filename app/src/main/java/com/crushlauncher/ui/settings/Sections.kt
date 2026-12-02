@@ -36,6 +36,7 @@ import com.crushlauncher.data.Prefs
 import com.crushlauncher.dream.ScreensaverSettings
 import com.crushlauncher.media.MusicSettings
 import com.crushlauncher.ui.theme.CrushColors
+import com.crushlauncher.ui.theme.CrushIcons
 import com.crushlauncher.ui.theme.CrushField
 import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.overallIndex
@@ -48,11 +49,11 @@ import com.crushlauncher.update.UpdateSettings
 import kotlinx.coroutines.launch
 
 fun defaultSections(allApps: List<AppEntry>) = listOf(
-    SettingsSection("home", "Home") { HomeSettings(allApps) },
-    SettingsSection("music", "Music") { MusicSettings() },
-    SettingsSection("look", "Look") { LookSettings() },
-    SettingsSection("screensaver", "Screensaver") { ScreensaverSettings() },
-    SettingsSection("system", "System") { SystemSettings() },
+    SettingsSection("home", "Home", CrushIcons.Home) { HomeSettings(allApps) },
+    SettingsSection("music", "Music", CrushIcons.Note) { MusicSettings() },
+    SettingsSection("look", "Look", CrushIcons.Look) { LookSettings() },
+    SettingsSection("screensaver", "Screensaver", CrushIcons.Moon) { ScreensaverSettings() },
+    SettingsSection("system", "System", CrushIcons.Settings) { SystemSettings() },
 )
 
 /** An on/off pref (true/false text), shown as Off | On. Used by the other settings files and the music channel's own settings. */

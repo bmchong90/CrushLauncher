@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -176,10 +178,12 @@ fun ArticleImage(articles: Articles?, open: State<Float>, modifier: Modifier) {
         val drift = remember(id) { Animatable(0f) }
         LaunchedEffect(id) { while (true) { drift.animateTo(1f, tween(DRIFT_MS, easing = FastOutSlowInEasing)); drift.animateTo(0f, tween(DRIFT_MS, easing = FastOutSlowInEasing)) } }
         val way = if (id.hashCode() % 2 == 0) 1f else -1f
-        Box(Modifier.fillMaxSize().articleMask { level * plain * open.value }.drift(drift, way).sourceWash(item.sourceName))
+        // Drift outside the mask: the masked layer stays the same frame to frame, so it is drawn once and only moved (it was
+        // redrawn every frame at full size before, most of Home's idle GPU time). The fade edges move with it, too little to see.
+        Box(Modifier.fillMaxSize().drift(drift, way).articleMask { level * plain * open.value }.sourceWash(item.sourceName))
         if (url != null) AsyncImage(
             url, null,
-            Modifier.fillMaxSize().articleMask { level * loaded * open.value }.drift(drift, way),
+            Modifier.fillMaxSize().drift(drift, way).articleMask { level * loaded * open.value },
             contentScale = ContentScale.Crop,
             alignment = BiasAlignment(0.3f, -0.35f), // keeps faces in view; the crop favours the right, away from the text
             colorFilter = gray,
@@ -189,7 +193,7 @@ fun ArticleImage(articles: Articles?, open: State<Float>, modifier: Modifier) {
     }
 }
 
-/** Inside the mask, so the picture moves under fixed fade edges: up to 6% larger, panned 2% of the width ([way] picks the side) and 1% up. */
+/** Outside the mask (see ArticleImage): up to 6% larger, panned 2% of the width ([way] picks the side) and 1% up. */
 private fun Modifier.drift(t: Animatable<Float, *>, way: Float) = graphicsLayer {
     val v = t.value
     scaleX = 1.04f + 0.06f * v; scaleY = scaleX
@@ -217,18 +221,21 @@ private fun Modifier.sourceWash(source: String) = drawWithCache {
 /**
  * One article, bottom left, quiet: source and age, headline, a few lines of it, dots for the carousel. The whole area
  * is one focus stop when [focusable]: LEFT/RIGHT step (wrapping), OK opens the reader, UP/DOWN go to [up]/[down]. Focus
- * brightens it, moves the text down into the room the rows make (they step down) and opens the excerpt up to more lines.
+ * brightens it and opens the excerpt up to more lines; the counter and Read row pops in below the text, which stays put, and
+ * [below] reports that row's height (px, animated) so the rows underneath step down by just as much.
  */
 @Composable
 fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem?) -> Unit, focusable: Boolean, onLost: () -> Unit,
-             self: FocusRequester, up: FocusRequester, down: FocusRequester) {
+             self: FocusRequester, up: FocusRequester, down: FocusRequester, below: MutableIntState) {
     val item = articles?.item ?: return
     val scope = rememberCoroutineScope()
+    // The news usually arrives after Home is up: it rises and fades in, never pops in.
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, tween(APPEAR_MS, easing = CrushMotion.Ease)) }
     val has = remember { BooleanArray(1) }
     val isFocused = articles.focused.value
     val textAlpha by animateFloatAsState(if (isFocused) 1f else 0.8f, tween(400), label = "article-text")
     val pill by animateFloatAsState(if (isFocused) 1f else 0f, CrushMotion.snap(), label = "article-pill")
-    val lift by animateFloatAsState(if (isFocused) 1f else 0f, CrushMotion.snap(), label = "article-lift")
     // The excerpt keeps its open lines until the block has closed round them (it is clipped meanwhile), then ellipsizes at 3:
     // dropping them at once made the text jump before the motion.
     var lines by remember { mutableIntStateOf(EXCERPT_LINES) }
@@ -259,17 +266,19 @@ fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem
             measurer.measure(List(excerpt) { "A" }.joinToString("\n"), excerptStyle).size.height.toDp()
     }
     // Room for two headline lines and three excerpt lines, reserved so the counter never moves. Focused, the block takes the
-    // text's own height up to six excerpt lines (no higher: the bar is above), growing upwards since it sits on the rows.
+    // text's own height up to four excerpt lines (no higher: the bar is above), growing upwards since it sits on the rows.
     val closed = linesDp(EXCERPT_LINES)
     val open = linesDp(EXCERPT_OPEN)
-    Box(Modifier.fillMaxSize().then(keys)) {
+    Box(Modifier.fillMaxSize().then(keys).graphicsLayer { alpha = appear.value; translationY = (1f - appear.value) * 14.dp.toPx() }) {
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.5f).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M + RowsLap) // above where the first row starts
-            .graphicsLayer { translationY = 20.dp.toPx() * lift }) {
+            .graphicsLayer { translationY = below.intValue.toFloat() }) { // the row below grows downwards, not the text upwards
             // Lines are reserved, not sized to the text: otherwise a shorter/longer headline or excerpt would change the block's height.
-            Crossfade(item.id, Modifier.fillMaxWidth().graphicsLayer { alpha = textAlpha }, animationSpec = tween(FADE_MS, easing = CrushMotion.Ease), label = "article-text") { id ->
+            // The size animates on the crossfade itself: while two articles fade it is the taller one's, and dropping the old one
+            // snapped it to the new; now any change of length (next article, focus opening the excerpt) glides, clipped meanwhile.
+            Crossfade(item.id, Modifier.fillMaxWidth().animateContentSize(CrushMotion.snap()).graphicsLayer { alpha = textAlpha }, animationSpec = tween(FADE_MS, easing = CrushMotion.Ease), label = "article-text") { id ->
                 val a = articles.pool.firstOrNull { it.id == id } ?: return@Crossfade
                 // A shorter headline pulls the excerpt up instead of leaving a hole. Clipped: while the room grows, the extra lines are uncovered.
-                Column(Modifier.animateContentSize(CrushMotion.snap()).then(if (isFocused) Modifier.heightIn(closed, open) else Modifier.height(closed)).clipToBounds(), verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
+                Column(Modifier.then(if (isFocused) Modifier.heightIn(closed, open) else Modifier.height(closed)).clipToBounds(), verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
                     SourceLine(a)
                     Text(a.title, style = titleStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(a.summary, Modifier.padding(top = TitleGap), style = excerptStyle, color = CrushColors.TextDim.copy(alpha = if (isFocused) 0.9f else 0.75f), maxLines = lines, overflow = TextOverflow.Ellipsis)
@@ -277,8 +286,10 @@ fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem
             }
             // Counter and Read only while selected: unselected the row takes no room, so the text sits lower, nearer the middle.
             // Same spring as the rest of the block, and its gap above inside it: a column gap would vanish in one step when the row goes.
-            AnimatedVisibility(isFocused, enter = fadeIn(CrushMotion.snap()) + expandVertically(CrushMotion.snap(), expandFrom = Alignment.Top),
+            AnimatedVisibility(isFocused, Modifier.onSizeChanged { below.intValue = it.height },
+                enter = fadeIn(CrushMotion.snap()) + expandVertically(CrushMotion.snap(), expandFrom = Alignment.Top),
                 exit = fadeOut(CrushMotion.snap()) + shrinkVertically(CrushMotion.snap(), shrinkTowards = Alignment.Top)) {
+            DisposableEffect(Unit) { onDispose { below.intValue = 0 } } // gone: no size report for the last frame
             Row(Modifier.padding(top = CrushSpace.S), horizontalArrangement = Arrangement.spacedBy(CrushSpace.Xs + 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Up to 30 articles: a counter, not a dot each.
                 if (articles.pool.size > 1) Text("${articles.at + 1} / ${articles.pool.size}", fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.9f), maxLines = 1)
@@ -295,7 +306,8 @@ fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem
 }
 
 private const val EXCERPT_LINES = 3
-private const val EXCERPT_OPEN = 6
+private const val EXCERPT_OPEN = 4
+private const val APPEAR_MS = 700
 private const val EXCERPT_CLOSE_MS = 450L // about how long the snap spring takes to close the block
 private val SourceH = 24.dp
 private val TitleGap = 8.dp // extra air between the headline and the excerpt, on top of the column's spacing
