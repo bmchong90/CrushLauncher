@@ -66,7 +66,7 @@ object FeedData {
                 .sortedWith(compareBy({ it.summary.isBlank() }, { -it.publishedAt })).take(OG_PER_SOURCE)
         }
         val todo = (0 until OG_PER_SOURCE).flatMap { n -> ranked.mapNotNull { it.getOrNull(n) } }.take(OG_PER_REFRESH)
-        if (todo.isNotEmpty()) coroutineScope { todo.map { i -> async { ogCache[i.url] = fetchOgImage(i.url).orEmpty() } }.awaitAll() }
+        if (todo.isNotEmpty()) withContext(Dispatchers.IO) { todo.map { i -> async { ogCache[i.url] = fetchOgImage(i.url).orEmpty() } }.awaitAll() }
         patchImages()
     }
 
