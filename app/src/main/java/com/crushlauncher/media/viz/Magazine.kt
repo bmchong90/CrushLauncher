@@ -124,6 +124,7 @@ fun MagazineViz(levels: () -> AudioLevels, palette: List<Color>, modifier: Modif
         mutableIntStateOf(issues.indexOf(MagResume.issue.takeIf { MagResume.fresh() }).takeIf { it >= 0 } ?: if (issues.size > 1) kotlin.random.Random.nextInt(issues.size) else 0)
     }
     val issue = issues[at]
+    LaunchedEffect(at) { MagazineCaption.info.value = null } // the last issue's (or wallpaper's) caption goes until this one loads
     LaunchedEffect(Unit) {
         MagazineCaption.issues.value = issues.size
         var seen = MagazineCaption.skip.value

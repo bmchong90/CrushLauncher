@@ -274,11 +274,11 @@ private fun StackRows(loaded: List<Pair<Ticker, Quote>>) {
                             q.changePct >= 0 -> CrushColors.Up
                             else -> CrushColors.Down
                         }
-                        Text(t.label, Modifier.width(40.dp), fontSize = 11.sp, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(t.label, Modifier.width(48.dp), fontSize = 11.sp, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(formatPrice(q.price), Modifier.width(48.dp), style = CrushType.Tabular, fontSize = 11.sp, color = CrushColors.Text.copy(alpha = 0.92f), maxLines = 1, softWrap = false, textAlign = TextAlign.End)
                         Text(q.changePct?.let(::formatPct) ?: "", Modifier.width(46.dp), style = CrushType.Tabular, fontSize = 11.sp, color = color.copy(alpha = 0.85f), maxLines = 1, softWrap = false, textAlign = TextAlign.End)
                         if (q.line.size >= 2) Sparkline(q.line, color, Modifier.size(36.dp, 14.dp)) else Spacer(Modifier.width(36.dp))
-                    } else Spacer(Modifier.width(40.dp + 48.dp + 46.dp + 36.dp + 18.dp))
+                    } else Spacer(Modifier.width(48.dp + 48.dp + 46.dp + 36.dp + 18.dp))
                 }
             }
         }

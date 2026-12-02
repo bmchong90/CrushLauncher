@@ -253,7 +253,8 @@ private class Bridge(val view: WebView, val ids: List<String>) {
     /** The picture shows only while it plays clean: none of YouTube's overlays (title, logo, pause mark, spinner) are ever seen. */
     @JavascriptInterface fun show(on: Boolean) { shown = on; view.post { onShown(on) } }
     @JavascriptInterface fun log(s: String) { android.util.Log.i("CrushTube", s) }
-    @JavascriptInterface fun info(title: String, channel: String) { TubeCaption.info.value = title.takeIf { it.isNotBlank() }?.let { it to channel } }
+    @Volatile var info: Pair<String, String>? = null // the page's last caption, for a channel that takes it over
+    @JavascriptInterface fun info(title: String, channel: String) { info = title.takeIf { it.isNotBlank() }?.let { it to channel }; TubeCaption.info.value = info }
     @JavascriptInterface fun at(i: Int, s: Int) { TubeResume.ids = ids; TubeResume.at = i; TubeResume.sec = s; TubeResume.time = SystemClock.elapsedRealtime() }
 }
 
@@ -330,7 +331,7 @@ private const val KEEP_MS = 10 * 60_000L
 fun YouTubeWallViz(videos: List<String>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val page = remember { TubeKeep.take(context, videos) ?: run { var b: Bridge? = null; tubeView(context, videos) { b = it } to b!! } }
+    val page = remember { TubeKeep.take(context, videos) ?: run { var b: Bridge? = null; tubeView(context, videos) { b = it } to b!! }.also { TubeCaption.info.value = it.second.info } } // a new page has none yet: the last wallpaper's caption goes
     val view = page.first
     var shown by remember { mutableStateOf(page.second.shown) }
     page.second.onShown = { shown = it }

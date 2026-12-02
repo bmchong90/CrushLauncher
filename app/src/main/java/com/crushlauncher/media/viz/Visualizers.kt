@@ -34,7 +34,7 @@ object Visualizers {
         Viz("walks", "Rambalac", tube = true, shuffles = true) { _, _, m -> YouTubeWallViz(WalkVideos, m) },
         Viz("celsius", "Ryan Celsius", tube = true, shuffles = true) { _, _, m -> YouTubeWallViz(CelsiusVideos, m) },
         Viz("cinematic", "Retro Footage", tube = true, shuffles = true) { _, _, m -> YouTubeWallViz(CinematicVideos, m) },
-        Viz("promo", "Retro TV Promo Videos", tube = true, shuffles = true) { _, _, m -> YouTubeWallViz(PromoVideos, m) },
+        Viz("promo", "Retro Television Demo Videos", tube = true, shuffles = true) { _, _, m -> YouTubeWallViz(PromoVideos, m) },
         Viz("tuner", "Retro Tuner Scene", tube = true, shuffles = true) { _, _, m -> YouTubeWallViz(TunerVideos, m) },
         Viz("aurora", "Aurora") { l, p, m -> Visualizer(m.fillMaxSize(), l, p) },
     )
