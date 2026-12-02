@@ -168,7 +168,7 @@ fun HomeSettings(allApps: List<AppEntry>) {
                 nav.Link("feed", "News sources", "$feeds", "Where the headlines come from.")
             }
             SettingsGroup("Apps row") {
-                PrefSegmented("Style", "apps.style", listOf("Cards" to "cards", "Icons" to "icons"), "cards", description = "Apps, recent and custom rows.")
+                PrefSegmented("Style", "apps.style", listOf("Cards" to "cards", "Icons" to "icons"), "icons", description = "Apps, recent and custom rows.")
                 if (hidden.isNotEmpty()) nav.Link("hidden", "Hidden apps", "${hidden.size}", "Bring hidden apps back.")
                 if (favorites.isNotEmpty()) ActionRow("Clear Apps row", { clearing = true }, value = "${favorites.size}", chevron = false, description = "Remove every app from the row.")
             }

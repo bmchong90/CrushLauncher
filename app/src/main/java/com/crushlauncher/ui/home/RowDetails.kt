@@ -11,6 +11,12 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.DisposableEffect
+import kotlin.math.abs
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -143,16 +149,18 @@ private class KeylineSpec(private val px: Float) : BringIntoViewSpec {
 }
 
 /** A row of cards that keeps the focused one at the screen padding; the end padding lets even the last card get there. */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-fun KeylineRow(cardWidth: Dp, modifier: Modifier = Modifier, active: Boolean = false, content: LazyListScope.() -> Unit) {
+fun KeylineRow(cardWidth: Dp, modifier: Modifier = Modifier, active: Boolean = false, focus: KeylineFocus? = null, content: LazyListScope.() -> Unit) {
     val edge = with(LocalDensity.current) { CrushDims.ScreenPadding.toPx() }
     val spec = remember(edge) { KeylineSpec(edge) }
+    val state = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(NestedCards) })
+    focus?.state = state
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
         BoxWithConstraints(Modifier.activeRow(active)) {
             LazyRow(
-                state = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(NestedCards) }),
-                modifier = modifier,
+                state = state,
+                modifier = if (focus != null) modifier.focusProperties { enter = { focus.entry() } } else modifier,
                 contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = (maxWidth - CrushDims.ScreenPadding - cardWidth).coerceAtLeast(CrushDims.ScreenPadding), top = 22.dp, bottom = ROW_BOTTOM_PAD.dp), // room for the taller focused card, and 10 dp of air under the row title
                 horizontalArrangement = Arrangement.spacedBy(CrushSpace.M),
                 content = content,
@@ -162,6 +170,24 @@ fun KeylineRow(cardWidth: Dp, modifier: Modifier = Modifier, active: Boolean = f
 }
 
 const val ACTIVE_ROW = 1.14f
+
+/**
+ * Entering a keyline row from above or below lands on the card at the keyline: the one focused last (the row stays where it
+ * was left), or the first. A geometric pick would take whichever card sits under the previous focus (a tile further right,
+ * or a wider card's centre) and scroll the row sideways on a plain DOWN. Mark each card with [item].
+ */
+class KeylineFocus {
+    internal var state: LazyListState? = null
+    private val cards = HashMap<Int, FocusRequester>()
+    @Composable
+    fun item(index: Int): Modifier {
+        val r = remember { FocusRequester() }
+        DisposableEffect(index) { cards[index] = r; onDispose { if (cards[index] === r) cards.remove(index) } }
+        return Modifier.focusRequester(r)
+    }
+    // Item offsets start at the keyline (the start padding is the keyline): the card nearest offset 0 is the one there.
+    fun entry(): FocusRequester = state?.layoutInfo?.visibleItemsInfo?.minByOrNull { abs(it.offset) }?.let { cards[it.index] } ?: FocusRequester.Default
+}
 
 /**
  * The active row's cards are larger than the others': scaled as a layer (nothing inside is laid out per frame) around the

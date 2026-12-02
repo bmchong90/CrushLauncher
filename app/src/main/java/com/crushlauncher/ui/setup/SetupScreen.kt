@@ -328,7 +328,7 @@ private fun ExtrasStep() {
 
 @Composable
 private fun LookStep() {
-    val (style, setStyle) = pref("apps.style", "cards")
+    val (style, setStyle) = pref("apps.style", "icons")
     val (overall, setOverall) = pref("size.overall", "")
     Heading("Look", "Applies now. Change anytime in Settings.")
     PillChoice("App rows", listOf("Cards" to "cards", "Icons" to "icons"), style, setStyle)

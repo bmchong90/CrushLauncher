@@ -9,6 +9,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -59,7 +60,6 @@ object FeedData {
      */
     private suspend fun fillImages(sources: List<FeedSource>) {
         val rssIds = sources.filter { it.type == "rss" }.map { it.id }.toSet()
-        fun withCache(i: FeedItem) = if (i.imageUrl == null) ogCache[i.url]?.takeIf { it.isNotEmpty() }?.let { i.copy(imageUrl = it) } ?: i else i
         val held = _items.value
         val ranked = held.filterKeys { it in rssIds }.values.map { l ->
             l.filter { it.imageUrl == null && it.url.startsWith("https://") && !ogCache.containsKey(it.url) }
@@ -67,9 +67,19 @@ object FeedData {
         }
         val todo = (0 until OG_PER_SOURCE).flatMap { n -> ranked.mapNotNull { it.getOrNull(n) } }.take(OG_PER_REFRESH)
         if (todo.isNotEmpty()) coroutineScope { todo.map { i -> async { ogCache[i.url] = fetchOgImage(i.url).orEmpty() } }.awaitAll() }
-        val patched = _items.value.mapValues { (_, l) -> l.map(::withCache) }
-        if (patched != _items.value) _items.value = patched
+        patchImages()
     }
+
+    /** The article about to be shown: its og:image looked up now, if it has no image and was never looked up. */
+    suspend fun ensureImage(i: FeedItem) {
+        if (i.imageUrl != null || !i.url.startsWith("https://") || ogCache.containsKey(i.url)) return
+        ogCache[i.url] = withContext(Dispatchers.IO) { fetchOgImage(i.url) }.orEmpty()
+        patchImages()
+    }
+
+    private fun withCache(i: FeedItem) = if (i.imageUrl == null) ogCache[i.url]?.takeIf { it.isNotEmpty() }?.let { i.copy(imageUrl = it) } ?: i else i
+
+    private fun patchImages() = _items.update { m -> m.mapValues { (_, l) -> l.map(::withCache) }.takeIf { it != m } ?: m }
 
     /** What the chip [selected] shows; null while nothing has been fetched for it yet. */
     fun itemsFor(selected: String, sources: List<FeedSource>, all: Map<String, List<FeedItem>>): List<FeedItem>? =

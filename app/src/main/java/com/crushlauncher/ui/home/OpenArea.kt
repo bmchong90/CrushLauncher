@@ -3,8 +3,17 @@ package com.crushlauncher.ui.home
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -15,7 +24,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -27,16 +35,21 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -57,14 +70,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.Text
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import coil.compose.AsyncImage
 import com.crushlauncher.content.feed.DEFAULT_SOURCES_JSON
 import com.crushlauncher.content.feed.FeedData
 import com.crushlauncher.content.feed.FeedItem
 import com.crushlauncher.content.feed.FeedSource
 import com.crushlauncher.content.feed.Reader
-import com.crushlauncher.content.feed.age
+import com.crushlauncher.content.feed.relativeAge
 import com.crushlauncher.content.feed.parseSources
 import com.crushlauncher.data.Prefs
 import com.crushlauncher.ui.theme.CrushColors
@@ -79,10 +95,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val ARTICLE_MS = 30_000L
+private const val DRIFT_MS = 40_000 // one way of the background's drift
 private const val FADE_MS = 800
 private const val MIN_IMAGE_PX = 600 // a smaller thumbnail would be blown up into mush
-// The expanded live bar's bottom edge (LiveBar's BarTop + ExpandedH, both private there): the picture starts below it.
-private val BarBottom = 118.dp
 
 /** The last 30% of a mask going from opaque to nothing along a smoothstep: a long, soft end instead of a visible edge. Follow it with `1f to Transparent`. */
 internal val SoftFade: Array<Pair<Float, Color>> = Array(5) { i ->
@@ -134,57 +149,94 @@ fun rememberArticles(focused: State<Boolean>, reading: State<FeedItem?>, visible
             }
         }
     }
+    // The shown article and the next get their picture looked up now if the feed gave none (the background pass is slower).
+    val shown = pool.getOrNull(at)
+    LaunchedEffect(shown?.id) { shown?.let { FeedData.ensureImage(it) }; pool.getOrNull((at + 1) % pool.size.coerceAtLeast(1))?.let { FeedData.ensureImage(it) } }
     return if (pool.isEmpty()) null else Articles(pool, at, focused, reading) { currentId = it }
 }
 
 /**
- * The article's picture, in the background layer: right side, desaturated and faint, its left, top and bottom edges
- * dissolved so it has no edge at all. Only drawn when the loaded bitmap is wide enough; otherwise the text stands alone.
+ * The article's picture, in the background layer: the right three quarters at full screen height, desaturated and faint,
+ * fading towards the left (still faintly there under the text) and a little towards the bottom. Only drawn when the
+ * loaded bitmap is wide enough; otherwise the text stands alone.
  */
 @Composable
 fun ArticleImage(articles: Articles?, open: State<Float>, modifier: Modifier) {
     val level by animateFloatAsState(if (articles?.focused?.value == true) 0.45f else 0.3f, tween(400), label = "article-image-level")
     val gray = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.5f) }) }
-    Crossfade(articles?.item, modifier.fillMaxWidth(0.55f).fillMaxHeight(0.56f).offset(y = BarBottom), animationSpec = startFade(FADE_MS, CrushMotion.Ease), label = "article-image") { item ->
-        val url = item?.imageUrl?.let(::hiResImage)
-        if (url != null) {
-            var wide by remember(url) { mutableStateOf(false) }
-            val loaded by animateFloatAsState(if (wide) 1f else 0f, startFade(FADE_MS), label = "article-image-loaded")
-            AsyncImage(
-                url, null,
-                Modifier.fillMaxSize()
-                    .graphicsLayer { alpha = level * loaded * open.value; compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithCache {
-                        val across = Brush.horizontalGradient(0f to Color.Transparent, 0.55f to Color.Black, startX = 0f, endX = size.width)
-                        val down = Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color.Black, *SoftFade, 1f to Color.Transparent)
-                        onDrawWithContent { drawContent(); drawRect(across, blendMode = BlendMode.DstIn); drawRect(down, blendMode = BlendMode.DstIn) }
-                    },
-                contentScale = ContentScale.Crop,
-                alignment = BiasAlignment(0f, -0.35f), // keeps faces in view
-                colorFilter = gray,
-                onSuccess = { wide = it.result.drawable.intrinsicWidth >= MIN_IMAGE_PX },
-            )
-        }
+    // Keyed by article: an image found later for the same article fades in over its wash instead of crossfading the whole thing.
+    Crossfade(articles?.item?.id, modifier.fillMaxWidth(0.75f).fillMaxHeight(), animationSpec = startFade(FADE_MS, CrushMotion.Ease), label = "article-image") { id ->
+        val item = articles?.pool?.firstOrNull { it.id == id } ?: return@Crossfade
+        val url = item.imageUrl?.let(::hiResImage)
+        // null while the picture loads; true once one wide enough is in; false when there is none (no url, failed, too small).
+        var wide by remember(url) { mutableStateOf(if (url == null) false else null) }
+        val loaded by animateFloatAsState(if (wide == true) 1f else 0f, startFade(FADE_MS), label = "article-image-loaded")
+        val plain by animateFloatAsState(if (wide == false) 1f else 0f, startFade(FADE_MS), label = "article-image-plain")
+        // A slow drift (zoom and pan, eased, there and back) so the page is never quite still. Read in draw only.
+        val drift = remember(id) { Animatable(0f) }
+        LaunchedEffect(id) { while (true) { drift.animateTo(1f, tween(DRIFT_MS, easing = FastOutSlowInEasing)); drift.animateTo(0f, tween(DRIFT_MS, easing = FastOutSlowInEasing)) } }
+        val way = if (id.hashCode() % 2 == 0) 1f else -1f
+        Box(Modifier.fillMaxSize().articleMask { level * plain * open.value }.drift(drift, way).sourceWash(item.sourceName))
+        if (url != null) AsyncImage(
+            url, null,
+            Modifier.fillMaxSize().articleMask { level * loaded * open.value }.drift(drift, way),
+            contentScale = ContentScale.Crop,
+            alignment = BiasAlignment(0.3f, -0.35f), // keeps faces in view; the crop favours the right, away from the text
+            colorFilter = gray,
+            onSuccess = { wide = it.result.drawable.intrinsicWidth >= MIN_IMAGE_PX },
+            onError = { wide = false },
+        )
     }
+}
+
+/** Inside the mask, so the picture moves under fixed fade edges: up to 6% larger, panned 2% of the width ([way] picks the side) and 1% up. */
+private fun Modifier.drift(t: Animatable<Float, *>, way: Float) = graphicsLayer {
+    val v = t.value
+    scaleX = 1.04f + 0.06f * v; scaleY = scaleX
+    translationX = size.width * 0.02f * way * (2f * v - 1f)
+    translationY = -size.height * 0.01f * v
+}
+
+/** Fades towards the left (still faintly there under the text) and a little towards the bottom, at [alpha]. */
+private fun Modifier.articleMask(alpha: () -> Float) = graphicsLayer { this.alpha = alpha(); compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithCache {
+        val across = Brush.horizontalGradient(0f to Color.Transparent, 0.35f to Color.Black.copy(alpha = 0.35f), 0.7f to Color.Black, startX = 0f, endX = size.width)
+        val down = Brush.verticalGradient(0f to Color.Black, 0.6f to Color.Black, 1f to Color.Black.copy(alpha = 0.3f))
+        onDrawWithContent { drawContent(); drawRect(across, blendMode = BlendMode.DstIn); drawRect(down, blendMode = BlendMode.DstIn) }
+    }
+
+/** For an article with no usable picture: a soft wash in a colour of its own per source, brightest towards the top right. */
+private fun Modifier.sourceWash(source: String) = drawWithCache {
+    val hue = (source.hashCode() % 360 + 360) % 360f
+    val wash = Brush.linearGradient(listOf(Color.hsv(hue, 0.45f, 0.6f), Color.hsv((hue + 35f) % 360f, 0.5f, 0.3f), Color.hsv((hue + 35f) % 360f, 0.5f, 0.12f)),
+        start = Offset(size.width, 0f), end = Offset(0f, size.height))
+    val glow = Brush.radialGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent), Offset(size.width * 0.72f, size.height * 0.28f), size.minDimension * 0.6f)
+    onDrawBehind { drawRect(wash); drawRect(glow) }
 }
 
 /**
  * One article, bottom left, quiet: source and age, headline, a few lines of it, dots for the carousel. The whole area
- * is one focus stop when [focusable]: LEFT/RIGHT step (wrapping), OK opens the reader. Focus brightens it and lifts the text.
+ * is one focus stop when [focusable]: LEFT/RIGHT step (wrapping), OK opens the reader, UP/DOWN go to [up]/[down]. Focus
+ * brightens it, moves the text down into the room the rows make (they step down) and opens the excerpt up to more lines.
  */
 @Composable
-fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem?) -> Unit, focusable: Boolean, onLost: () -> Unit) {
+fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem?) -> Unit, focusable: Boolean, onLost: () -> Unit,
+             self: FocusRequester, up: FocusRequester, down: FocusRequester) {
     val item = articles?.item ?: return
     val scope = rememberCoroutineScope()
-    val self = remember { FocusRequester() }
     val has = remember { BooleanArray(1) }
     val isFocused = articles.focused.value
     val textAlpha by animateFloatAsState(if (isFocused) 1f else 0.8f, tween(400), label = "article-text")
     val pill by animateFloatAsState(if (isFocused) 1f else 0f, CrushMotion.snap(), label = "article-pill")
     val lift by animateFloatAsState(if (isFocused) 1f else 0f, CrushMotion.snap(), label = "article-lift")
+    // The excerpt keeps its open lines until the block has closed round them (it is clipped meanwhile), then ellipsizes at 3:
+    // dropping them at once made the text jump before the motion.
+    var lines by remember { mutableIntStateOf(EXCERPT_LINES) }
+    LaunchedEffect(isFocused) { if (isFocused) lines = EXCERPT_OPEN else { delay(EXCERPT_CLOSE_MS); lines = EXCERPT_LINES } }
     DisposableEffect(Unit) { onDispose { focused(false); if (has[0]) onLost() } }
     var keys: Modifier = Modifier
     if (focusable) keys = keys.focusRequester(self)
+        .focusProperties { this.up = up; this.down = down } // the box is half the screen tall: a geometric search from it is a guess
         .onPreviewKeyEvent { e ->
             val d = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
             val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
@@ -194,30 +246,71 @@ fun OpenArea(articles: Articles?, focused: (Boolean) -> Unit, reading: (FeedItem
         }
         .onFocusChanged { has[0] = it.isFocused; focused(it.isFocused) }
         .focusable()
+    val density = LocalDensity.current
+    val titleSize = LocalSizes.current.title * 1.1f
+    val excerptLine = CrushType.Label * 1.35f
+    val base = LocalTextStyle.current
+    val titleStyle = base.merge(TextStyle(fontSize = titleSize, fontWeight = FontWeight.Medium, lineHeight = titleSize * 1.2f))
+    val excerptStyle = base.merge(TextStyle(fontSize = CrushType.Label, lineHeight = excerptLine))
+    // Measured, not estimated: a room even a few pixels short makes the excerpt ellipsize a line early.
+    val measurer = rememberTextMeasurer()
+    fun linesDp(excerpt: Int) = with(density) {
+        SourceH + CrushSpace.Xs * 2 + TitleGap + measurer.measure("A\nA", titleStyle).size.height.toDp() +
+            measurer.measure(List(excerpt) { "A" }.joinToString("\n"), excerptStyle).size.height.toDp()
+    }
+    // Room for two headline lines and three excerpt lines, reserved so the counter never moves. Focused, the block takes the
+    // text's own height up to six excerpt lines (no higher: the bar is above), growing upwards since it sits on the rows.
+    val closed = linesDp(EXCERPT_LINES)
+    val open = linesDp(EXCERPT_OPEN)
     Box(Modifier.fillMaxSize().then(keys)) {
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.4f).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M + RowsLap) // above where the first row starts
-            .graphicsLayer { translationY = -12.dp.toPx() * lift }, verticalArrangement = Arrangement.spacedBy(CrushSpace.S)) {
-            // Lines are reserved, not sized to the text, and the hint is always laid out: otherwise focus or a shorter/longer
-            // headline or excerpt would change the block's height and move the text and dots.
-            Crossfade(item, Modifier.fillMaxWidth().graphicsLayer { alpha = textAlpha }, animationSpec = tween(FADE_MS, easing = CrushMotion.Ease), label = "article-text") { a ->
-                // Room for two headline and three excerpt lines; a shorter headline pulls the excerpt up instead of leaving a hole.
-                val room = with(LocalDensity.current) { ((CrushType.Caption.value + LocalSizes.current.title.value * 0.9f * 2 + CrushType.Label.value * 3) * 1.25f).sp.toDp() } + CrushSpace.Xs * 2
-                Column(Modifier.height(room), verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
-                    Text(age(a), style = CrushType.Source, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(a.title, fontSize = LocalSizes.current.title * 0.9f, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(a.summary, fontSize = CrushType.Label, color = CrushColors.TextDim.copy(alpha = 0.75f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.5f).padding(start = CrushDims.ScreenPadding, bottom = CrushSpace.M + RowsLap) // above where the first row starts
+            .graphicsLayer { translationY = 20.dp.toPx() * lift }) {
+            // Lines are reserved, not sized to the text: otherwise a shorter/longer headline or excerpt would change the block's height.
+            Crossfade(item.id, Modifier.fillMaxWidth().graphicsLayer { alpha = textAlpha }, animationSpec = tween(FADE_MS, easing = CrushMotion.Ease), label = "article-text") { id ->
+                val a = articles.pool.firstOrNull { it.id == id } ?: return@Crossfade
+                // A shorter headline pulls the excerpt up instead of leaving a hole. Clipped: while the room grows, the extra lines are uncovered.
+                Column(Modifier.animateContentSize(CrushMotion.snap()).then(if (isFocused) Modifier.heightIn(closed, open) else Modifier.height(closed)).clipToBounds(), verticalArrangement = Arrangement.spacedBy(CrushSpace.Xs)) {
+                    SourceLine(a)
+                    Text(a.title, style = titleStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(a.summary, Modifier.padding(top = TitleGap), style = excerptStyle, color = CrushColors.TextDim.copy(alpha = if (isFocused) 0.9f else 0.75f), maxLines = lines, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(CrushSpace.Xs + 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Counter and Read only while selected: unselected the row takes no room, so the text sits lower, nearer the middle.
+            // Same spring as the rest of the block, and its gap above inside it: a column gap would vanish in one step when the row goes.
+            AnimatedVisibility(isFocused, enter = fadeIn(CrushMotion.snap()) + expandVertically(CrushMotion.snap(), expandFrom = Alignment.Top),
+                exit = fadeOut(CrushMotion.snap()) + shrinkVertically(CrushMotion.snap(), shrinkTowards = Alignment.Top)) {
+            Row(Modifier.padding(top = CrushSpace.S), horizontalArrangement = Arrangement.spacedBy(CrushSpace.Xs + 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Up to 30 articles: a counter, not a dot each.
-                if (articles.pool.size > 1) Text("${articles.at + 1} / ${articles.pool.size}", fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = if (isFocused) 0.9f else 0.55f), maxLines = 1)
-                Text("Read", fontSize = CrushType.Caption, fontWeight = FontWeight.Medium, color = CrushColors.Text,
+                if (articles.pool.size > 1) Text("${articles.at + 1} / ${articles.pool.size}", fontSize = CrushType.Caption, color = CrushColors.TextDim.copy(alpha = 0.9f), maxLines = 1)
+                Text("Read", fontSize = CrushType.Label, fontWeight = FontWeight.SemiBold, color = Color.Black,
                     modifier = Modifier.padding(start = CrushSpace.S)
                         .graphicsLayer { alpha = pill; scaleX = 0.9f + 0.1f * pill; scaleY = scaleX }
-                        .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
-                        .padding(horizontal = 10.dp, vertical = 3.dp))
+                        .background(Color.White, RoundedCornerShape(50))
+                        .padding(horizontal = 18.dp, vertical = 6.dp))
+            }
             }
         }
     }
     articles.reading.value?.let { r -> Reader(r) { reading(null); scope.launch { delay(300); runCatching { self.requestFocus() } } } }
+}
+
+private const val EXCERPT_LINES = 3
+private const val EXCERPT_OPEN = 6
+private const val EXCERPT_CLOSE_MS = 450L // about how long the snap spring takes to close the block
+private val SourceH = 24.dp
+private val TitleGap = 8.dp // extra air between the headline and the excerpt, on top of the column's spacing
+
+/** The publisher's site icon, small, then the age; the source's name instead when the site has no icon. */
+@Composable
+private fun SourceLine(a: FeedItem) {
+    val host = remember(a.url) { runCatching { android.net.Uri.parse(a.url).host?.removePrefix("www.") }.getOrNull() }
+    var failed by remember(host) { mutableStateOf(host == null) }
+    val since = relativeAge(a.publishedAt, System.currentTimeMillis())
+    Row(Modifier.height(SourceH), horizontalArrangement = Arrangement.spacedBy(CrushSpace.S - 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        // shortcut: Google's favicon service (only the publisher's domain is sent); a bundled logo per default source would look sharper.
+        if (!failed) AsyncImage("https://www.google.com/s2/favicons?domain=$host&sz=64", a.sourceName,
+            Modifier.size(SourceH).clip(RoundedCornerShape(5.dp)), onError = { failed = true })
+        else Text(a.sourceName, style = CrushType.Source, color = CrushColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (since.isNotEmpty()) Text(since, style = CrushType.Source, color = CrushColors.TextDim, maxLines = 1)
+    }
 }
