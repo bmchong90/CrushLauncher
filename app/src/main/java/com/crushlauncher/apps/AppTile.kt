@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -268,7 +269,8 @@ private fun IconTileFrame(
                 label, fontSize = CrushType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                 color = CrushColors.Text,
                 // Unbounded so a long name can spill past the item (centred, the row does not reflow); widthIn bounds it to 1.8x.
-                modifier = Modifier.height(labelDp).clearAndSetSemantics { }.wrapContentWidth(unbounded = true)
+                // Unbounded height too: in a 16 dp box the text was clipped, cutting off descenders ("All apps").
+                modifier = Modifier.height(labelDp).wrapContentHeight(Alignment.Top, unbounded = true).clearAndSetSemantics { }.wrapContentWidth(unbounded = true)
                     .widthIn(max = PhoneTileDp * 1.8f)
                     .graphicsLayer { alpha = labelAlpha; translationY = (iconDp * 0.2f * lift).toPx() },
             )

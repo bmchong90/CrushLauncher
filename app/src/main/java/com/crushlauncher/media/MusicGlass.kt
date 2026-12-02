@@ -41,6 +41,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -108,9 +112,12 @@ private fun White(tint: Color) = lerp(tint, Color.White, 0.6f)
  * The top bar's material, after Apple's liquid glass: a neutral smoky body with a milky frost (no backdrop blur before Android
  * 12), edges that pool light inwards like a lens, a thin specular rim lit at the top-left and bottom-right corners, and a soft
  * shadow outside. A hint of the music palette tints it while it plays; [docked] (0..1) makes it a little more opaque.
+ * The rim's two highlights drift slowly round the edge ([rimTurn]), drawn in a layer of their own so only the hairline redraws.
  */
 fun Modifier.liquidGlass(shape: Shape, docked: State<Float>, glow: MusicGlow?): Modifier = composed {
     val at = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val spin = remember { mutableFloatStateOf(0f) } // turns
+    LaunchedEffect(Unit) { var t0 = -1L; while (true) withFrameNanos { n -> if (t0 < 0) t0 = n; spin.floatValue = rimTurn((n - t0) / 1e9) } }
     Modifier.onGloballyPositioned { at[0] = it }.drawWithCache {
     val live = glow?.live?.value ?: 0f
     val c1 = glow?.c1?.value ?: Color.White
@@ -133,17 +140,6 @@ fun Modifier.liquidGlass(shape: Shape, docked: State<Float>, glow: MusicGlow?): 
     val ringW = 2.dp.toPx()
     val rings = List(LENS_RINGS) { i -> Path().apply { addRoundRect(rr.shrink(ringW * (i + 0.5f))) } to 0.075f * (1f - i / LENS_RINGS.toFloat()).let { it * it } }
     val lensTint = Brush.verticalGradient(0f to Color.White, 1f to Color.White.copy(alpha = 0.55f), startY = rr.top, endY = rr.bottom)
-    // Specular rim: brightest where light would catch the corners (top-left, then bottom-right), a faint line elsewhere.
-    val rimColor = lerp(Color.White, c1, 0.35f * live)
-    val cx = (rr.left + rr.right) / 2; val cy = (rr.top + rr.bottom) / 2
-    fun frac(x: Float, y: Float) = ((atan2(y - cy, x - cx) / (2 * PI.toFloat())) + 1f) % 1f
-    val fTL = frac(rr.left, rr.top); val fBR = frac(rr.right, rr.bottom)
-    val rim = Brush.sweepGradient(*Array(RIM_STOPS + 1) { k ->
-        val f = k / RIM_STOPS.toFloat()
-        f to rimColor.copy(alpha = 0.1f + 0.55f * max(rimBump(f - fTL), 0.6f * rimBump(f - fBR)))
-    }, center = Offset(cx, cy))
-    val hair = 1.2.dp.toPx()
-    val edge = Path().apply { addRoundRect(rr.shrink(hair / 2)) }
     // Soft shadow under the glass, outside only.
     val shadowW = 3.dp.toPx()
     val shadows = List(SHADOW_RINGS) { i -> Path().apply { addRoundRect(rr.grow(shadowW * (i + 0.5f)).let { RoundRect(it.left, it.top + shadowW * 2, it.right, it.bottom + shadowW * 2, it.topLeftCornerRadius, it.topRightCornerRadius, it.bottomRightCornerRadius, it.bottomLeftCornerRadius) }) } to 0.07f * (1f - i / SHADOW_RINGS.toFloat()) }
@@ -157,9 +153,40 @@ fun Modifier.liquidGlass(shape: Shape, docked: State<Float>, glow: MusicGlow?): 
             drawRect(frost)
             for ((p, a) in rings) drawPath(p, lensTint, alpha = a, style = Stroke(ringW))
         }
-        drawPath(edge, rim, style = Stroke(hair))
     }
+    }.graphicsLayer {}.drawWithCache {
+        val live = glow?.live?.value ?: 0f
+        val rimColor = lerp(Color.White, glow?.c1?.value ?: Color.White, 0.35f * live)
+        val rr = (shape.createOutline(size, layoutDirection, this) as Outline.Rounded).roundRect
+        val cx = (rr.left + rr.right) / 2; val cy = (rr.top + rr.bottom) / 2
+        fun frac(x: Float, y: Float) = ((atan2(y - cy, x - cx) / (2 * PI.toFloat())) + 1f) % 1f
+        val fTL = frac(rr.left, rr.top); val fBR = frac(rr.right, rr.bottom)
+        // Specular rim: brightest where light would catch the corners (top-left, then bottom-right), a faint line elsewhere.
+        val sweep = (Brush.sweepGradient(*Array(RIM_STOPS + 1) { k ->
+            val f = k / RIM_STOPS.toFloat()
+            f to rimColor.copy(alpha = 0.1f + 0.55f * max(rimBump(f - fTL), 0.6f * rimBump(f - fBR)))
+        }, center = Offset(cx, cy)) as ShaderBrush).createShader(size)
+        val rim = object : ShaderBrush() { override fun createShader(size: Size) = sweep } // one shader, turned by its matrix
+        val turn = android.graphics.Matrix()
+        val hair = 1.2.dp.toPx()
+        val edge = Path().apply { addRoundRect(rr.shrink(hair / 2)) }
+        onDrawBehind {
+            turn.setRotate(spin.floatValue * 360f, cx, cy)
+            sweep.setLocalMatrix(turn)
+            drawPath(edge, rim, style = Stroke(hair))
+        }
     }
+}
+
+private const val RIM_TURN_SEC = 30.0 // one turn round the edge, on average
+private const val RIM_EASE_SEC = 14.0 // one slow-fast-slow cycle of its speed
+private const val RIM_EASE = 0.75 // the speed swings between 0.25x and 1.75x the average
+
+/** The rim's turn (0..1) after [sec] seconds: its speed eases up and down along a cosine, so it never starts or stops abruptly. */
+internal fun rimTurn(sec: Double): Float {
+    val w = 2 * PI / RIM_EASE_SEC
+    val turns = (sec - RIM_EASE * kotlin.math.sin(w * sec) / w) / RIM_TURN_SEC
+    return (turns - kotlin.math.floor(turns)).toFloat()
 }
 
 /** What runs under the top bar (the magazine) sets this to draw a blurred copy of itself; the bar paints it first. It gets the bar's top-left in window px. */
