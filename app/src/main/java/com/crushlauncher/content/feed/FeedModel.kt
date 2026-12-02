@@ -94,8 +94,8 @@ fun relativeAge(publishedAt: Long, now: Long): String {
     }
 }
 
-private const val FRESH_MS = 36 * 3_600_000L
-private const val MIN_FRESH = 10
+internal const val FRESH_MS = 36 * 3_600_000L
+internal const val MIN_FRESH = 10
 
 /**
  * Newest first, one entry per URL, [perSource] from each list so a chatty source cannot crowd out the rest, then [cap].

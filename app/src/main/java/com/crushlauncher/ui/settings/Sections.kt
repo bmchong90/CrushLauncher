@@ -30,6 +30,7 @@ import com.crushlauncher.apps.AppEntry
 import com.crushlauncher.apps.ConfirmDialog
 import com.crushlauncher.apps.HiddenAppsScreen
 import com.crushlauncher.content.feed.FeedSourcesScreen
+import com.crushlauncher.content.feed.FeedData
 import com.crushlauncher.content.feed.parseSources
 import com.crushlauncher.content.feed.DEFAULT_SOURCES_JSON
 import com.crushlauncher.data.Prefs
@@ -125,7 +126,9 @@ fun HomeSettings(allApps: List<AppEntry>) {
     val prefs = rememberPrefs()
     val scope = rememberCoroutineScope()
     val tickers = parseTickers(prefs.string("tickers.symbols", "").collectAsState("").value).size
-    val feeds = parseSources(prefs.string("feed.sources", DEFAULT_SOURCES_JSON).collectAsState(DEFAULT_SOURCES_JSON).value).size
+    val feedSources = parseSources(prefs.string("feed.sources", DEFAULT_SOURCES_JSON).collectAsState(DEFAULT_SOURCES_JSON).value)
+    val feeds = feedSources.size
+    var loading by remember { mutableStateOf(false) }
     val hidden by prefs.hidden.collectAsState(emptySet())
     val favorites by prefs.favorites.collectAsState(emptyList())
     val city = prefs.string("weather.city", "").collectAsState("").value
@@ -172,6 +175,11 @@ fun HomeSettings(allApps: List<AppEntry>) {
                 PrefSegmented("Style", "apps.style", listOf("Cards" to "cards", "Icons" to "icons"), "icons", description = "Apps, recent and custom rows.")
                 if (hidden.isNotEmpty()) nav.Link("hidden", "Hidden apps", "${hidden.size}", "Bring hidden apps back.")
                 if (favorites.isNotEmpty()) ActionRow("Clear Apps row", { clearing = true }, value = "${favorites.size}", chevron = false, description = "Remove every app from the row.")
+            }
+            SettingsGroup("News") {
+                ActionRow("Load new articles", {
+                    if (!loading) scope.launch { loading = true; try { FeedData.reload(feedSources) } finally { loading = false } }
+                }, value = if (loading) "Loading…" else null, chevron = false, description = "Fetch every news source now and start Home's headlines from the newest.")
             }
         }
     }
