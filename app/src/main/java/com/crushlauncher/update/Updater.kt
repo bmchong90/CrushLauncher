@@ -42,7 +42,7 @@ sealed interface UpdateState {
 }
 
 object Updater {
-    private const val LATEST_URL = "https://api.github.com/repos/bmchong90/CrushLauncher/releases/latest"
+    private const val LATEST_URL = "https://api.github.com/repos/bmchong90/CrushLauncher-releases/releases/latest"
     private const val CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
     private const val INSTALL_WAIT_MS = 5L * 60 * 1000
     private const val ACTION_RESULT = "com.crushlauncher.update.INSTALL_RESULT"
