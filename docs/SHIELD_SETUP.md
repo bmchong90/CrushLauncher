@@ -4,6 +4,8 @@ CrushLauncher is a custom home screen for Android TV. You install it from the AP
 
 This guide uses ADB, a command-line tool, from a Windows PC. Run every command in PowerShell, from the folder where you saved the APK.
 
+> AI agent (Claude Code or similar) doing this setup for someone? Follow section 13: it is the same steps with checks and stop points.
+
 ## 1. What you need
 
 1. A Windows PC on the same network as the Shield.
@@ -197,3 +199,102 @@ Notes:
 - The launcher only asks which media is playing. It does not read, keep or send any notification.
 - Apps that publish no title are ignored. Apps that give no album art show a plain tile.
 - To take the access away, switch it off in the notification access screen, or run `adb shell cmd notification disallow_listener com.crushlauncher/com.crushlauncher.media.MediaAccessService`.
+
+## 13. For AI agents: running this setup for someone
+
+A runbook for a coding agent with a shell on the user's Windows PC. It covers sections 1 to 8 and 12. Section 11 (Spotify) stays with the user, see the end.
+
+### Ground rules
+
+- The user does everything on the TV itself: developer mode, network debugging, the "Allow debugging" prompt, looking at the screen. You cannot press the remote. Say exactly what to do and wait for "done".
+- Run each step's check and compare it with the expected output before moving on. On anything else, stop and tell the user what you saw.
+- Stop and ask the user first before you:
+  - download anything (platform-tools, the APK): say the file, where it comes from and roughly how big it is;
+  - change what the Home button opens (step 7). Only bring this up after the user has chosen "replace Home" in step 0;
+  - allow app installs for updates (step 8);
+  - uninstall CrushLauncher. This erases all launcher settings and they cannot be restored (backup is off).
+- Never uninstall `com.google.android.tvlauncher`; at most disable it, and only with the user's yes in step 7. Never factory reset, never change other apps or system settings.
+- ADB commands can wake the TV over HDMI-CEC. Tell the user before the first one.
+- Never use `input keyevent HOME` as a test. Some Shields remap Home, so it proves nothing. Start the launcher with `am start`, and check Home with the resolve command in step 7 or by asking the user.
+- Pass `-s <ip>:5555` to every adb command. Use PowerShell.
+
+### Steps
+
+**0. Ask how they want to use it.** Before anything else, ask:
+
+> Do you want CrushLauncher as an app you open from your apps list, or do you want it to replace the Shield's home screen, so the Home button opens it?
+
+- **As an app:** do steps 1 to 6, 8 and 9, and skip step 7. Nothing about Home changes. They open CrushLauncher from the Shield's apps row like any other app.
+- **Replace Home:** do every step. Explain the two ways of doing it only when you reach step 7.
+
+**1. Find adb.** Try `adb version`, then `& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" version`. If neither works, ask before downloading "SDK Platform-Tools for Windows" from developer.android.com, unzip it to `C:\platform-tools`, and run `$env:Path += ";C:\platform-tools"`. Expected: `Android Debug Bridge version ...`.
+
+**2. Get the APK.** Ask before downloading. This finds the newest one and downloads it to the current folder:
+
+```
+$r = Invoke-RestMethod https://api.github.com/repos/bmchong90/CrushLauncher-releases/releases/latest
+$a = $r.assets | Where-Object name -like '*.apk' | Select-Object -First 1
+Invoke-WebRequest $a.browser_download_url -OutFile $a.name
+```
+
+Check: the file exists and its size matches `$a.size`.
+
+**3. Shield side (the user does this).** Walk them through section 2 and get the IP address from them.
+
+**4. Connect.** Run `adb connect <ip>:5555` and tell the user to accept the prompt on the TV, ticking "Always allow". Then run `adb devices`.
+Expected: a line `<ip>:5555	device`. `unauthorized` means the prompt was not accepted: ask again, then reconnect. `failed to connect` means network debugging is off or the IP is wrong.
+
+**5. Install and open.**
+
+```
+adb -s <ip>:5555 install -r <apk>
+adb -s <ip>:5555 shell am start -n com.crushlauncher/.MainActivity
+```
+
+Expected: `Success`, and `adb -s <ip>:5555 shell pidof com.crushlauncher` prints a number. `INSTALL_FAILED_UPDATE_INCOMPATIBLE` means a copy signed with another key is installed: stop and ask (uninstalling erases its settings). `INSTALL_FAILED_VERSION_DOWNGRADE` means a newer version is already installed: say so and skip the install.
+Ask the user to finish or skip the setup screens on the TV and confirm they can see their apps.
+
+**6. Permissions.**
+
+```
+adb -s <ip>:5555 shell pm grant com.crushlauncher android.permission.READ_TV_LISTINGS
+adb -s <ip>:5555 shell cmd notification allow_listener com.crushlauncher/com.crushlauncher.media.MediaAccessService
+```
+
+Expected: both print nothing. The first fills the content rows. The second lets the launcher see what is playing in any app; it only reads the media session, never notification text.
+
+**7. Make it Home (only if they chose "replace Home" in step 0).** Android TV has no setting for picking a home screen. Explain both options and let the user pick:
+
+- **A. Remap the Home button (changes nothing on the Shield's system).** The user installs a button-remapping app from the Play Store on the Shield, such as Button Mapper (by flar2), turns on its accessibility service when it asks, and sets the Home button to open CrushLauncher. This is all done on the TV, following that app's own instructions; you have nothing to run. Undo: remove the mapping or uninstall that app. Downside: the Shield's own home screen is still there, so it shows after a restart and wherever Android opens "home" by itself.
+- **B. Switch off the stock launcher (what the repo owner uses).** One adb command disables the Shield's built-in launcher package, `com.google.android.tvlauncher`, so Android uses CrushLauncher as the only home screen. **Tell the user plainly before you run it:** this changes the Shield's system state. It switches off a built-in Google app, and that stays in place after restarts. Nothing is deleted, and one command undoes it. Get a clear yes, and show them the undo command (section 7) first.
+
+For option A, the check is the user pressing Home and confirming that CrushLauncher opens. Then go to step 8.
+
+For option B:
+
+```
+adb -s <ip>:5555 shell pm disable-user --user 0 com.google.android.tvlauncher
+adb -s <ip>:5555 shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+```
+
+Expected: the first prints `... new state: disabled-user`. The last line of the second is `com.crushlauncher/.MainActivity`. Ask the user to press Home and confirm CrushLauncher opens. If they see a black screen or anything else, undo straight away: `adb -s <ip>:5555 shell pm enable com.google.android.tvlauncher`.
+
+**8. In-app updates (ask first).** This is the "Unknown sources" switch for CrushLauncher, so the launcher can install its own updates:
+
+```
+adb -s <ip>:5555 shell appops set com.crushlauncher REQUEST_INSTALL_PACKAGES allow
+```
+
+Check: `adb -s <ip>:5555 shell appops get com.crushlauncher REQUEST_INSTALL_PACKAGES` prints `allow`.
+
+**9. Final check.** Report these to the user:
+
+- `adb -s <ip>:5555 shell dumpsys package com.crushlauncher | findstr versionName` shows the version you installed.
+- Option B only: the HOME resolve check from step 7 shows `com.crushlauncher/.MainActivity`.
+- The user confirms that Settings > Music says "Can see what is playing" and, if they replaced Home, that Home opens CrushLauncher.
+
+Then tell the user what changed on their Shield and how to undo it: nothing (app only), the remap in their button app (option A), or `pm enable com.google.android.tvlauncher` (option B, section 7). Also tell them that updates show up as a dot on the launcher's Settings icon, and that the Shield's IP can change (reserving it in the router stops that).
+
+### Spotify
+
+Linking an account needs the repo owner to add the user's Spotify email to their Spotify developer app, then a sign-in in the user's own browser (section 11). The user types their own Spotify password. Never type it, and never ask for or print tokens. If the user has the owner's Client ID and `spotify-login.ps1`, you may run the script for them. It prints `SUCCESS` or `FAILED: <reason>`.
