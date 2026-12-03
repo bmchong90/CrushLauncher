@@ -214,7 +214,7 @@ private fun ClaudeScreen(nav: SubNav) {
             if (v == null) error = "Enter an IP or name, with an optional :port." else { error = null; host = null; scope.launch { prefs.setString(PREF_CLAUDE_HOST, v) } }
         })
         GroupLabel("Token")
-        CrushField(token, { token = it; error = null }, if (savedToken.isEmpty()) "Paste the hub's token" else "••••••••" + savedToken.takeLast(4), Modifier.fillMaxWidth(), onDone = {
+        CrushField(token, { token = it; error = null }, if (savedToken.isEmpty()) "Paste the hub's token" else "â€¢".repeat(8) + savedToken.takeLast(4), Modifier.fillMaxWidth(), onDone = {
             val v = validateClaudeToken(token)
             if (v == null) error = "The token is 16 to 128 letters, digits, - or _." else { error = null; token = ""; scope.launch { prefs.setString(PREF_CLAUDE_TOKEN, v) } }
         })
