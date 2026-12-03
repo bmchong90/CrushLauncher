@@ -32,12 +32,13 @@ internal const val BROWSER_UA =
     "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 
 /** Blocking GET; call on Dispatchers.IO. Throws on non-2xx. */
-internal fun httpGet(url: String, userAgent: String? = null): String {
+internal fun httpGet(url: String, userAgent: String? = null, bearer: String? = null, timeoutMs: Int = 8_000): String {
     val c = URL(url).openConnection() as HttpURLConnection
     try {
-        c.connectTimeout = 8_000
-        c.readTimeout = 8_000
+        c.connectTimeout = timeoutMs
+        c.readTimeout = timeoutMs
         userAgent?.let { c.setRequestProperty("User-Agent", it) }
+        bearer?.let { c.setRequestProperty("Authorization", "Bearer $it") }
         if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")
         return c.inputStream.use { readCapped(it, MAX_BODY, System.nanoTime() + DEADLINE_NS) }
     } finally {

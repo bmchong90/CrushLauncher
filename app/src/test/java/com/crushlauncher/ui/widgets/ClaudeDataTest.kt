@@ -1,0 +1,67 @@
+package com.crushlauncher.ui.widgets
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ClaudeDataTest {
+    private val sample = """
+        {"sessions":[
+          {"id":"a","title":"Launcher","project":"p","state":"needs_input","activity":"Approve?","agents":[{"id":"1","type":"Explore","status":"running"},{"id":"2","type":"x","status":"done"}],"updatedAt":1},
+          {"id":"b","title":"","project":"proj","state":"weird","activity":null,"agents":[],"updatedAt":2}],
+         "allDone":false,"serverTime":5}"""
+
+    @Test fun parses() {
+        val s = parseClaudeStatus(sample)!!
+        assertFalse(s.allDone)
+        assertEquals(ClaudeState.NeedsInput, s.sessions[0].state)
+        assertEquals(listOf(ClaudeAgent("Explore", true), ClaudeAgent("x", false)), s.sessions[0].agents)
+        assertEquals("proj", s.sessions[1].title) // blank title falls back to project
+        assertEquals(ClaudeState.Idle, s.sessions[1].state) // unknown state
+        assertNull(s.sessions[1].activity)
+    }
+
+    @Test fun badJson() {
+        assertNull(parseClaudeStatus("nope"))
+        assertNull(parseClaudeStatus("[1]"))
+        assertNotNull(parseClaudeStatus("{}"))
+    }
+
+    @Test fun caps() {
+        val long = "x".repeat(500)
+        val many = (1..20).joinToString(",") { """{"id":"$it","title":"$long","state":"done","agents":[${(1..9).joinToString(",") { """{"type":"t","status":"running"}""" }}]}""" }
+        val s = parseClaudeStatus("""{"sessions":[$many],"allDone":true}""")!!
+        assertEquals(8, s.sessions.size)
+        assertEquals(120, s.sessions[0].title.length)
+        assertEquals(6, s.sessions[0].agents.size)
+        assertTrue(s.allDone)
+    }
+
+    @Test fun hostValidation() {
+        assertEquals("192.168.1.5:47821", validateClaudeHost(" 192.168.1.5:47821 "))
+        assertEquals("pc.local", validateClaudeHost("pc.local"))
+        listOf("", "999.1.1.1:80", "1.2.3.4:0", "1.2.3.4:65536", "1.2.3.4:", "http://a:1", "a b", "a/b", "a:1:2", "-a.com", "a@b").forEach { assertNull(it, validateClaudeHost(it)) }
+    }
+
+    @Test fun tokenValidation() {
+        assertEquals("abcdefghij_klmn-", validateClaudeToken(" abcdefghij_klmn- "))
+        assertNull(validateClaudeToken("short"))
+        assertNull(validateClaudeToken("a".repeat(129)))
+        assertNull(validateClaudeToken("abcdefghijklmnop!"))
+    }
+
+    @Test fun autoClose() {
+        var t = 0L
+        val gate = DoneGate({ t })
+        val a = ClaudeSession("a", "t", ClaudeState.Done, null, emptyList())
+        val done = ClaudeStatus(listOf(a), true)
+        assertEquals(1, gate.apply(done).size)
+        t = 9_999; assertEquals(1, gate.apply(done).size)
+        t = 10_000; assertTrue(gate.apply(done).isEmpty())
+        t = 20_000; assertEquals(1, gate.apply(ClaudeStatus(listOf(a), false)).size) // new activity re-shows at once
+        t = 21_000; assertEquals(1, gate.apply(done).size) // and the hold restarts
+    }
+}

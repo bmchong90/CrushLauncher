@@ -43,6 +43,11 @@ import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.overallIndex
 import com.crushlauncher.ui.theme.sizeIndex
 import com.crushlauncher.ui.widgets.CityScreen
+import com.crushlauncher.ui.widgets.PREF_CLAUDE_HOST
+import com.crushlauncher.ui.widgets.PREF_CLAUDE_ON
+import com.crushlauncher.ui.widgets.PREF_CLAUDE_TOKEN
+import com.crushlauncher.ui.widgets.validateClaudeHost
+import com.crushlauncher.ui.widgets.validateClaudeToken
 import com.crushlauncher.ui.widgets.TickersScreen
 import com.crushlauncher.ui.widgets.defaultUnit
 import com.crushlauncher.ui.widgets.parseTickers
@@ -133,11 +138,13 @@ fun HomeSettings(allApps: List<AppEntry>) {
     val favorites by prefs.favorites.collectAsState(emptyList())
     val city = prefs.string("weather.city", "").collectAsState("").value
     val stocksOn = prefs.string("tickers.show", "true").collectAsState("true").value == "true"
+    val claudeOn = prefs.string(PREF_CLAUDE_ON, "0").collectAsState("0").value == "1"
     val scroll = prefs.string("bar.scroll", "pinned").collectAsState("pinned").value
     var clearing by remember { mutableStateOf(false) }
     SubHost(nav, { id ->
         when (id) {
             "city" -> CityScreen(nav)
+            "claude" -> ClaudeScreen(nav)
             "tickers" -> TickersScreen(nav)
             "rows", "rows/add" -> RowsSettings(nav, startAdding = id == "rows/add")
             "feed" -> FeedSourcesScreen(nav)
@@ -159,6 +166,8 @@ fun HomeSettings(allApps: List<AppEntry>) {
                 )
                 GroupDivider()
                 nav.Link("city", "City", city.ifBlank { "Not set" }, "Where the weather comes from.")
+                GroupDivider()
+                nav.Link("claude", "Claude", if (claudeOn) "On" else "Off", "Shows your Claude Code sessions beside the bar.")
                 GroupDivider()
                 SwitchRow("tickers.show", "Stocks", "Off: the bar shrinks to fit.")
                 if (stocksOn) Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { // children of Stocks
@@ -184,6 +193,34 @@ fun HomeSettings(allApps: List<AppEntry>) {
         }
     }
     if (clearing) ConfirmDialog("Clear the Apps row?", { scope.launch { prefs.setFavorites(emptyList()) } }, { clearing = false })
+}
+
+/** Settings sub-screen: the PC hub's address and token. The token is never shown whole once saved. */
+@Composable
+private fun ClaudeScreen(nav: SubNav) {
+    val prefs = rememberPrefs()
+    val scope = rememberCoroutineScope()
+    val on = prefs.string(PREF_CLAUDE_ON, "0").collectAsState("0").value == "1"
+    val savedHost = prefs.string(PREF_CLAUDE_HOST, "").collectAsState("").value
+    val savedToken = prefs.string(PREF_CLAUDE_TOKEN, "").collectAsState("").value
+    var host by remember { mutableStateOf<String?>(null) } // null: show the saved one
+    var token by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    nav.Screen("Claude") {
+        ToggleRow("Show sessions", on, { scope.launch { prefs.setString(PREF_CLAUDE_ON, if (it) "1" else "0") } })
+        GroupLabel("Hub address")
+        CrushField(host ?: savedHost, { host = it; error = null }, "192.168.x.x:47821", Modifier.fillMaxWidth(), KeyboardType.Uri, onDone = {
+            val v = validateClaudeHost(host ?: savedHost)
+            if (v == null) error = "Enter an IP or name, with an optional :port." else { error = null; host = null; scope.launch { prefs.setString(PREF_CLAUDE_HOST, v) } }
+        })
+        GroupLabel("Token")
+        CrushField(token, { token = it; error = null }, if (savedToken.isEmpty()) "Paste the hub's token" else "••••••••" + savedToken.takeLast(4), Modifier.fillMaxWidth(), onDone = {
+            val v = validateClaudeToken(token)
+            if (v == null) error = "The token is 16 to 128 letters, digits, - or _." else { error = null; token = ""; scope.launch { prefs.setString(PREF_CLAUDE_TOKEN, v) } }
+        })
+        error?.let { Note(it) }
+        Note("Run the hub on your PC (tools/claude-hub). Only state and titles are sent, over your home network.")
+    }
 }
 
 @Composable

@@ -149,7 +149,13 @@ import com.crushlauncher.ui.theme.glass
 import com.crushlauncher.ui.theme.drawDitheredRect
 import com.crushlauncher.ui.theme.ditheredBackground
 import com.crushlauncher.ui.widgets.BarReserve
+import com.crushlauncher.ui.widgets.CLAUDE_POLL_MS
+import com.crushlauncher.ui.widgets.ClaudeData
 import com.crushlauncher.ui.widgets.ClaudeFake
+import com.crushlauncher.ui.widgets.PREF_CLAUDE_HOST
+import com.crushlauncher.ui.widgets.PREF_CLAUDE_ON
+import com.crushlauncher.ui.widgets.PREF_CLAUDE_TOKEN
+import com.crushlauncher.ui.widgets.refreshWhileStarted
 import com.crushlauncher.ui.widgets.ClaudePanel
 import com.crushlauncher.ui.widgets.LocalForceStack
 import com.crushlauncher.ui.widgets.PREF_CLAUDE_DEMO
@@ -257,7 +263,12 @@ fun HomeScreen(
     var barHeld by remember { mutableStateOf(false) } // inBar, but also while the bar sleeps: the wallpaper stays full screen
     val bar = barState(focusedIndex, inBar, parseBarHome(prefs.pref("bar.home", "expanded")), barScroll)
     // Claude panel beside the bar: out while the bar is expanded or compact, away with it when it docks or hides (placeholder data for now).
-    val claudeSessions = if (prefs.pref(PREF_CLAUDE_DEMO, "0") == "1") ClaudeFake.sessions else emptyList()
+    val claudeOnPref = prefs.pref(PREF_CLAUDE_ON, "0") == "1"
+    val claudeHost = prefs.pref(PREF_CLAUDE_HOST, "")
+    val claudeToken = prefs.pref(PREF_CLAUDE_TOKEN, "")
+    refreshWhileStarted(listOf(claudeOnPref, claudeHost, claudeToken), CLAUDE_POLL_MS) { ClaudeData.refresh(claudeOnPref, claudeHost, claudeToken) }
+    val liveClaude by ClaudeData.sessions.collectAsState()
+    val claudeSessions = if (prefs.pref(PREF_CLAUDE_DEMO, "0") == "1") ClaudeFake.sessions else liveClaude
     val claudeOn = claudeSessions.isNotEmpty() && (bar == BarState.Expanded || bar == BarState.Compact)
     val claudeExpand = animateFloatAsState(if (bar == BarState.Expanded) 1f else 0f, CrushMotion.snap(), label = "claude-expand")
     val claudeAway = animateFloatAsState(if (bar == BarState.Expanded || bar == BarState.Compact) 0f else 1f, CrushMotion.snap(), label = "claude-away")
