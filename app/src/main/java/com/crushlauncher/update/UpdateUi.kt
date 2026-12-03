@@ -45,7 +45,7 @@ fun UpdateSettings() {
     val s = state
 
     SettingsGroup("Updates") {
-        Note("Installed ${BuildConfig.VERSION_NAME}  ·  ${describe(s)}") // progress shows here, not as a dead row
+        Note("Installed ${BuildConfig.VERSION_NAME}")
         when {
             (s is UpdateState.Available || s is UpdateState.Ready) && !canInstall ->
                 ActionRow("Allow installs", { Updater.openInstallSettings(context) }, description = "Android asks once to let this app install updates.")
@@ -55,7 +55,8 @@ fun UpdateSettings() {
         (s as? UpdateState.Available)?.notes?.let(::plainNotes)?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = CrushType.Caption, color = CrushColors.TextDim, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
         }
-        if (!busy) ActionRow("Check for updates", { Updater.check(force = true) }, description = "Look for a newer version now.", chevron = false)
+        // Always composed: removing it while busy drops the focused row and resets the menu. check() ignores clicks while busy.
+        ActionRow("Check for updates", { Updater.check(force = true) }, description = if (s is UpdateState.Idle) "Look for a newer version now." else describe(s), chevron = false) // result shows under the focused row
         SwitchRow(Updater.PREF_AUTO, "Automatic updates", "Downloads by itself; Android asks you to confirm the install.", default = true)
     }
 }
