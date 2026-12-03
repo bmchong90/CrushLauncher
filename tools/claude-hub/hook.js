@@ -84,7 +84,7 @@ process.stdin.on('end', () => {
       event: process.argv[2],
       sid: i.session_id,
       project: i.cwd ? path.basename(String(i.cwd).replace(/\\/g, '/')) : null,
-      title: (['SessionStart', 'UserPromptSubmit', 'Stop'].includes(process.argv[2]) && typeof i.transcript_path === 'string' && transcriptTitle(i.transcript_path)) || clip(i.session_title, 60),
+      title: (['SessionStart', 'UserPromptSubmit', 'Stop', 'PreToolUse'].includes(process.argv[2]) && typeof i.transcript_path === 'string' && transcriptTitle(i.transcript_path)) || clip(i.session_title, 60),
       tool: i.tool_name || null,
       agentId: i.agent_id || null,
       agentType: i.agent_type || null,

@@ -228,13 +228,14 @@ function req(port, method, p, headers, body) {
   assert.ok(!('detail' in (await det('mcp__s__t', { file_path: '/a/b.txt' }))));
   assert.strictEqual((await det('Bash', { description: 'a\nb\u0007c' })).detail, 'a b c');
   assert.ok(!('detail' in (await hookBody('PostToolUse', { ...base, tool_name: 'Read', tool_input: { file_path: '/a/b.txt' } }))));
-  // titles: from the transcript tail on Stop/SessionStart/UserPromptSubmit, newest wins, fallback to session_title, none on tool events
+  // titles: from the transcript tail on Stop/SessionStart/UserPromptSubmit, newest wins, fallback to session_title, PreToolUse too (a restarted hub learns it at once), none on PostToolUse
   const tf = path.join(os.tmpdir(), 'hub-title-' + process.pid + '.jsonl');
   fs.writeFileSync(tf, JSON.stringify({ type: 'custom-title', customTitle: 'Old name' }) + '\n' + '{"type":"x","pad":"' + 'p'.repeat(70000) + '"}\n' + JSON.stringify({ type: 'custom-title', customTitle: 'New\u0007 name', sessionId: 's' }) + '\n{"type":"user"}\n');
   assert.strictEqual((await hookBody('Stop', { ...base, transcript_path: tf })).title, 'New  name');
   assert.strictEqual((await hookBody('SessionStart', { ...base, transcript_path: tf, session_title: 'Payload' })).title, 'New  name');
   assert.strictEqual((await hookBody('UserPromptSubmit', { ...base, transcript_path: '/nope', session_title: 'Payload' })).title, 'Payload');
-  assert.ok(!(await hookBody('PreToolUse', { ...base, transcript_path: tf, tool_name: 'Bash' })).title);
+  assert.strictEqual((await hookBody('PreToolUse', { ...base, transcript_path: tf, tool_name: 'Bash' })).title, 'New  name');
+  assert.ok(!(await hookBody('PostToolUse', { ...base, transcript_path: tf, tool_name: 'Bash' })).title);
   fs.rmSync(tf);
   const port = await new Promise((r) => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-hub-test-'));
