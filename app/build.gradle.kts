@@ -25,7 +25,10 @@ android {
         // CI passes -PcrushVersion=1.2.3 from the release tag. versionCode = major*10000 + minor*100 + patch.
         val crushVersion = (project.findProperty("crushVersion") as String?) ?: "0.1.0"
         versionName = crushVersion
-        versionCode = crushVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
+        versionCode = crushVersion.split(".").map { it.toInt() }.let { (a, b, c) ->
+            require(b < 100 && c < 100) { "crushVersion $crushVersion: minor and patch must be < 100 (versionCode would collide)" }
+            a * 10000 + b * 100 + c
+        }
     }
 
     buildFeatures {

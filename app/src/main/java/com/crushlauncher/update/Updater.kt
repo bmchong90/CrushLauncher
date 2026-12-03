@@ -43,7 +43,6 @@ sealed interface UpdateState {
 
 object Updater {
     private const val LATEST_URL = "https://api.github.com/repos/bmchong90/CrushLauncher-releases/releases/latest"
-    private const val CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
     private const val INSTALL_WAIT_MS = 5L * 60 * 1000
     private const val ACTION_RESULT = "com.crushlauncher.update.INSTALL_RESULT"
 
@@ -53,6 +52,7 @@ object Updater {
     private val busy = Mutex()
     // Process level: leaving the settings screen must not cancel a check or install and strand the state.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile private var checkFail = 0L
     @Volatile private var lastCheck = 0L // in memory, so a restart checks again and the badge comes back
 
     const val PREF_AUTO = "updates.auto"
@@ -106,7 +106,7 @@ object Updater {
         val s = _state.value
         if (s is UpdateState.Downloading || s is UpdateState.Installing || s is UpdateState.Checking) return
         val now = System.currentTimeMillis()
-        if (!force && now - lastCheck in 0 until CHECK_INTERVAL_MS) return
+        if (!force && !checkDue(now, lastCheck, checkFail)) return
         _state.value = UpdateState.Checking
         scope.launch { try {
             val body = withContext(Dispatchers.IO) { httpGetText(LATEST_URL) }
@@ -124,6 +124,7 @@ object Updater {
             autoTick() // right after the periodic check
         } catch (e: Exception) {
             // Silent in the background: go back to what we showed before.
+            checkFail = now // offline or rate-limited (60 req/h): don't retry on every Home resume
             _state.value = if (force) UpdateState.Failed("Could not check for updates: ${e.message ?: "network error"}") else s
         } }
     }
@@ -283,3 +284,9 @@ object Updater {
         else -> "Install failed${msg?.let { ": $it" } ?: ""}"
     }
 }
+
+internal const val CHECK_RETRY_MS = 15L * 60 * 1000
+
+/** A check is due unless the last success was under 6 h ago or the last failed attempt under 15 min ago. */
+internal fun checkDue(now: Long, lastOk: Long, lastFail: Long) =
+    now - lastOk !in 0 until 6L * 60 * 60 * 1000 && now - lastFail !in 0 until CHECK_RETRY_MS

@@ -57,6 +57,11 @@ assert.strictEqual(createStore().snapshot(T).allDone, true);
 st.apply(ev('UserPromptSubmit'), T + 9);
 st.apply(ev('StopFailure'), T + 9);
 assert.strictEqual(one(st, T + 9).state, 'done');
+// background tasks: a Stop with bg still waiting sends no events, so it must not go stale; a plain working session does
+const bgSt = createStore(); bgSt.apply(ev('Stop', { bg: 1 }), T);
+assert.strictEqual(one(bgSt, T + 11 * 60000).state, 'working');
+const plainSt = createStore(); plainSt.apply(ev('PreToolUse', { tool: 'Edit' }), T);
+assert.strictEqual(one(plainSt, T + 11 * 60000).state, 'idle');
 
 // subagent dropped 10s after finishing
 st = createStore();

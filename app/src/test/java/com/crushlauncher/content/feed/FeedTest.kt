@@ -257,4 +257,12 @@ class FeedTest {
         assertNull(parseOgImage("""<meta property="og:image" content="http://insecure/o.jpg">"""))
         assertNull(parseOgImage("<html></html>"))
     }
+
+    @Test
+    fun ogLookupFailureIsNotCached() {
+        rememberOg("https://t/err", null)
+        rememberOg("https://t/none", "")
+        assertTrue(!ogCache.containsKey("https://t/err"))
+        assertEquals("", ogCache["https://t/none"])
+    }
 }

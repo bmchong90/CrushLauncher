@@ -146,7 +146,7 @@ fun HomeSettings(allApps: List<AppEntry>) {
             "city" -> CityScreen(nav)
             "claude" -> ClaudeScreen(nav)
             "tickers" -> TickersScreen(nav)
-            "rows", "rows/add" -> RowsSettings(nav, startAdding = id == "rows/add")
+            "rows", "rows/add" -> RowsSettings(nav, allApps, startAdding = id == "rows/add")
             "feed" -> FeedSourcesScreen(nav)
             else -> HiddenAppsScreen(nav, allApps)
         }

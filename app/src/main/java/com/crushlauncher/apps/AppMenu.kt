@@ -146,7 +146,7 @@ fun AppMenu(app: AppEntry, onMove: (() -> Unit)? = null, fromRow: AppRow? = null
     }
     // Re-read the stored list so rapid repeated presses never act on a stale snapshot.
     fun editFavorites(f: (List<String>) -> List<String>) {
-        scope.launch { prefs.setFavorites(f(prefs.favorites.first())) }
+        scope.launch { prefs.setFavorites(f(prefs.favorites.first())); onDismiss() } // dismiss after the write: leaving composition cancels this scope
     }
 
     if (newRow) {
@@ -176,15 +176,14 @@ fun AppMenu(app: AppEntry, onMove: (() -> Unit)? = null, fromRow: AppRow? = null
     CrushDialog(app.label, onDismiss, icon = {
         art?.let { Image(it.image, null, Modifier.height(36.dp).aspectRatio(it.image.width.toFloat() / it.image.height).clip(RoundedCornerShape(8.dp))) }
     }) {
-        if (idx < 0) Item("Add to Apps row", icon = CrushIcons.Plus) { editFavorites { toggleFavorite(it, pkg) }; onDismiss() }
+        if (idx < 0) Item("Add to Apps row", icon = CrushIcons.Plus) { editFavorites { toggleFavorite(it, pkg) } }
         if (onMove != null) Item("Move", icon = CrushIcons.Move) { onDismiss(); onMove() }
         Item("Add to row", req = rowReq, icon = CrushIcons.ListPlus) { mode = Mode.Rows }
         Item("App info", icon = CrushIcons.Info) { start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))) }
         DialogGap()
-        if (idx >= 0) Item("Remove from Apps row", destructive = true, icon = CrushIcons.Remove) { editFavorites { toggleFavorite(it, pkg) }; onDismiss() }
+        if (idx >= 0) Item("Remove from Apps row", destructive = true, icon = CrushIcons.Remove) { editFavorites { toggleFavorite(it, pkg) } }
         if (fromRow != null) Item("Remove from ${fromRow.name}", destructive = true, icon = CrushIcons.Remove) {
-            scope.launch { prefs.setAppRows(toggleInRow(prefs.appRows.first(), fromRow.id, pkg)) }
-            onDismiss()
+            scope.launch { prefs.setAppRows(toggleInRow(prefs.appRows.first(), fromRow.id, pkg)); onDismiss() }
         }
         Item("Hide", destructive = true, icon = CrushIcons.Hide) { scope.launch { prefs.setHidden(prefs.hidden.first() + pkg); onDismiss() } }
         if (!isSystem) Item("Uninstall", destructive = true, icon = CrushIcons.Trash) { start(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))) }

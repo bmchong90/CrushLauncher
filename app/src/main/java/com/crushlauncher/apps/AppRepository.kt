@@ -32,7 +32,12 @@ class AppRepository(context: Context) {
     val apps: StateFlow<List<AppEntry>> = _apps
 
     private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { artCache.evictAll(); iconCache.evictAll(); phoneIconCache.evictAll(); refresh() }
+        override fun onReceive(c: Context, i: Intent) {
+            val pkg = i.data?.schemeSpecificPart // the caches are keyed by package
+            if (pkg == null) { artCache.evictAll(); iconCache.evictAll(); phoneIconCache.evictAll() }
+            else { artCache.remove(pkg); iconCache.remove(pkg); phoneIconCache.remove(pkg) }
+            refresh()
+        }
     }
 
     init {
@@ -55,7 +60,9 @@ class AppRepository(context: Context) {
         loading = scope.launch {
             val list = runCatching { load() }.getOrNull() ?: return@launch // keep the old list
             ensureActive() // a superseded load must not overwrite the newer one
-            _apps.value = list
+            // AppEntry holds an Intent (no equals): compare the visible fields so a no-op package event does not re-emit.
+            fun List<AppEntry>.sig() = map { listOf(it.packageName, it.label, it.isTvApp, it.launchIntent.component) } // an update can rename the launch activity
+            if (list.sig() != _apps.value.sig()) _apps.value = list
         }
     }
 

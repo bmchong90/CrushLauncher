@@ -80,7 +80,7 @@ private fun Element.text(vararg names: String): String? =
 private fun Element.descendants(name: String): List<Element> =
     getElementsByTagName(name).let { l -> (0 until l.length).map { l.item(it) as Element } }
 
-private fun isHttp(u: String?) = u != null && (u.startsWith("http://") || u.startsWith("https://"))
+private fun isHttp(u: String?) = u != null && u.startsWith("https://") // cleartext is allowed app-wide only for the LAN hub
 
 /** RSS 2.0 and Atom. Never throws: unreadable input is an empty list. */
 fun parseFeed(xml: String, sourceId: String, sourceName: String): List<FeedItem> = try {

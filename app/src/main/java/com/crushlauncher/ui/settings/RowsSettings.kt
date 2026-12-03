@@ -2,7 +2,6 @@ package com.crushlauncher.ui.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -12,8 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalContext
-import com.crushlauncher.apps.AppRepository
+import com.crushlauncher.apps.AppEntry
 import com.crushlauncher.apps.ConfirmDialog
 import com.crushlauncher.apps.NameDialog
 import com.crushlauncher.apps.deleteRow
@@ -46,14 +44,10 @@ private val StyleOptions = listOf("Default" to "", "Cards" to "cards", "Icons" t
 
 /** Settings > Home > Rows: every row on Home, in Home order, one detail screen each, and the Add row flow. */
 @Composable
-internal fun RowsSettings(parent: SubNav, startAdding: Boolean = false) {
-    val context = LocalContext.current
+internal fun RowsSettings(parent: SubNav, allApps: List<AppEntry>, startAdding: Boolean = false) {
     val prefs = rememberPrefs()
     val scope = rememberCoroutineScope()
     val nav = rememberSubNav()
-    val repo = remember { AppRepository(context) } // the app list for "Edit apps"; Settings gets none passed
-    DisposableEffect(Unit) { onDispose { repo.close() } }
-    val apps by repo.apps.collectAsState()
     val tv: TvInfo = rememberTvInfo()
     val favorites by prefs.favorites.collectAsState(emptyList())
     val rows by prefs.appRows.collectAsState(emptyList())
@@ -171,7 +165,7 @@ internal fun RowsSettings(parent: SubNav, startAdding: Boolean = false) {
                     val row = rows.firstOrNull { it.id == id.removePrefix("edit:") }
                     nav.Screen("Edit apps") {
                         BackHandler { nav.open("row:${row?.id}") }
-                        if (row != null) apps.sortedBy { it.label.lowercase() }.forEach { app ->
+                        if (row != null) allApps.sortedBy { it.label.lowercase() }.forEach { app ->
                             ActionRow(
                                 app.label, { scope.launch { prefs.setAppRows(toggleInRow(prefs.appRows.first(), row.id, app.packageName)) } },
                                 value = if (app.packageName in row.packages) "✓" else "", chevron = false,

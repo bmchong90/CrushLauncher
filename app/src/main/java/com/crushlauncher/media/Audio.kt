@@ -24,6 +24,7 @@ private const val TAG = "Audio"
 private const val FRAME_MS = 16L // ~60 a second: the least delay between a hit and the picture
 private const val SILENT_MS = 4_000L
 private const val PROBE_BATCH = 16
+private const val RETRY_BPM_MS = 30_000L // tempo lookup failed: ask again after this
 private const val SEARCH_AGAIN_MS = 20_000L // no session with sound found: tempo for this long, then search again
 private val SILENT_BANDS = List(BAR_BANDS) { 0f }
 
@@ -104,9 +105,12 @@ object Audio {
         var tries = 0
         // Newest and oldest alternately: a player made just now sits near the top, one kept since its app started near the bottom.
         val ids = (9 until top step 8).toList()
-        val order = sequence { var lo = 0; var hi = ids.lastIndex; while (lo <= hi) { yield(ids[hi]); if (lo < hi) yield(ids[lo]); hi--; lo++ } }
+        // The newest 8 (64 ids) first: the active player is almost always among them; the rest follow, as before.
+        val recent = ids.takeLast(8).asReversed()
+        val rest = ids.dropLast(8)
+        val order = sequence { var lo = 0; var hi = rest.lastIndex; while (lo <= hi) { yield(rest[hi]); if (lo < hi) yield(rest[lo]); hi--; lo++ } }
         // In batches: a new capture needs ~150 ms before it delivers data, so the candidates are listened to together.
-        for (batch in order.chunked(PROBE_BATCH)) {
+        for (batch in sequenceOf(recent).filter { it.isNotEmpty() } + order.chunked(PROBE_BATCH)) {
             tries += batch.size
             heardIn(batch)?.let { id -> Log.i(TAG, "levels: capturing session $id (found in $tries tries, ${android.os.SystemClock.elapsedRealtime() - start} ms)"); return id }
         }
@@ -190,15 +194,20 @@ object Audio {
         }
     }
 
+    private fun putBpm(id: String, bpm: Int) {
+        if (bpmCache.size > 500) bpmCache.clear() // bounded over weeks of uptime
+        bpmCache[id] = bpm
+    }
+
     private fun bpmFor(s: NowPlayingState): Int {
         bpmCache[s.trackId]?.let { return it }
         val isrc = s.isrc?.filter { it.isLetterOrDigit() } ?: return tempoOrDefault(null) // not looked up yet
-        if (isrc.isEmpty()) return tempoOrDefault(null).also { bpmCache[s.trackId] = it }
+        if (isrc.isEmpty()) return tempoOrDefault(null).also { putBpm(s.trackId, it) }
         if (bpmPending.add(s.trackId)) {
             musicScope.launch(Dispatchers.IO) {
-                val bpm = try { parseBpm(httpGet("https://api.deezer.com/track/isrc:$isrc")) } catch (e: Exception) { null }
-                bpmCache[s.trackId] = tempoOrDefault(bpm)
-                bpmPending.remove(s.trackId)
+                try { putBpm(s.trackId, tempoOrDefault(parseBpm(httpGet("https://api.deezer.com/track/isrc:$isrc")))) }
+                catch (e: Exception) { if (e is CancellationException) throw e; delay(RETRY_BPM_MS) } // offline: not cached; the pending marker doubles as the backoff
+                finally { bpmPending.remove(s.trackId) }
             }
         }
         return tempoOrDefault(null)
