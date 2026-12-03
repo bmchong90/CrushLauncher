@@ -26,13 +26,23 @@ function cleanTaskOp(v) {
   if (Array.isArray(v.done)) op.done = v.done.filter(idx).slice(0, MAX_TASKS);
   if (idx(v.start)) op.start = v.start;
   if (typeof v.add === 'string' && v.add) op.add = { text: v.add.slice(0, 60), status: TASK_STATUS.has(v.addStatus) ? v.addStatus : 'pending' };
-  if (v.set && idx(v.set.n) && TASK_STATUS.has(v.set.status)) op.set = { n: v.set.n, status: v.set.status };
+  if (v.set && TASK_STATUS.has(v.set.status)) {
+    if (idx(v.set.n)) op.set = { n: v.set.n, status: v.set.status };
+    else if (typeof v.set.id === 'string' && v.set.id) op.set = { id: v.set.id.slice(0, 40), status: v.set.status };
+  }
+  if (typeof v.remove === 'string' && v.remove) op.remove = v.remove.slice(0, 40);
   return Object.keys(op).length ? op : null;
 }
 
-function applyTaskOp(tasks, op) {
-  if (op.set) { const t = tasks[op.set.n - 1]; if (t) t.status = op.set.status; }
-  if (op.add && tasks.length < MAX_TASKS) tasks.push({ ...op.add });
+// s.tasks is the list, s.ids the parallel TaskCreate ids (assumed "1","2",... in creation order; unknown id = ignored).
+function applyTaskOp(s, op) {
+  const tasks = s.tasks;
+  if (op.set) {
+    const i = op.set.id ? s.ids.indexOf(op.set.id) : op.set.n - 1;
+    if (tasks[i]) tasks[i].status = op.set.status;
+  }
+  if (op.remove) { const i = s.ids.indexOf(op.remove); if (i >= 0) { tasks.splice(i, 1); s.ids.splice(i, 1); } }
+  if (op.add && tasks.length < MAX_TASKS) { tasks.push({ ...op.add }); s.ids[tasks.length - 1] = String(++s.created); }
   if (op.advance) {
     const a = tasks.find((t) => t.status === 'active');
     if (a) a.status = 'done';
@@ -43,17 +53,25 @@ function applyTaskOp(tasks, op) {
   if (op.start && tasks[op.start - 1]) tasks[op.start - 1].status = 'active';
 }
 
+// [tool regex, with-detail phrase, bare phrase]; detail is already sanitized by hook.js (basename, pattern, description...).
 const LABELS = [
-  [/^(Bash|PowerShell)$/, 'Running command'], [/^Read$/, 'Reading file'],
-  [/^(Edit|Write|MultiEdit|NotebookEdit)$/, 'Editing file'], [/^(Grep|Glob|LS)$/, 'Searching'],
-  [/^(WebFetch|WebSearch)$/, 'Browsing the web'], [/^(Agent|Task)$/, 'Delegating to subagent'],
-  [/^(TodoWrite|TaskCreate|TaskUpdate|mcp__ccd_turn__update_plan)$/, 'Updating tasks'],
+  [/^(Bash|PowerShell)$/, (d) => 'Running: ' + d, 'Running command'],
+  [/^(Read|NotebookRead)$/, (d) => 'Reading ' + d, 'Reading file'],
+  [/^(Write)$/, (d) => 'Writing ' + d, 'Editing file'],
+  [/^(Edit|MultiEdit|NotebookEdit)$/, (d) => 'Editing ' + d, 'Editing file'],
+  [/^Grep$/, (d) => 'Searching for "' + d + '"', 'Searching'],
+  [/^Glob$/, (d) => 'Finding files ' + d, 'Searching'],
+  [/^LS$/, (d) => 'Listing ' + d, 'Searching'],
+  [/^WebFetch$/, (d) => 'Fetching ' + d, 'Browsing the web'],
+  [/^WebSearch$/, (d) => 'Searching the web: ' + d, 'Browsing the web'],
+  [/^(Agent|Task)$/, (d) => 'Delegating: ' + d, 'Delegating to subagent'],
+  [/^(TodoWrite|TaskCreate|TaskUpdate|mcp__ccd_turn__update_plan)$/, null, 'Updating tasks'],
 ];
-// Generic label from the tool name only: never paths or inputs.
-function activityFor(tool) {
+const clipAct = (s) => (s.length > 60 ? s.slice(0, 59) + '…' : s);
+function activityFor(tool, detail) {
   if (!tool) return 'Thinking…';
   const l = LABELS.find(([re]) => re.test(tool));
-  if (l) return l[1];
+  if (l) return clipAct(detail && l[1] ? l[1](detail) : l[2]);
   const m = /^mcp__[^_].*?__(.+)$/.exec(tool);
   return 'Using ' + (m ? m[1] : tool).replace(/[^A-Za-z0-9_]/g, '').slice(0, 24);
 }
@@ -65,7 +83,7 @@ function createStore() {
     const id = String(ev.sid).slice(0, 8);
     let s = sessions.get(id);
     if (!s) {
-      s = { id, title: ev.project || id, project: ev.project || null, state: 'idle', activity: null, agents: [], tasks: [], updatedAt: now };
+      s = { id, title: ev.project || id, project: ev.project || null, state: 'idle', activity: null, agents: [], tasks: [], ids: [], created: 0, updatedAt: now };
       sessions.set(id, s);
     }
     return s;
@@ -82,8 +100,11 @@ function createStore() {
     if (ev.event === 'PreToolUse' || ev.event === 'PostToolUse') {
       const full = cleanTasks(ev.tasks);
       const op = cleanTaskOp(ev.taskOp);
-      if (full) s.tasks = full;
-      else if (op) applyTaskOp(s.tasks, op);
+      // Hooks are separate processes, so a Post can land after a newer Pre (its full list would revert it):
+      // Post only seeds a session that has no tasks yet.
+      if (ev.event === 'PostToolUse' && s.tasks.length) { /* ignore */ }
+      else if (full) { s.tasks = full; s.ids = full.map((_, i) => String(i + 1)); s.created = full.length; }
+      else if (op) applyTaskOp(s, op);
     }
     switch (ev.event) {
       case 'SessionStart':
@@ -91,7 +112,7 @@ function createStore() {
       case 'UserPromptSubmit':
         s.state = 'working'; s.activity = 'Thinking…'; break;
       case 'PreToolUse':
-        s.state = 'working'; s.activity = activityFor(ev.tool); break;
+        s.state = 'working'; s.activity = activityFor(ev.tool, ev.detail); break;
       case 'PermissionRequest':
         s.state = 'needs_input'; s.activity = 'Permission: ' + (ev.tool || 'needed'); break;
       case 'PostToolUse':
@@ -106,10 +127,12 @@ function createStore() {
         break;
       case 'SubagentStart':
         s.agents.push({ id: ev.agentId || String(s.agents.length), type: ev.agentType || 'agent', status: 'running', finishedAt: null });
+        s.activity = clipAct('Starting ' + (ev.agentType || 'agent') + ' agent');
         break;
       case 'SubagentStop': {
         const a = s.agents.find((x) => x.id === ev.agentId && x.status === 'running');
         if (a) { a.status = 'done'; a.finishedAt = now; }
+        if (!s.agents.some((x) => x.status === 'running')) s.activity = 'Thinking…';
         break;
       }
       case 'Stop':
@@ -142,7 +165,24 @@ function createStore() {
     return { sessions: out, allDone, serverTime: now };
   }
 
-  return { apply, snapshot };
+  // Persistence: only the fields the snapshot already shows (plus task ids).
+  function dump() {
+    return { v: 1, sessions: [...sessions.values()].map((s) => ({ id: s.id, title: s.title, project: s.project, state: s.state, activity: s.activity,
+      tasks: s.tasks, ids: s.ids, created: s.created, agents: s.agents, updatedAt: s.updatedAt })) };
+  }
+  function load(d, now) {
+    if (!d || !Array.isArray(d.sessions)) return;
+    for (const x of d.sessions) {
+      if (!x || typeof x.id !== 'string' || !Number.isFinite(x.updatedAt) || now - x.updatedAt > DROP_MS) continue;
+      const tasks = cleanTasks(x.tasks) || [];
+      const ids = tasks.map((_, i) => (typeof (x.ids || [])[i] === 'string' ? x.ids[i] : String(i + 1)));
+      sessions.set(x.id, { id: x.id, title: String(x.title || x.id).slice(0, 120), project: typeof x.project === 'string' ? x.project.slice(0, 120) : null,
+        state: x.state in ORDER ? x.state : 'idle', activity: typeof x.activity === 'string' ? x.activity.slice(0, 120) : null,
+        agents: [], tasks, ids, created: Number.isInteger(x.created) ? x.created : tasks.length, updatedAt: x.updatedAt });
+    }
+  }
+
+  return { apply, snapshot, dump, load };
 }
 
 module.exports = { createStore, cleanTasks, cleanTaskOp };

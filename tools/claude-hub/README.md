@@ -4,7 +4,19 @@ Tiny local hub that shows what your Claude Code sessions are doing (working, nee
 
 ## Privacy
 
-Only session state, session title, project folder name, a generic activity label (such as "Thinking…" or "Running command", derived from the tool name only), sub-agent names and the text of your task-list items (plan/todo steps, at most 8 per session, each cut to 60 characters, with its status) leave the PC for the TV. Nothing else from tool input is ever forwarded: no prompts, messages, file paths, commands or transcripts. The hook forwards to `127.0.0.1` only; the hub accepts events from localhost only.
+What leaves the PC for the TV (over your home LAN), and nothing else:
+
+- session state, session title, project folder name, sub-agent type names;
+- the text of your task-list items (at most 8 per session, 60 characters each) with their status;
+- one short activity phrase per tool call, built from the tool name plus at most one detail (48 characters, control characters stripped): the **basename** of the file for Read/Edit/Write (never the directory), the pattern for Grep (32) and Glob, the folder name for LS, the **description** field of Bash/PowerShell (never the command itself; no description means no detail), the **hostname** for WebFetch (no path or query), the query for WebSearch (40), the description or type for Agent/Task. Every other tool input is dropped.
+
+No prompts, messages, directory paths, commands, file contents or transcripts are forwarded. The hook forwards to `127.0.0.1` only; the hub accepts events from localhost only.
+
+## Task lists
+
+Full lists (`TodoWrite`, `update_plan` with `items`) replace the list. `update_plan` partials (`advance`, `done`, `start`) are applied to it: advance completes the active step and starts the next pending one (or the first pending if none is active). `TaskCreate`/`TaskUpdate` are best effort: the hub assumes ids are `"1"`, `"2"`, ... in creation order per session, `TaskUpdate` finds the task by that id (unknown id ignored; status `deleted` removes it). Hooks are separate processes and can arrive out of order, so `PostToolUse` only seeds a task list when the session has none. Lists stay (dimmed on the TV once done) until a new full list or `SessionEnd`.
+
+Sessions are saved (debounced) to `~/.crushlauncher/claude-hub/state.json` (the same fields `/status` shows) and reloaded on start, dropping sessions older than 6 hours, so a hub restart keeps task lists.
 
 ## Run
 

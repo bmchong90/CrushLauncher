@@ -104,6 +104,72 @@ assert.strictEqual(one(st, T + 1).tasks.length, 8);
 assert.strictEqual(one(st, T + 1).tasks[0].text.length, 60);
 st.apply(ev('SessionEnd'), T); assert.strictEqual(st.snapshot(T + 1).sessions.length, 0);
 
+// titles: arrive late, change, never replaced by the project fallback, survive dump/load
+st = createStore();
+st.apply(ev('PreToolUse', { tool: 'Bash' }), T); assert.strictEqual(one(st, T + 1).title, 'proj');
+st.apply(ev('Stop', { title: 'First title' }), T); assert.strictEqual(one(st, T + 1).title, 'First title');
+st.apply(ev('PreToolUse', { tool: 'Bash', title: null }), T); assert.strictEqual(one(st, T + 1).title, 'First title');
+st.apply(ev('UserPromptSubmit', { title: 'Renamed' }), T); assert.strictEqual(one(st, T + 1).title, 'Renamed');
+const st4 = createStore(); st4.load(JSON.parse(JSON.stringify(st.dump())), T + 1); assert.strictEqual(one(st4, T + 1).title, 'Renamed');
+
+// reordered events: a late PostToolUse full list must not revert a newer advance
+st = createStore();
+const L = tk(['a', 'active'], ['b', 'pending'], ['c', 'pending']);
+st.apply(ev('PreToolUse', { tool: 'TodoWrite', tasks: L, ts: 1 }), T);
+st.apply(ev('PostToolUse', { tool: 'TodoWrite', tasks: L, ts: 2 }), T);
+st.apply(ev('PreToolUse', { taskOp: { advance: true }, ts: 10 }), T);
+st.apply(ev('PostToolUse', { tool: 'TodoWrite', tasks: L, ts: 2 }), T); // stale, arrives last
+assert.strictEqual(sts(st), 'dap');
+// Post seeds a session that has no tasks yet (Pre was lost, e.g. hub restart)
+st = createStore();
+st.apply(ev('PostToolUse', { tool: 'TodoWrite', tasks: L }), T);
+assert.strictEqual(sts(st), 'app');
+// done session keeps tasks until SessionEnd; a new full list replaces
+st.apply(ev('PreToolUse', { taskOp: { done: [1, 2, 3] } }), T); st.apply(ev('Stop'), T);
+assert.strictEqual(one(st, T + 1).state, 'done'); assert.strictEqual(sts(st), 'ddd');
+st.apply(ev('SessionStart'), T); st.apply(ev('UserPromptSubmit'), T); assert.strictEqual(sts(st), 'ddd');
+st.apply(ev('PreToolUse', { tasks: tk(['n', 'active']) }), T); assert.strictEqual(sts(st), 'a');
+// advance with nothing active starts the first pending; with nothing pending only completes
+st = createStore();
+st.apply(ev('PreToolUse', { tasks: tk(['a', 'done'], ['b', 'pending'], ['c', 'pending']) }), T);
+st.apply(ev('PreToolUse', { taskOp: { advance: true } }), T); assert.strictEqual(sts(st), 'dap');
+// partial op on an empty list is a no-op (not a crash)
+st = createStore(); st.apply(ev('PreToolUse', { taskOp: { advance: true } }), T); assert.strictEqual(one(st, T + 1).tasks.length, 0);
+// TaskCreate/TaskUpdate by string id (assumed "1","2",... in creation order)
+st = createStore();
+for (const x of ['x', 'y', 'z']) st.apply(ev('PreToolUse', { taskOp: { add: x } }), T);
+st.apply(ev('PreToolUse', { taskOp: { set: { id: '2', status: 'active' } } }), T); assert.strictEqual(sts(st), 'pap');
+st.apply(ev('PreToolUse', { taskOp: { set: { id: '99', status: 'done' } } }), T); assert.strictEqual(sts(st), 'pap');
+st.apply(ev('PreToolUse', { taskOp: { remove: '1' } }), T); assert.strictEqual(sts(st), 'ap');
+st.apply(ev('PreToolUse', { taskOp: { set: { id: '3', status: 'done' } } }), T); assert.strictEqual(sts(st), 'ad'); // ids stay stable after a removal
+// dump/load round trip; old sessions dropped
+const st2 = createStore(); st2.load(JSON.parse(JSON.stringify(st.dump())), T + 1);
+assert.deepStrictEqual(one(st2, T + 1).tasks, one(st, T + 1).tasks);
+st2.apply(ev('PreToolUse', { taskOp: { set: { id: '2', status: 'done' } } }), T + 2); assert.strictEqual(one(st2, T + 3).tasks[0].status, 'done');
+const st3 = createStore(); st3.load(st.dump(), T + 7 * 3600 * 1000); assert.strictEqual(st3.snapshot(T + 7 * 3600 * 1000).sessions.length, 0);
+createStore().load({ sessions: [null, { id: 5 }, { id: 'a', updatedAt: 'x' }] }, T);
+
+// activity phrases
+st = createStore();
+const act2 = (tool, detail) => { st.apply(ev('PreToolUse', { tool, detail }), T + 4); return one(st, T + 4).activity; };
+assert.strictEqual(act2('Read', 'a.kt'), 'Reading a.kt');
+assert.strictEqual(act2('Edit', 'a.kt'), 'Editing a.kt');
+assert.strictEqual(act2('Write', 'a.kt'), 'Writing a.kt');
+assert.strictEqual(act2('Grep', 'foo'), 'Searching for "foo"');
+assert.strictEqual(act2('Glob', '**/*.kt'), 'Finding files **/*.kt');
+assert.strictEqual(act2('Bash', 'Run tests'), 'Running: Run tests');
+assert.strictEqual(act2('Bash'), 'Running command');
+assert.strictEqual(act2('WebFetch', 'example.com'), 'Fetching example.com');
+assert.strictEqual(act2('WebSearch', 'kotlin'), 'Searching the web: kotlin');
+assert.strictEqual(act2('Agent', 'Explore code'), 'Delegating: Explore code');
+assert.strictEqual(act2('Agent'), 'Delegating to subagent');
+assert.strictEqual(act2('TodoWrite', 'x'), 'Updating tasks');
+assert.strictEqual(act2('Read', 'z'.repeat(80)).length, 60);
+st.apply(ev('SubagentStart', { agentId: 'q', agentType: 'Explore' }), T + 4);
+assert.strictEqual(one(st, T + 4).activity, 'Starting Explore agent');
+st.apply(ev('SubagentStop', { agentId: 'q' }), T + 4);
+assert.strictEqual(one(st, T + 4).activity, 'Thinking…');
+
 // hook.js: real payload shapes -> sanitized event (body captured by a tiny local server)
 function hookBody(eventName, input) {
   return new Promise((resolve) => {
@@ -141,6 +207,35 @@ function req(port, method, p, headers, body) {
   assert.ok(!b.tasks && !b.taskOp);
   b = await hookBody('PreToolUse', { ...base, tool_name: 'Bash', tool_input: { command: 'secret', todos: [{ content: 'x', status: 'pending' }] } });
   assert.ok(!b.tasks && !JSON.stringify(b).includes('secret'));
+  b = await hookBody('PreToolUse', { ...base, tool_name: 'TaskUpdate', tool_input: { taskId: '3', status: 'in_progress', secret: 'q' } });
+  assert.deepStrictEqual(b.taskOp, { set: { id: '3', status: 'active' } }); assert.ok(!JSON.stringify(b).includes('"q"'));
+  b = await hookBody('PreToolUse', { ...base, tool_name: 'TaskUpdate', tool_input: { taskId: 3, status: 'deleted' } });
+  assert.deepStrictEqual(b.taskOp, { remove: '3' });
+  // detail: sanitized per tool, nothing else from tool_input leaks
+  const det = async (tool, inp) => (await hookBody('PreToolUse', { ...base, tool_name: tool, tool_input: inp }));
+  b = await det('Read', { file_path: 'C:/a/b/secret.txt', offset: 5 }); assert.strictEqual(b.detail, 'secret.txt'); assert.ok(!JSON.stringify(b).includes('C:/a'));
+  b = await det('Edit', { file_path: 'C:\\a\\b\\win.kt', old_string: 'LEAK', new_string: 'LEAK2' }); assert.strictEqual(b.detail, 'win.kt'); assert.ok(!JSON.stringify(b).includes('LEAK'));
+  assert.strictEqual((await det('Write', { file_path: '/x/y/w.md', content: 'LEAK' })).detail, 'w.md');
+  assert.strictEqual((await det('Grep', { pattern: 'p'.repeat(50), path: '/secret/dir' })).detail, 'p'.repeat(32));
+  assert.strictEqual((await det('Glob', { pattern: '**/*.kt', path: '/secret' })).detail, '**/*.kt');
+  assert.strictEqual((await det('LS', { path: '/a/b/dir/' })).detail, 'dir');
+  b = await det('Bash', { command: 'curl SECRETCMD', description: 'Run unit tests' }); assert.strictEqual(b.detail, 'Run unit tests'); assert.ok(!JSON.stringify(b).includes('SECRETCMD'));
+  b = await det('PowerShell', { command: 'rm SECRETCMD' }); assert.ok(!('detail' in b) && !JSON.stringify(b).includes('SECRETCMD'));
+  b = await det('WebFetch', { url: 'https://example.com/private/path?q=tok', prompt: 'LEAK' }); assert.strictEqual(b.detail, 'example.com'); assert.ok(!JSON.stringify(b).includes('tok'));
+  assert.strictEqual((await det('WebSearch', { query: 'q'.repeat(60) })).detail, 'q'.repeat(40));
+  assert.strictEqual((await det('Agent', { description: 'Explore code', prompt: 'LEAK', subagent_type: 'Explore' })).detail, 'Explore code');
+  assert.strictEqual((await det('Task', { subagent_type: 'Plan', prompt: 'LEAK' })).detail, 'Plan');
+  assert.ok(!('detail' in (await det('mcp__s__t', { file_path: '/a/b.txt' }))));
+  assert.strictEqual((await det('Bash', { description: 'a\nb\u0007c' })).detail, 'a b c');
+  assert.ok(!('detail' in (await hookBody('PostToolUse', { ...base, tool_name: 'Read', tool_input: { file_path: '/a/b.txt' } }))));
+  // titles: from the transcript tail on Stop/SessionStart/UserPromptSubmit, newest wins, fallback to session_title, none on tool events
+  const tf = path.join(os.tmpdir(), 'hub-title-' + process.pid + '.jsonl');
+  fs.writeFileSync(tf, JSON.stringify({ type: 'custom-title', customTitle: 'Old name' }) + '\n' + '{"type":"x","pad":"' + 'p'.repeat(70000) + '"}\n' + JSON.stringify({ type: 'custom-title', customTitle: 'New\u0007 name', sessionId: 's' }) + '\n{"type":"user"}\n');
+  assert.strictEqual((await hookBody('Stop', { ...base, transcript_path: tf })).title, 'New  name');
+  assert.strictEqual((await hookBody('SessionStart', { ...base, transcript_path: tf, session_title: 'Payload' })).title, 'New  name');
+  assert.strictEqual((await hookBody('UserPromptSubmit', { ...base, transcript_path: '/nope', session_title: 'Payload' })).title, 'Payload');
+  assert.ok(!(await hookBody('PreToolUse', { ...base, transcript_path: tf, tool_name: 'Bash' })).title);
+  fs.rmSync(tf);
   const port = await new Promise((r) => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-hub-test-'));
   const hub = spawn(process.execPath, [path.join(__dirname, 'hub.js')], {
@@ -159,6 +254,20 @@ function req(port, method, p, headers, body) {
     assert.strictEqual(r.code, 200);
     assert.strictEqual(JSON.parse(r.body).sessions[0].state, 'working');
     assert.strictEqual((await req(port, 'GET', '/nope', {})).code, 404);
+    // persistence: tasks survive a hub restart (state.json written after ~500 ms)
+    const tokenHdr = { Authorization: 'Bearer ' + token };
+    const post = (o) => req(port, 'POST', '/event', { 'Content-Type': 'application/json' }, JSON.stringify({ sid: 'persist01', project: 'p', bg: 0, ts: Date.now(), ...o }));
+    await post({ event: 'PreToolUse', tool: 'TodoWrite', tasks: tk(['a', 'active'], ['b', 'pending']) });
+    await new Promise((r) => setTimeout(r, 900));
+    hub.kill(); await new Promise((r) => hub.once('exit', r));
+    assert.ok(fs.existsSync(path.join(home, '.crushlauncher', 'claude-hub', 'state.json')));
+    const hub2 = spawn(process.execPath, [path.join(__dirname, 'hub.js')], { env: { ...process.env, CLAUDE_HUB_PORT: String(port), HOME: home, USERPROFILE: home }, stdio: 'ignore' });
+    try {
+      for (let i = 0; i < 50; i++) { try { await req(port, 'GET', '/status', {}); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+      await post({ event: 'PreToolUse', taskOp: { advance: true } });
+      const s2 = JSON.parse((await req(port, 'GET', '/status', tokenHdr)).body).sessions.find((s) => s.id === 'persist0');
+      assert.deepStrictEqual(s2.tasks, tk(['a', 'done'], ['b', 'active']));
+    } finally { hub2.kill(); }
   } finally { hub.kill(); fs.rmSync(home, { recursive: true, force: true }); }
   console.log('PASS');
 })().catch((e) => { console.error(e); process.exit(1); });

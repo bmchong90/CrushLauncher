@@ -76,13 +76,13 @@ fun parseClaudeStatus(json: String): ClaudeStatus? = runCatching {
     ClaudeStatus(sessions, root["allDone"]?.jsonPrimitive?.booleanOrNull == true)
 }.getOrNull()
 
-/** Keeps a finished list up for [holdMs], then empties it; anything not all-done shows at once. */
+/** Keeps a finished list up for [holdMs], then hides sessions without tasks (those with a task list stay); anything not all-done shows at once. */
 class DoneGate(private val now: () -> Long, private val holdMs: Long = DONE_HOLD_MS) {
     private var doneSince = -1L
     fun apply(s: ClaudeStatus): List<ClaudeSession> {
         if (!s.allDone) { doneSince = -1L; return s.sessions }
         if (doneSince < 0) doneSince = now()
-        return if (now() - doneSince >= holdMs) emptyList() else s.sessions
+        return if (now() - doneSince >= holdMs) s.sessions.filter { it.tasks.isNotEmpty() } else s.sessions // finished task lists stay until SessionEnd
     }
 }
 

@@ -16,7 +16,17 @@ if (!fs.existsSync(tokenFile)) fs.writeFileSync(tokenFile, crypto.randomBytes(32
 const token = Buffer.from(fs.readFileSync(tokenFile, 'utf8').trim());
 
 const store = createStore();
-const STR = ['event', 'sid', 'project', 'title', 'tool', 'agentId', 'agentType', 'notifType'];
+const stateFile = path.join(dir, 'state.json');
+try { store.load(JSON.parse(fs.readFileSync(stateFile, 'utf8')), Date.now()); } catch { /* none or corrupt: start empty */ }
+let saveTimer = null;
+function save() { // debounced, atomic (tmp + rename)
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try { fs.writeFileSync(stateFile + '.tmp', JSON.stringify(store.dump())); fs.renameSync(stateFile + '.tmp', stateFile); } catch { /* best effort */ }
+  }, 500);
+}
+const STR = ['event', 'sid', 'project', 'title', 'tool', 'agentId', 'agentType', 'notifType', 'detail'];
 
 function clean(o) {
   if (!o || typeof o !== 'object') return null;
@@ -25,7 +35,7 @@ function clean(o) {
     const v = o[k];
     if (v == null) { ev[k] = null; continue; }
     if (typeof v !== 'string') return null;
-    ev[k] = v.slice(0, 120);
+    ev[k] = v.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, k === 'detail' ? 48 : 120);
   }
   if (!ev.event || !ev.sid) return null;
   for (const k of ['bg', 'ts']) {
@@ -63,6 +73,7 @@ http.createServer((req, res) => {
       try { ev = clean(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { ev = null; }
       if (!ev) return end(400);
       store.apply(ev, Date.now());
+      save();
       end(204);
     });
   } else if (req.method === 'GET' && url === '/status') {

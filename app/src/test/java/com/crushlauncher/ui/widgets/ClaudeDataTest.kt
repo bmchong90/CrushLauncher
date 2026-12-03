@@ -77,7 +77,15 @@ class ClaudeDataTest {
         assertEquals(1, gate.apply(done).size)
         t = 9_999; assertEquals(1, gate.apply(done).size)
         t = 10_000; assertTrue(gate.apply(done).isEmpty())
+        val withTasks = a.copy(id = "b", tasks = listOf(ClaudeTask("x", ClaudeTaskStatus.Done)))
+        assertEquals(listOf("b"), gate.apply(ClaudeStatus(listOf(a, withTasks), true)).map { it.id }) // finished task list stays
         t = 20_000; assertEquals(1, gate.apply(ClaudeStatus(listOf(a), false)).size) // new activity re-shows at once
         t = 21_000; assertEquals(1, gate.apply(done).size) // and the hold restarts
+    }
+
+    @Test fun taskOnlyChangeDiffers() {
+        fun p(st: String) = parseClaudeStatus("""{"sessions":[{"id":"a","state":"working","activity":"x","tasks":[{"text":"one","status":"$st"}]}]}""")!!.sessions
+        assertEquals(p("active"), p("active"))
+        assertTrue(p("active") != p("done"))
     }
 }

@@ -2,6 +2,7 @@
 // Claude Code hook: forwards state-only events to the local hub. Never prints, never fails.
 const http = require('http');
 const path = require('path');
+const fs = require('fs');
 const port = Number(process.env.CLAUDE_HUB_PORT) || 47821;
 const S = { pending: 'pending', in_progress: 'active', completed: 'done' };
 const idx = (n) => Number.isInteger(n) && n >= 1 && n <= 8;
@@ -32,9 +33,44 @@ function taskPart(event, name, inp) {
     return t ? { taskOp: { add: t, addStatus: S[inp.status] || 'pending' } } : null;
   }
   if (name === 'TaskUpdate') {
-    const n = Number(inp.taskId);
-    return idx(n) && S[inp.status] ? { taskOp: { set: { n, status: S[inp.status] } } } : null;
+    const id = String(inp.taskId == null ? '' : inp.taskId).slice(0, 40);
+    if (!id) return null;
+    if (inp.status === 'deleted') return { taskOp: { remove: id } };
+    return S[inp.status] ? { taskOp: { set: { id, status: S[inp.status] } } } : null;
   }
+  return null;
+}
+
+// One short human-readable string per tool call, chosen by tool name; null = none. Never paths or raw commands.
+const clip = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n) || null : null);
+const base = (v) => (typeof v === 'string' ? clip(v.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop(), 48) : null);
+function detailFor(name, inp) {
+  if (!inp || typeof inp !== 'object') return null;
+  if (/^(Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit)$/.test(name)) return base(inp.file_path || inp.notebook_path);
+  if (name === 'Grep') return clip(inp.pattern, 32);
+  if (name === 'Glob') return clip(inp.pattern, 48);
+  if (name === 'LS') return base(inp.path);
+  if (name === 'Bash' || name === 'PowerShell') return clip(inp.description, 48);
+  if (name === 'WebFetch') { try { return clip(new URL(String(inp.url)).hostname, 48); } catch { return null; } }
+  if (name === 'WebSearch') return clip(inp.query, 40);
+  if (name === 'Agent' || name === 'Task') return clip(inp.description, 48) || clip(inp.subagent_type, 48);
+  return null;
+}
+
+// Current session title: newest custom-title/ai-title line in the last 64 KB of the transcript (only on a few events).
+function transcriptTitle(file) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const size = fs.fstatSync(fd).size, n = Math.min(size, 65536), buf = Buffer.alloc(n);
+      fs.readSync(fd, buf, 0, n, size - n);
+      const lines = buf.toString('utf8').split('\n');
+      for (let j = lines.length - 1; j >= 0; j--) {
+        if (!/"(custom|ai)-title"/.test(lines[j])) continue;
+        try { const o = JSON.parse(lines[j]); const t = clip(o.customTitle || o.aiTitle, 60); if (t) return t; } catch { /* cut-off first line */ }
+      }
+    } finally { fs.closeSync(fd); }
+  } catch { /* no transcript */ }
   return null;
 }
 
@@ -48,13 +84,14 @@ process.stdin.on('end', () => {
       event: process.argv[2],
       sid: i.session_id,
       project: i.cwd ? path.basename(String(i.cwd).replace(/\\/g, '/')) : null,
-      title: i.session_title || null,
+      title: (['SessionStart', 'UserPromptSubmit', 'Stop'].includes(process.argv[2]) && typeof i.transcript_path === 'string' && transcriptTitle(i.transcript_path)) || clip(i.session_title, 60),
       tool: i.tool_name || null,
       agentId: i.agent_id || null,
       agentType: i.agent_type || null,
       notifType: i.notification_type || null,
       bg: (i.background_tasks || []).length,
       ts: Date.now(),
+      ...(process.argv[2] === 'PreToolUse' && detailFor(i.tool_name, i.tool_input) ? { detail: detailFor(i.tool_name, i.tool_input) } : {}),
       ...(taskPart(process.argv[2], i.tool_name, i.tool_input)),
     });
     const req = http.request({ host: '127.0.0.1', port, path: '/event', method: 'POST', timeout: 800,
