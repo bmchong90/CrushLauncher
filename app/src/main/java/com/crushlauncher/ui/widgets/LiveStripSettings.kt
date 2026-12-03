@@ -33,6 +33,7 @@ import com.crushlauncher.ui.settings.ReorderList
 import com.crushlauncher.ui.settings.Screen
 import com.crushlauncher.ui.settings.SubNav
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -147,11 +148,17 @@ internal fun TickersScreen(nav: SubNav) {
         }
     }
     fun save(list: List<Ticker>) = scope.launch { prefs.setString("tickers.symbols", Json.encodeToString(list)) }
+    // Edits apply to the stored list, not the composition snapshot, so two quick edits before the store re-emits both land.
+    fun edit(change: (List<Ticker>) -> List<Ticker>) = scope.launch {
+        val cur = parseTickers(prefs.string("tickers.symbols", "").first())
+        prefs.setString("tickers.symbols", Json.encodeToString(change(cur)))
+    }
+    fun add(t: Ticker) = edit { if (it.size < MAX_TICKERS && it.none { x -> x.symbol == t.symbol }) it + t else it }
 
     nav.Screen("Tickers") {
         ReorderList(
             tickers, { it.symbol }, { "${it.label} (${it.symbol})" }, { save(it) },
-            menu = { t -> listOf("Remove" to { save(tickers - t) }) },
+            menu = { t -> listOf("Remove" to { edit { it - t } }) },
             fallback = nav.back,
         )
         Note("OK picks a ticker up to move it. Hold OK to remove it.")
@@ -161,13 +168,13 @@ internal fun TickersScreen(nav: SubNav) {
         if (status.isNotEmpty()) Note(status)
         hits.forEach { h ->
             val added = tickers.any { it.symbol == h.ticker.symbol }
-            ActionRow("${h.ticker.symbol}  ${h.name}", { if (!added) save(tickers + h.ticker) }, value = if (added) "Added" else h.kind, chevron = false)
+            ActionRow("${h.ticker.symbol}  ${h.name}", { if (!added) add(h.ticker) }, value = if (added) "Added" else h.kind, chevron = false)
         }
         val raw = searched.uppercase()
         if (hits.isEmpty() && raw.isNotEmpty() && status != "Searching..." && tickers.none { it.symbol == raw }) {
             ActionRow("Add $raw anyway", {
                 runCatching { nav.back.requestFocus() } // this row is about to vanish
-                save(tickers + Ticker(raw, tickerLabel(raw, null, null)))
+                add(Ticker(raw, tickerLabel(raw, null, null)))
             }, chevron = false)
         }
         ActionRow("Reset to defaults", { resetting = true }, chevron = false)

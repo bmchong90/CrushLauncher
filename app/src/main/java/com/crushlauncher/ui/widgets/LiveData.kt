@@ -62,7 +62,7 @@ internal fun readCapped(input: InputStream, max: Int, deadlineNs: Long = Long.MA
 /** Process-level cache so the strip shows last values the moment it reappears. */
 object LiveData {
     /** [key] identifies the city+unit the reading belongs to. */
-    data class WeatherState(val key: String, val reading: Forecast, val fetchedAt: Long)
+    data class WeatherState(val key: String, val reading: Forecast)
     data class QuoteState(val quote: Quote, val fetchedAt: Long)
 
     private val _weather = MutableStateFlow<WeatherState?>(null)
@@ -83,7 +83,7 @@ object LiveData {
         try {
             val body = withContext(Dispatchers.IO) { httpGet(forecastUrl(lat, lon, unit)) }
             parseForecast(body)?.let {
-                _weather.value = WeatherState(key, it, now)
+                _weather.value = WeatherState(key, it)
                 weatherNext = now + WEATHER_EVERY_MS to key
             }
         } catch (e: Exception) {

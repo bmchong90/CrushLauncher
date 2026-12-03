@@ -76,14 +76,14 @@ object FeedData {
                 .sortedWith(compareBy({ it.summary.isBlank() }, { -it.publishedAt })).take(OG_PER_SOURCE)
         }
         val todo = (0 until OG_PER_SOURCE).flatMap { n -> ranked.mapNotNull { it.getOrNull(n) } }.take(OG_PER_REFRESH)
-        if (todo.isNotEmpty()) withContext(Dispatchers.IO) { todo.map { i -> async { ogCache[i.url] = fetchOgImage(i.url).orEmpty() } }.awaitAll() }
+        if (todo.isNotEmpty()) withContext(Dispatchers.IO) { todo.map { i -> async { rememberOg(i.url, fetchOgImage(i.url)) } }.awaitAll() }
         patchImages()
     }
 
     /** The article about to be shown: its og:image looked up now, if it has no image and was never looked up. */
     suspend fun ensureImage(i: FeedItem) {
         if (i.imageUrl != null || !i.url.startsWith("https://") || ogCache.containsKey(i.url)) return
-        ogCache[i.url] = withContext(Dispatchers.IO) { fetchOgImage(i.url) }.orEmpty()
+        rememberOg(i.url, withContext(Dispatchers.IO) { fetchOgImage(i.url) })
         patchImages()
     }
 
@@ -103,9 +103,16 @@ private const val OG_PER_SOURCE = 3
 private const val OG_MAX_BYTES = 200_000
 
 /** article url to og:image; "" means looked up, none found. In memory only. */
-private val ogCache = ConcurrentHashMap<String, String>()
+internal val ogCache = ConcurrentHashMap<String, String>()
 
-/** The article page's og:image, or null. Short timeouts, https only, and only the first 200 kB (the meta tags are in the head). */
+/** Caches only a real answer ("" = page fetched, no tag); null (error/non-2xx) stays uncached so it retries. Cleared past 500 to stay bounded. */
+internal fun rememberOg(url: String, result: String?) {
+    if (result == null) return
+    if (ogCache.size > 500) ogCache.clear()
+    ogCache[url] = result
+}
+
+/** The article page's og:image, "" if fetched with none, null on failure. Short timeouts, https only, and only the first 200 kB (the meta tags are in the head). */
 internal fun fetchOgImage(url: String): String? = try {
     val c = URL(url).openConnection() as HttpURLConnection
     try {
@@ -117,7 +124,7 @@ internal fun fetchOgImage(url: String): String? = try {
             val buf = ByteArray(OG_MAX_BYTES)
             var n = 0
             while (n < buf.size) { val r = input.read(buf, n, buf.size - n); if (r < 0) break; n += r }
-            parseOgImage(String(buf, 0, n, Charsets.UTF_8))
+            parseOgImage(String(buf, 0, n, Charsets.UTF_8)).orEmpty()
         }
     } finally {
         c.disconnect()

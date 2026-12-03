@@ -156,7 +156,7 @@ function createStore() {
     for (const [id, s] of sessions) {
       if (now - s.updatedAt > DROP_MS) { sessions.delete(id); continue; }
       s.agents = s.agents.filter((a) => a.status === 'running' || now - a.finishedAt <= AGENT_KEEP_MS);
-      const stale = s.state === 'working' && now - s.updatedAt > STALE_WORKING_MS;
+      const stale = s.state === 'working' && s.activity !== 'Background tasks' && now - s.updatedAt > STALE_WORKING_MS;
       out.push({
         id: s.id, title: s.title, project: s.project,
         state: stale ? 'idle' : s.state,

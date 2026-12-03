@@ -14,7 +14,7 @@ No prompts, messages, directory paths, commands, file contents or transcripts ar
 
 ## Task lists
 
-Full lists (`TodoWrite`, `update_plan` with `items`) replace the list. `update_plan` partials (`advance`, `done`, `start`) are applied to it: advance completes the active step and starts the next pending one (or the first pending if none is active). `TaskCreate`/`TaskUpdate` are best effort: the hub assumes ids are `"1"`, `"2"`, ... in creation order per session, `TaskUpdate` finds the task by that id (unknown id ignored; status `deleted` removes it). Hooks are separate processes and can arrive out of order, so `PostToolUse` only seeds a task list when the session has none. Lists stay (dimmed on the TV once done) until a new full list or `SessionEnd`.
+Full lists (`TodoWrite`, `update_plan` with `items`) replace the list. `update_plan` partials (`advance`, `done`, `start`) are applied to it: advance completes the active step and starts the next pending one (or the first pending if none is active). `TaskCreate`/`TaskUpdate` are best effort: the hub assumes ids are `"1"`, `"2"`, ... in creation order per session, `TaskUpdate` finds the task by that id (unknown id ignored; status `deleted` removes it). Hooks are separate processes and can arrive out of order, so `PostToolUse` only seeds a task list when the session has none. Lists stay until a new full list or `SessionEnd`; finished sessions show on the TV as compact cards without the list.
 
 Sessions are saved (debounced) to `~/.crushlauncher/claude-hub/state.json` (the same fields `/status` shows) and reloaded on start, dropping sessions older than 6 hours, so a hub restart keeps task lists.
 
@@ -25,6 +25,8 @@ node tools/claude-hub/hub.js
 ```
 
 Port defaults to 47821 (`CLAUDE_HUB_PORT` to change). Self-check: `node tools/claude-hub/test.js`.
+
+On Windows it runs as scheduled task `ClaudeHub`. `schtasks /End` does not stop node, so restart by killing the hub's node process and then `schtasks /Run /TN ClaudeHub`.
 
 ## Pairing
 

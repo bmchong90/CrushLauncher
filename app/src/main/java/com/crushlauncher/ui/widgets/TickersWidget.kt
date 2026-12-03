@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.crushlauncher.ui.theme.CrushMotion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.withFrameNanos
@@ -174,7 +175,10 @@ fun TickersWidget() {
     val tickers = remember(raw) { raw?.let(::parseTickers).orEmpty() }
     refreshWhileStarted(tickers, 10_000L) { if (tickers.isNotEmpty()) LiveData.refreshQuotes(tickers.map { it.symbol }) }
     val quotes = LiveData.quotes.collectAsState().value
-    val loaded = tickers.mapNotNull { t -> quotes[t.symbol]?.let { t to it.quote } }
+    // Quotes older than 15 min (offline for a while) count as not loaded rather than showing stale prices in live colours.
+    val now by produceState(System.currentTimeMillis()) { while (true) { delay(60_000L); value = System.currentTimeMillis() } } // re-checks age even when no fetch succeeds
+    val fresh = now - 15 * 60_000L
+    val loaded = tickers.mapNotNull { t -> quotes[t.symbol]?.takeIf { it.fetchedAt >= fresh }?.let { t to it.quote } }
     if (loaded.isEmpty()) return
     val strip = LocalStrip.current
     // One stop for the whole group: OK opens its settings. Shows as many tickers as fit in the width left over by the widgets before it.

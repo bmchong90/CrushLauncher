@@ -74,7 +74,7 @@ object Spotify {
     private const val API = "https://api.spotify.com/v1"
     private const val TOKEN_URL = "https://accounts.spotify.com/api/token"
     private const val POLL_MS = 5_000L
-    private const val FROZEN_MS = 5_000L // position unchanged this long while "playing" = a dead device
+    private const val FROZEN_MS = 15_000L // position unchanged this long while "playing" = a dead device (a phone on a stalled network can freeze 5 s)
     private const val RESCUE_GAP_MS = 60_000L // at most once a minute, so it never fights a deliberate choice
     private const val PLAY_CHECK_MS = 2_500L // long enough for Spotify to report the play, short enough to feel like one press
     private const val PICKER_EVERY_MS = 300_000L
@@ -274,6 +274,7 @@ object Spotify {
         isrcCache[s.trackId]?.let { return s.copy(isrc = it) }
         val r = api("GET", "/tracks/${enc(s.trackId)}")
         val isrc = if (r != null && r.code == 200) parseIsrc(r.body) else return s
+        if (isrcCache.size > 500) isrcCache.clear() // bounded over weeks of uptime
         isrcCache[s.trackId] = isrc
         return s.copy(isrc = isrc)
     }

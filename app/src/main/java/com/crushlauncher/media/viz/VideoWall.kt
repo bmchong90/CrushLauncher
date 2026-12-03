@@ -204,7 +204,16 @@ private class Deck(context: Context) {
     private val tick: Runnable = object : Runnable {
         override fun run() {
             if (!running) return
-            runCatching { step() }.onFailure { fail(front) } // the other slot is still healthy: it takes over next tick
+            runCatching { step() }.onFailure {
+                val f = front
+                val o = if (f === a) b else a
+                fail(f)
+                f.view.alpha = 0f // emptied: no frozen last frame left on screen
+                if (o.state == S.READY) { // step() only promotes after f.started, so hand over here
+                    o.mp?.start(); o.started = true; WallCaption.place.value = o.clip?.place
+                    o.view.alpha = 1f; front = o
+                }
+            }
             if (running) handler.postDelayed(this, TICK_MS)
         }
     }

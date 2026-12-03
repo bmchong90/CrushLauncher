@@ -156,11 +156,16 @@ fun rememberArticles(focused: State<Boolean>, reading: State<FeedItem?>, visible
     LaunchedEffect(Unit) { FeedData.reloads.drop(1).collect { currentId = null } } // a manual reload starts over at the newest
     val at = pool.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, pool.getOrNull(at)?.id) { // paused while Home is stopped, the area is collapsed or focused, or an article is open
+    val live = androidx.compose.runtime.rememberUpdatedState(pool)
+    // Keyed on pool.size too: a 1-article pool never loops, so the effect must restart when more arrive. Paused while Home is stopped, the area is collapsed or focused, or an article is open.
+    LaunchedEffect(lifecycle, pool.getOrNull(at)?.id, pool.size) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (pool.size > 1) {
+            while (live.value.size > 1) {
                 delay(ARTICLE_MS)
-                if (visible() && !focused.value && reading.value == null) currentId = pool[(at + 1) % pool.size].id
+                val p = live.value
+                if (visible() && !focused.value && reading.value == null && p.isNotEmpty()) {
+                    currentId = p[(p.indexOfFirst { it.id == currentId }.coerceAtLeast(0) + 1) % p.size].id
+                }
             }
         }
     }

@@ -40,6 +40,16 @@ class UpdateLogicTest {
         assertEquals(AutoStep.Download, step(available = "2", fail = now - DOWNLOAD_BACKOFF_MS, now = now))
     }
 
+    @Test fun checkThrottlesSuccessAndFailure() {
+        val now = 1_000_000_000L
+        val h = 60 * 60 * 1000L
+        assertTrue(checkDue(now, 0, 0))
+        assertFalse(checkDue(now, now - h, 0)) // success under 6 h ago
+        assertTrue(checkDue(now, now - 6 * h, 0))
+        assertFalse(checkDue(now, 0, now - 1)) // failed just now
+        assertTrue(checkDue(now, 0, now - CHECK_RETRY_MS))
+    }
+
     @Test fun newerVersions() {
         assertTrue(isNewer("v1.2.4", "1.2.3"))
         assertTrue(isNewer("1.10.0", "1.9.9"))
