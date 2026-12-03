@@ -112,42 +112,40 @@ internal val CinematicVideos = listOf( // embeddable when added (oEmbed 200); no
     "95P9wgQiUFo", // Forgotten Chicago, 1980s VHS
 )
 
-/** Store and dealer TV demo reels: what played on the showroom TVs to sell the picture. */
+/** Showroom TV demo reels, 1990 onward, Asian makers (Japanese first) and Japan-only formats (MUSE Hi-Vision, HDVS, UNIHI, W-VHS), plus 2000s plasma/LCD/Blu-ray demo discs. */
 internal val PromoVideos = listOf(
     "ctH0-IOI0Tg", // Samsung plasma/LCD old demo loop, 2 h (Dirtgarry)
+    "eH-EOmrz3WU", // LG plasma/LCD old demo loop, 57 min (Dirtgarry)
+    "MhhuczU3_6I", // Pioneer KURO demo contents, 2007 Blu-ray (Dirtgarry)
+    "OcuZNjJEpWY", // Pioneer The KURO Experience disc, 2008 (Dirtgarry)
+    "C08O7pWrsGM", // Pioneer KURO demo contents, 2008 summer (Dirtgarry)
+    "ijoInO-joe8", // Panasonic Viera HD demo, 2008 (purelyplay)
+    "6E2kpKhDkTM", // Sony BRAVIA Theatre Blu-ray disc, 2008 (Chit)
+    "RNZE-llCvtQ", // Samsung BD-P1400 product demo, c.2008 (framework42)
+    "Une9tUt56Tg", // Tour of Japan / variety show analog HD segments, 1990s (Reely Interesting)
+    "kPr7OE7BgsE", // Sony's For The Future, 1993 UNIHI (Reely Interesting)
+    "FhCI7h7O8_w", // Sony's Waterfowl at Slimbridge, 1993 UNIHI (Reely Interesting)
+    "rnr13AHzzuQ", // Sony's Simply The Best Image In Town, 1993 (Reely Interesting)
+    "BBf0vzEZa3c", // Shima Seiki Hi-Vision Theater opening, 1990 (Reely Interesting)
+    "Ipk3-LCsnLA", // Welcome to Sony Semiconductor World, 1990 (Reely Interesting)
     "DWSEqHY7jqE", // Panasonic plasma/LCD old demo loop, 1 h (Dirtgarry)
     "2Bi5TztnaqA", // Japanesque Harmony, 2003 Blu-ray cartridge dealer demo (Reely Interesting)
     "mRsWUZNFJO4", // Sony Qualia dealer demo, 2003 (Reely Interesting)
     "gUD9B-giPDA", // Sony BDZ-S77 Blu-ray cartridge dealer demo, 2003 (Reely Interesting)
-    "y7E6iEEs2T8", // JVC-Victor Super VHS demo, 1988 (Reely Interesting)
     "8Y9_pmaGLKc", // Pioneer's Materials / Animals, 1990 MUSE Hi-Vision (Reely Interesting)
     "qDflyxnacnU", // Pioneer's Ordinary Europe, 1993 MUSE Hi-Vision (Reely Interesting)
     "L9EfSR1LvGY", // Sony's Okinawa Underwater, 1992 MUSE Hi-Vision (Reely Interesting)
-    "IaB_7H2MM2E", // Toshiba's Visual Information, 1989 S-VHS BGV (Reely Interesting)
     "epwzc_eO-l8", // Japanese analog HDTV launch b-roll, 1994 (Reely Interesting)
-    "4ZTRxLjknVk", // NHK's This Is Hi-Vision, 1987 (Reely Interesting)
     "Jdv-TYDHavI", // Shinzo Maeda, Yoshino's Magical Splendor, 1990 HDVS (Reely Interesting)
     "g5i4kgK2Z5w", // Hitachi's Dreamy Colors, 1998 HDVS (Reely Interesting)
-    "gbBuBRY3iJ8", // This is Sony, 1989 HDVS (Reely Interesting)
-    "f_uPJwsOs_A", // Sony HDL-2000 demonstration disc, 1988 (Reely Interesting)
-    "JuotKIWllIo", // Sony's Coral Story, 1989 HDVS (Reely Interesting)
     "YW26YMe8iUQ", // Sony's Metamorphosis, 1990 HDVS (Reely Interesting)
     "-O9G-4GOpkk", // Panasonic's A Beautiful Dream, 1991 UNIHI (Reely Interesting)
     "aLcUkgHD2O8", // Panasonic in Norway, 1991 UNIHI (Reely Interesting)
-    "2vybIQ5o1yQ", // Toshiba's 1985 Summer Festival in Japan (Reely Interesting)
     "lP4HKXicf-w", // Panasonic's Chateau de Versailles, 1991 UNIHI (Reely Interesting)
     "S0kq_Krzl6o", // JVC Victor's Great America, 1993 W-VHS (Reely Interesting)
-    "dqCkd5Fr3sY", // Sony ED-Beta demo, Shiki no Oka: Summer
-    "NOvOXBYRPbQ", // 1990s Beijing street b-roll, China, Betacam (Reely Interesting)
     "1rrI5lra0xY", // Paris, MUSE Hi-Vision / HDVS laserdisc (ispeedonthe405)
     "uqdN2-gvOOI", // Japanese HDTV standard test images, 1-inch HDVS mix (IXQ Lab)
     "yJJ3KZMvogc", // It's Real: Suzuka Grand Prix, 1993 Hi-Vision laserdisc (LaserVids)
-    "RxOR2GRedmo", // Sony's Great American Scene: Weiku, 1986 Betamax Hi-Fi demo (Reely Interesting)
-    "gDMtKrPYVjs", // Sony's Wing in the Wind, 1986 Super Hi-Band Betamax demo (Reely Interesting)
-    "Zj-NcZsCRkk", // Masa Takagi's Pastel Color, 1982 laserdisc (Reely Interesting)
-    "J6qBKxc-gfY", // JVC Victor's Green Horizon, 1987 QX VHD demo (Reely Interesting)
-    "umXNxgflbWI", // Sony's Fireworks, 1987 laserdisc visual demo (Reely Interesting)
-    "J-seBrJs4xk", // dip in the pool: A Scandinavian Essay, 1986 Victor AHD (Reely Interesting)
 )
 
 /** 2000s tuner scene and Japanese drift: meets, shows, street runs, D1GP, touge; mostly continuous footage, little talking. */
@@ -181,13 +179,13 @@ internal val TunerVideos = listOf(
 // Measured on 2026-11-27 from each stream's width/height (ytInitialPlayerResponse): YouTube pillarboxes these inside its 16:9 player.
 private val Narrow43 = setOf(
     "U8xcAqP1FZA", "LzXcVxRt_ZY", "V3V5X2mKUCo", "4apX4NP0V5M", "ADAxxx-Ry-4", "3iwa6W6xnlY", "SUh0PsW7XyI", "NqzMJlufrJ0",
-    "xsP8kZSf2xE", "iC1z6RUO9I8", "R0t9ogfCI3E", "S7WrRNYvucE", "-XCXdpDSIEk", "y7E6iEEs2T8",
-    "IaB_7H2MM2E", "4ZTRxLjknVk", "Jdv-TYDHavI", "gbBuBRY3iJ8", "f_uPJwsOs_A", "2vybIQ5o1yQ", "lP4HKXicf-w", // promo reels, 960x720 embeds
+    "xsP8kZSf2xE", "iC1z6RUO9I8", "R0t9ogfCI3E", "S7WrRNYvucE", "-XCXdpDSIEk",
+    "Jdv-TYDHavI", "lP4HKXicf-w", // promo reels, 960x720 embeds
     "4N-ljm766g4", "7sHJbiLkuDM", "FmhfNmLkBB0", "oNHsrZXz-X8", "po8FaahkFQM", "RpvfQJmsN0Q", "lSLBERz5PpI", // tuner scene, native 4:3 files
     "icK60g8goPg", "GHgExWMG76o", "LxqegUHChL0", "TLIXkj6MLqA", "OLoES9gn0wk", "vJtcGUKtH2I",
     "Fy0SCwfH-XQ", "8h1xJnefZdM", "6HT218b0ONQ", "_2wKHm22etg", "nFFRj6tkhdM", "AiPh8N97kEg", "HKX2QSl86Nc", // 16:9 files with 4:3 bars baked in (thumbnail check)
+    "Une9tUt56Tg", "kPr7OE7BgsE", "FhCI7h7O8_w", "rnr13AHzzuQ", "BBf0vzEZa3c", "Ipk3-LCsnLA", // Reely Interesting 1990s analog transfers, assumed 4:3 like the rest of that channel (not measured)
     "N-PNnLwYRO0", // a 16:9 file with the 4:3 picture pillarboxed inside it (bars baked in)
-    "NOvOXBYRPbQ", "RxOR2GRedmo", "gDMtKrPYVjs", "Zj-NcZsCRkk", "J6qBKxc-gfY", "umXNxgflbWI", "rIzRs7510is", "J-seBrJs4xk", // 1.35 native files, Sony/JVC/Victor demo reels and Beijing b-roll
 )
 
 /** Which video and how far in, as last reported by the playing page (every 2 s), and when: a page built right after picks up there. */
