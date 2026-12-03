@@ -6,6 +6,43 @@ const STALE_WORKING_MS = 10 * 60 * 1000;
 const ORDER = { needs_input: 0, working: 1, done: 2, idle: 3 };
 const INPUT_NOTIFS = new Set(['permission_prompt', 'agent_needs_input', 'elicitation_dialog', 'elicitation_url_dialog']);
 
+const MAX_TASKS = 8;
+const TASK_STATUS = new Set(['pending', 'active', 'done']);
+const idx = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_TASKS;
+
+// Trust-boundary validators (used by hub.js): undefined = absent, null = malformed.
+function cleanTasks(v) {
+  if (v == null) return undefined;
+  if (!Array.isArray(v)) return null;
+  return v.slice(0, MAX_TASKS).filter((t) => t && typeof t.text === 'string' && TASK_STATUS.has(t.status))
+    .map((t) => ({ text: t.text.slice(0, 60), status: t.status }));
+}
+
+function cleanTaskOp(v) {
+  if (v == null) return undefined;
+  if (typeof v !== 'object' || Array.isArray(v)) return null;
+  const op = {};
+  if (v.advance === true) op.advance = true;
+  if (Array.isArray(v.done)) op.done = v.done.filter(idx).slice(0, MAX_TASKS);
+  if (idx(v.start)) op.start = v.start;
+  if (typeof v.add === 'string' && v.add) op.add = { text: v.add.slice(0, 60), status: TASK_STATUS.has(v.addStatus) ? v.addStatus : 'pending' };
+  if (v.set && idx(v.set.n) && TASK_STATUS.has(v.set.status)) op.set = { n: v.set.n, status: v.set.status };
+  return Object.keys(op).length ? op : null;
+}
+
+function applyTaskOp(tasks, op) {
+  if (op.set) { const t = tasks[op.set.n - 1]; if (t) t.status = op.set.status; }
+  if (op.add && tasks.length < MAX_TASKS) tasks.push({ ...op.add });
+  if (op.advance) {
+    const a = tasks.find((t) => t.status === 'active');
+    if (a) a.status = 'done';
+    const p = tasks.find((t) => t.status === 'pending');
+    if (p) p.status = 'active';
+  }
+  for (const n of op.done || []) if (tasks[n - 1]) tasks[n - 1].status = 'done';
+  if (op.start && tasks[op.start - 1]) tasks[op.start - 1].status = 'active';
+}
+
 function createStore() {
   const sessions = new Map();
 
@@ -13,7 +50,7 @@ function createStore() {
     const id = String(ev.sid).slice(0, 8);
     let s = sessions.get(id);
     if (!s) {
-      s = { id, title: ev.project || id, project: ev.project || null, state: 'idle', activity: null, agents: [], updatedAt: now };
+      s = { id, title: ev.project || id, project: ev.project || null, state: 'idle', activity: null, agents: [], tasks: [], updatedAt: now };
       sessions.set(id, s);
     }
     return s;
@@ -26,6 +63,13 @@ function createStore() {
     if (ev.project) s.project = ev.project;
     if (ev.title) s.title = ev.title;
     s.updatedAt = now;
+    // Task lists persist across turns; only a full replace (even empty) or an op changes them.
+    if (ev.event === 'PreToolUse' || ev.event === 'PostToolUse') {
+      const full = cleanTasks(ev.tasks);
+      const op = cleanTaskOp(ev.taskOp);
+      if (full) s.tasks = full;
+      else if (op) applyTaskOp(s.tasks, op);
+    }
     switch (ev.event) {
       case 'SessionStart':
         s.state = 'idle'; s.activity = null; break;
@@ -72,6 +116,7 @@ function createStore() {
         id: s.id, title: s.title, project: s.project,
         state: stale ? 'idle' : s.state,
         activity: stale ? null : s.activity,
+        tasks: s.tasks.map((t) => ({ text: t.text, status: t.status })),
         agents: s.agents.map((a) => ({ id: a.id, type: a.type, status: a.status })),
         updatedAt: s.updatedAt,
       });
@@ -84,4 +129,4 @@ function createStore() {
   return { apply, snapshot };
 }
 
-module.exports = { createStore };
+module.exports = { createStore, cleanTasks, cleanTaskOp };

@@ -69,6 +69,42 @@ st.apply(ev('UserPromptSubmit', { sid: 'work0000' }), T + 2);
 st.apply(ev('PermissionRequest', { sid: 'need0000' }), T + 3);
 assert.deepStrictEqual(st.snapshot(T + 4).sessions.map((s) => s.state), ['needs_input', 'working', 'done', 'idle']);
 
+// tasks
+const tk = (...a) => a.map((x) => ({ text: x[0], status: x[1] }));
+const sts = (st) => one(st, T + 1).tasks.map((t) => t.status[0]).join('');
+st = createStore();
+st.apply(ev('PreToolUse', { tool: 'TodoWrite', tasks: tk(['a', 'done'], ['b', 'active'], ['c', 'pending'], ['d', 'pending']) }), T);
+assert.strictEqual(sts(st), 'dapp');
+st.apply(ev('PreToolUse', { taskOp: { advance: true } }), T); assert.strictEqual(sts(st), 'ddap');
+st.apply(ev('PreToolUse', { taskOp: { done: [3] } }), T); assert.strictEqual(sts(st), 'dddp');
+st.apply(ev('PreToolUse', { taskOp: { start: 4 } }), T); assert.strictEqual(sts(st), 'ddda');
+st.apply(ev('PreToolUse', { taskOp: { advance: true } }), T); assert.strictEqual(sts(st), 'dddd');
+st.apply(ev('PreToolUse', { taskOp: { add: 'e' } }), T); assert.strictEqual(sts(st), 'ddddp');
+st.apply(ev('PreToolUse', { taskOp: { set: { n: 5, status: 'active' } } }), T); assert.strictEqual(sts(st), 'dddda');
+// persists across turns, Stop and non-tool events; malformed ignored; empty replace clears
+st.apply(ev('UserPromptSubmit'), T); st.apply(ev('Stop'), T);
+st.apply(ev('PreToolUse', { tasks: 'junk', taskOp: { done: ['x', 99], start: 0 } }), T);
+st.apply(ev('Notification', { tasks: tk(['z', 'done']) }), T);
+assert.strictEqual(sts(st), 'dddda');
+st.apply(ev('PreToolUse', { tasks: [] }), T); assert.strictEqual(one(st, T + 1).tasks.length, 0);
+// cap and truncation
+st.apply(ev('PreToolUse', { tasks: Array.from({ length: 12 }, () => ({ text: 'x'.repeat(100), status: 'pending' })).concat([{ text: 5, status: 'bad' }]) }), T);
+assert.strictEqual(one(st, T + 1).tasks.length, 8);
+assert.strictEqual(one(st, T + 1).tasks[0].text.length, 60);
+st.apply(ev('SessionEnd'), T); assert.strictEqual(st.snapshot(T + 1).sessions.length, 0);
+
+// hook.js: real payload shapes -> sanitized event (body captured by a tiny local server)
+function hookBody(eventName, input) {
+  return new Promise((resolve) => {
+    const srv = http.createServer((rq, rs) => {
+      let d = ''; rq.on('data', (c) => (d += c)); rq.on('end', () => { rs.writeHead(204); rs.end(); srv.close(); resolve(JSON.parse(d)); });
+    }).listen(0, '127.0.0.1', () => {
+      const p = spawn(process.execPath, [path.join(__dirname, 'hook.js'), eventName], { env: { ...process.env, CLAUDE_HUB_PORT: String(srv.address().port) }, stdio: ['pipe', 'ignore', 'ignore'] });
+      p.stdin.end(JSON.stringify(input));
+    });
+  });
+}
+
 // integration
 function req(port, method, p, headers, body) {
   return new Promise((resolve, reject) => {
@@ -79,6 +115,21 @@ function req(port, method, p, headers, body) {
   });
 }
 (async () => {
+  const base = { session_id: 'sess1234', cwd: '/x/proj' };
+  let b = await hookBody('PreToolUse', { ...base, tool_name: 'TodoWrite', tool_input: { file_path: '/secret', todos: [{ content: 'Do it', status: 'in_progress', activeForm: 'Doing' }, { content: 'Next', status: 'pending' }] } });
+  assert.deepStrictEqual(b.tasks, tk(['Do it', 'active'], ['Next', 'pending']));
+  assert.ok(!JSON.stringify(b).includes('secret') && !('activeForm' in b.tasks[0]));
+  b = await hookBody('PreToolUse', { ...base, tool_name: 'mcp__ccd_turn__update_plan', tool_input: { items: [{ content: 'A', status: 'completed' }] } });
+  assert.deepStrictEqual(b.tasks, tk(['A', 'done']));
+  b = await hookBody('PreToolUse', { ...base, tool_name: 'mcp__ccd_turn__update_plan', tool_input: { advance: true, done: [1, 'x'], start: 2, command: 'rm -rf' } });
+  assert.deepStrictEqual(b.taskOp, { advance: true, done: [1], start: 2 });
+  assert.ok(!b.tasks && !JSON.stringify(b).includes('rm'));
+  b = await hookBody('PostToolUse', { ...base, tool_name: 'mcp__ccd_turn__update_plan', tool_input: { advance: true } });
+  assert.ok(!b.taskOp, 'partials only on PreToolUse');
+  b = await hookBody('PreToolUse', { ...base, tool_name: 'TodoWrite', tool_input: { todos: 'bad' } });
+  assert.ok(!b.tasks && !b.taskOp);
+  b = await hookBody('PreToolUse', { ...base, tool_name: 'Bash', tool_input: { command: 'secret', todos: [{ content: 'x', status: 'pending' }] } });
+  assert.ok(!b.tasks && !JSON.stringify(b).includes('secret'));
   const port = await new Promise((r) => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-hub-test-'));
   const hub = spawn(process.execPath, [path.join(__dirname, 'hub.js')], {

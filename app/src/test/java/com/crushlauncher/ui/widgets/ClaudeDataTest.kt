@@ -24,6 +24,22 @@ class ClaudeDataTest {
         assertNull(s.sessions[1].activity)
     }
 
+    @Test fun tasks() {
+        val long = "y".repeat(100)
+        val many = (1..12).joinToString(",") { """{"text":"t$it","status":"done"}""" }
+        val s = parseClaudeStatus("""{"sessions":[
+          {"id":"a","state":"working","tasks":[{"text":"one","status":"done"},{"text":"two","status":"active"},{"text":"three","status":"weird"},{"text":"$long","status":"pending"},{"status":"done"},{"text":5,"status":"done"},"junk",{"text":"  ","status":"done"}]},
+          {"id":"b","state":"working","tasks":[$many]},
+          {"id":"c","state":"working"},
+          {"id":"d","state":"working","tasks":"nope"}]}""")!!
+        assertEquals(
+            listOf(ClaudeTask("one", ClaudeTaskStatus.Done), ClaudeTask("two", ClaudeTaskStatus.Active), ClaudeTask("three", ClaudeTaskStatus.Pending), ClaudeTask("y".repeat(60), ClaudeTaskStatus.Pending)),
+            s.sessions[0].tasks)
+        assertEquals(8, s.sessions[1].tasks.size)
+        assertTrue(s.sessions[2].tasks.isEmpty())
+        assertTrue(s.sessions[3].tasks.isEmpty())
+    }
+
     @Test fun badJson() {
         assertNull(parseClaudeStatus("nope"))
         assertNull(parseClaudeStatus("[1]"))

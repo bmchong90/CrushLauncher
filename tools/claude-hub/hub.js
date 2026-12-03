@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { createStore } = require('./state');
+const { createStore, cleanTasks, cleanTaskOp } = require('./state');
 
 const dir = path.join(os.homedir(), '.crushlauncher', 'claude-hub');
 const tokenFile = path.join(dir, 'token');
@@ -31,6 +31,9 @@ function clean(o) {
   for (const k of ['bg', 'ts']) {
     if (o[k] != null && (typeof o[k] !== 'number' || !isFinite(o[k]))) return null;
   }
+  ev.tasks = cleanTasks(o.tasks);
+  ev.taskOp = cleanTaskOp(o.taskOp);
+  if (ev.tasks === null || ev.taskOp === null) return null;
   ev.bg = o.bg || 0;
   ev.ts = o.ts || 0;
   return ev;

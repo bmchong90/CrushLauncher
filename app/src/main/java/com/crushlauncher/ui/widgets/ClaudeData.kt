@@ -21,6 +21,8 @@ private const val CLAUDE_EVERY_MS = 4_000L
 private const val CAP_TEXT = 120
 private const val CAP_SESSIONS = 8
 private const val CAP_AGENTS = 6
+private const val CAP_TASKS = 8
+private const val CAP_TASK_TEXT = 60
 private const val DONE_HOLD_MS = 10_000L
 
 private val IPV4 = Regex("""(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})""")
@@ -60,6 +62,15 @@ fun parseClaudeStatus(json: String): ClaudeStatus? = runCatching {
             activity = s.str("activity"),
             agents = (s["agents"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.take(CAP_AGENTS)
                 .map { ClaudeAgent(it.str("type") ?: "", it.str("status") == "running") },
+            tasks = (s["tasks"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { t ->
+                t.str("text")?.take(CAP_TASK_TEXT)?.ifBlank { null }?.let { text ->
+                    ClaudeTask(text, when (t.str("status")) {
+                        "active" -> ClaudeTaskStatus.Active
+                        "done" -> ClaudeTaskStatus.Done
+                        else -> ClaudeTaskStatus.Pending
+                    })
+                }
+            }.take(CAP_TASKS),
         )
     }
     ClaudeStatus(sessions, root["allDone"]?.jsonPrimitive?.booleanOrNull == true)
