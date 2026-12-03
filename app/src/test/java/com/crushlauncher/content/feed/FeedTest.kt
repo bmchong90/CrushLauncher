@@ -186,6 +186,15 @@ class FeedTest {
         assertEquals("2mo", relativeAge(now - 65 * 24 * 3_600_000L, now))
     }
 
+    @Test fun futureDatesCountAsUndated() {
+        val now = java.time.OffsetDateTime.parse("2026-12-03T05:00:00Z").toInstant().toEpochMilli()
+        // AllSides re-stamps an evergreen page an hour or so ahead
+        assertEquals(0L, parseDate("Wed, 02 Dec 2026 22:20:18 -0800", now))
+        assertEquals(now + 10 * 60_000, parseDate("2026-12-03T05:10:00Z", now)) // small clock skew is kept
+        assertEquals(now - 3_600_000, parseDate("Wed, 02 Dec 2026 23:00:00 -0500", now))
+        assertEquals(0L, parseDate("not a date", now))
+    }
+
     @Test fun sourcesRoundTrip() {
         val list = listOf(FeedSource("1", "Mine", "reddit", "worldnews"), FeedSource("2", "Feed", "rss", "https://a.b/rss"))
         assertEquals(list, parseSources(encodeSources(list)))
