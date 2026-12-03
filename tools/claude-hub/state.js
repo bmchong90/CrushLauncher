@@ -43,6 +43,21 @@ function applyTaskOp(tasks, op) {
   if (op.start && tasks[op.start - 1]) tasks[op.start - 1].status = 'active';
 }
 
+const LABELS = [
+  [/^(Bash|PowerShell)$/, 'Running command'], [/^Read$/, 'Reading file'],
+  [/^(Edit|Write|MultiEdit|NotebookEdit)$/, 'Editing file'], [/^(Grep|Glob|LS)$/, 'Searching'],
+  [/^(WebFetch|WebSearch)$/, 'Browsing the web'], [/^(Agent|Task)$/, 'Delegating to subagent'],
+  [/^(TodoWrite|TaskCreate|TaskUpdate|mcp__ccd_turn__update_plan)$/, 'Updating tasks'],
+];
+// Generic label from the tool name only: never paths or inputs.
+function activityFor(tool) {
+  if (!tool) return 'Thinking…';
+  const l = LABELS.find(([re]) => re.test(tool));
+  if (l) return l[1];
+  const m = /^mcp__[^_].*?__(.+)$/.exec(tool);
+  return 'Using ' + (m ? m[1] : tool).replace(/[^A-Za-z0-9_]/g, '').slice(0, 24);
+}
+
 function createStore() {
   const sessions = new Map();
 
@@ -74,16 +89,16 @@ function createStore() {
       case 'SessionStart':
         s.state = 'idle'; s.activity = null; break;
       case 'UserPromptSubmit':
-        s.state = 'working'; s.activity = null; break;
+        s.state = 'working'; s.activity = 'Thinking…'; break;
       case 'PreToolUse':
-        s.state = 'working'; s.activity = ev.tool || null; break;
+        s.state = 'working'; s.activity = activityFor(ev.tool); break;
       case 'PermissionRequest':
         s.state = 'needs_input'; s.activity = 'Permission: ' + (ev.tool || 'needed'); break;
       case 'PostToolUse':
       case 'PostToolUseFailure':
       case 'PermissionDenied':
         // No hook fires when a prompt is answered; the tool finishing (or being denied) is the first sign.
-        s.state = 'working'; s.activity = null; break;
+        s.state = 'working'; s.activity = 'Thinking…'; break;
       case 'Notification':
         if (!INPUT_NOTIFS.has(ev.notifType) || s.state === 'needs_input') break; // keep PermissionRequest's tool name
         s.state = 'needs_input';
@@ -117,6 +132,7 @@ function createStore() {
         state: stale ? 'idle' : s.state,
         activity: stale ? null : s.activity,
         tasks: s.tasks.map((t) => ({ text: t.text, status: t.status })),
+        runningAgents: s.agents.filter((a) => a.status === 'running').length,
         agents: s.agents.map((a) => ({ id: a.id, type: a.type, status: a.status })),
         updatedAt: s.updatedAt,
       });

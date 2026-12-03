@@ -21,6 +21,17 @@ assert.strictEqual(one(st, T + 2).activity, 'Permission: Bash');
 st.apply(ev('PreToolUse', { tool: 'Edit' }), T + 3);
 assert.strictEqual(one(st, T + 4).state, 'working');
 assert.strictEqual(one(st, T + 4).id, 'abcdef12');
+assert.strictEqual(one(st, T + 4).activity, 'Editing file');
+assert.strictEqual(one(st, T + 4).runningAgents, 0);
+
+// status words
+const act = (e, tool) => { st.apply(ev(e, { tool }), T + 4); return one(st, T + 4).activity; };
+assert.strictEqual(act('UserPromptSubmit'), 'Thinking…');
+assert.strictEqual(act('PreToolUse', 'PowerShell'), 'Running command');
+assert.strictEqual(act('PostToolUse', 'Bash'), 'Thinking…');
+for (const [t, w] of [['Read', 'Reading file'], ['Glob', 'Searching'], ['WebSearch', 'Browsing the web'], ['Task', 'Delegating to subagent'],
+  ['TodoWrite', 'Updating tasks'], ['mcp__ccd_turn__update_plan', 'Updating tasks'], ['mcp__srv__do-thing!', 'Using dothing'], ['Weird/Tool', 'Using WeirdTool']]) assert.strictEqual(act('PreToolUse', t), w);
+assert.strictEqual(act('PreToolUse', 'mcp__s__' + 'x'.repeat(40)), 'Using ' + 'x'.repeat(24));
 
 // approved prompt clears on PostToolUse; denied on PermissionDenied; notification keeps tool name
 st.apply(ev('PermissionRequest', { tool: 'Bash' }), T + 4);

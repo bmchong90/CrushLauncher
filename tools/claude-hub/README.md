@@ -4,7 +4,7 @@ Tiny local hub that shows what your Claude Code sessions are doing (working, nee
 
 ## Privacy
 
-Only session state, session title, project folder name, tool name, sub-agent names and the text of your task-list items (plan/todo steps, at most 8 per session, each cut to 60 characters, with its status) leave the PC for the TV. Nothing else from tool input is ever forwarded: no prompts, messages, file paths, commands or transcripts. The hook forwards to `127.0.0.1` only; the hub accepts events from localhost only.
+Only session state, session title, project folder name, a generic activity label (such as "Thinking…" or "Running command", derived from the tool name only), sub-agent names and the text of your task-list items (plan/todo steps, at most 8 per session, each cut to 60 characters, with its status) leave the PC for the TV. Nothing else from tool input is ever forwarded: no prompts, messages, file paths, commands or transcripts. The hook forwards to `127.0.0.1` only; the hub accepts events from localhost only.
 
 ## Run
 
