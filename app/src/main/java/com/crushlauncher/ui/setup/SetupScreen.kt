@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -137,7 +139,15 @@ fun SetupScreen(onDone: () -> Unit) {
                         onClick = ::next,
                         Modifier.focusRequester(nextButton).onFocusChanged { nextFocused = it.isFocused },
                         primary = nextFocused,
-                    ) { Text(if (last) "Done  ›" else "Next  ›", fontSize = CrushType.Label) }
+                    ) {
+                        if (last) {
+                            // Done gets a filled badge at body size so it reads as the finish, not another step.
+                            Text(
+                                "Done", fontSize = CrushType.Body, color = CrushColors.OnAccent, maxLines = 1,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(CrushColors.Accent).padding(horizontal = 14.dp, vertical = 2.dp),
+                            )
+                        } else Text("Next  ›", fontSize = CrushType.Label)
+                    }
                 }
             }
         }
