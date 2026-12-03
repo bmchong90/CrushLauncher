@@ -149,7 +149,7 @@ private val TitleSp = 13.1.sp // 21 px
 private val StatusSp = 10.3.sp // 16.5 px (status line and task rows)
 private val AgentSp = 9.7.sp // 15.5 px mono
 private val BadgeSp = 8.4.sp // 13.5 px
-private val DoneSp = 8.75.sp // 14 px
+private val DoneSp = 10.3.sp // 16.5 px, same as the status line
 private val EyebrowSp = 7.5.sp // 12 px
 private val Mono = FontFamily.Monospace
 // One radius set. Core radius = tray radius - tray padding (concentric).
@@ -478,7 +478,10 @@ private fun StateIcon(state: ClaudeState, motion: ClaudeMotion, size: Dp = IconC
         done,
         enter = if (motion.reduce) fadeIn(snap()) else fadeIn(CrushMotion.fade(300)) + expandHorizontally(CrushMotion.fade(300)),
         exit = fadeOut(spec(motion, 120)) + shrinkHorizontally(spec(motion, 160)),
-    ) { Sans("Done", Green.copy(alpha = 0.85f), DoneSp, FontWeight.Medium, Modifier.padding(end = 6.dp)) }
+    ) {
+        // Same badge shape as SubagentBadge, in the Done green.
+        Sans("Done", Green, DoneSp, FontWeight.Medium, Modifier.padding(end = 6.dp).background(Green.copy(alpha = 0.14f), BadgeShape).padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp))
+    }
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Swap(state == ClaudeState.Working, motion, 180) { ClaudeSpinner(motion, 13.dp) }
         Swap(state == ClaudeState.NeedsInput, motion, 200) { AttentionIcon(motion, 14.dp) }
