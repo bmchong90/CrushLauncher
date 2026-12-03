@@ -175,6 +175,7 @@ private val wallpaperScrim = Brush.verticalGradient(0f to Color.Black.copy(alpha
 
 /** Where the focused row's title sits below the first row: low enough for the previous row to peek in above it. */
 private const val CURTAIN_MAX_MS = 900L
+private const val WARM_ICONS_MS = 600L // at most, so a slow icon never holds the curtain
 private const val CURTAIN_FADE_MS = 450
 private const val CHANNEL_FADE_MS = 1000 // the music wallpaper dissolving into the news after the pause hold
 private const val REVEAL_MS = 1100
@@ -314,10 +315,13 @@ fun HomeScreen(
     val musicSettled = Music.settled.collectAsState()
     // Read at the end of the curtain, not at its start: the rows and the music state arrive meanwhile.
     val rowsNow = rememberUpdatedState(rows)
+    val firstRowApps = rememberUpdatedState(sections.firstOrNull()?.apps.orEmpty().take(14))
     if (curtainOn) LaunchedEffect(Unit) {
         withTimeoutOrNull(CURTAIN_MAX_MS) {
             snapshotFlow { appsUp.value && listState.layoutInfo.visibleItemsInfo.isNotEmpty() && musicSettled.value }.first { it }
         }
+        // The first row's icons decoded before the lift: otherwise they pop in on a page that is already showing.
+        withTimeoutOrNull(WARM_ICONS_MS) { com.crushlauncher.apps.warmAppTiles(context, firstRowApps.value) }
         // HWUI keeps compiled shaders on disk until the app is updated, so warm up once per version.
         val warmed = prefs.string("warm.version", "").first() == BuildConfig.VERSION_CODE.toString()
         // Shader warm-up, hidden by the curtain: one trip into the first content row and back. Otherwise the first DOWN after a

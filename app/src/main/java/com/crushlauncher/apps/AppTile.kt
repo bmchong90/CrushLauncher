@@ -2,6 +2,9 @@ package com.crushlauncher.apps
 
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import androidx.compose.ui.semantics.semantics
 import android.graphics.Canvas
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -113,6 +116,11 @@ internal suspend fun warmAppIcon(context: android.content.Context, packageName: 
 
 private suspend fun loadAppIcon(context: android.content.Context, p: String) = withContext(Dispatchers.IO) {
     runCatching { context.packageManager.getApplicationIcon(p).toBitmap(72, 72).asImageBitmap() }.getOrNull()?.also { iconCache.put(p, it) }
+}
+
+/** Decodes [apps]' tile art and phone icon now (in parallel), so a row shows them from its first frame instead of popping in. */
+internal suspend fun warmAppTiles(context: Context, apps: List<AppEntry>) = coroutineScope {
+    apps.map { a -> async(Dispatchers.IO) { loadPhoneIcon(context, a.packageName, a.launchIntent); loadAppArt(context, a.packageName, a.launchIntent) } }.awaitAll()
 }
 
 /** [modifier] is an addition to the brief's signature (trailing, defaulted) so callers can attach a FocusRequester. */
