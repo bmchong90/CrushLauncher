@@ -138,7 +138,6 @@ fun SettingsScreen(
 
     Column(
         Modifier.fillMaxSize()
-            .drawBehind { drawRect(Ambient(size)) } // a faint cool light from the top left, so the page is not flat black
             .padding(horizontal = CrushDims.ScreenPadding, vertical = CrushSpace.L),
     ) {
         Text("Settings", fontSize = CrushType.Heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = CrushSpace.M))
@@ -223,11 +222,6 @@ fun SettingsScreen(
         }
     }
 }
-
-private fun Ambient(size: Size) = Brush.radialGradient(
-    listOf(CrushColors.Accent.copy(alpha = 0.07f), Color.Transparent),
-    center = Offset(size.width * 0.1f, 0f), radius = size.width * 0.7f,
-)
 
 /** Keeps the focused row at least [margin] px inside the pane (less if the row is too tall for that), scrolling with a soft spring. */
 @OptIn(ExperimentalFoundationApi::class)

@@ -110,13 +110,12 @@ internal fun CityScreen(nav: SubNav) {
                     prefs.setString("weather.lat", c.lat.toString())
                     prefs.setString("weather.lon", c.lon.toString())
                 }
-                results = emptyList(); query = ""
-                runCatching { nav.back.requestFocus() } // the results are about to vanish
+                nav.close() // done: back to the menu, whose City row shows the new value
             }, chevron = false)
         }
         if (city.isNotBlank()) ActionRow("Clear city", {
             scope.launch { prefs.setString("weather.city", ""); prefs.setString("weather.lat", ""); prefs.setString("weather.lon", "") }
-            runCatching { nav.back.requestFocus() }
+            nav.close()
         }, chevron = false)
     }
 }
