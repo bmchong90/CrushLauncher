@@ -22,6 +22,19 @@ st.apply(ev('PreToolUse', { tool: 'Edit' }), T + 3);
 assert.strictEqual(one(st, T + 4).state, 'working');
 assert.strictEqual(one(st, T + 4).id, 'abcdef12');
 
+// approved prompt clears on PostToolUse; denied on PermissionDenied; notification keeps tool name
+st.apply(ev('PermissionRequest', { tool: 'Bash' }), T + 4);
+st.apply(ev('Notification', { notifType: 'permission_prompt' }), T + 4);
+assert.strictEqual(one(st, T + 4).activity, 'Permission: Bash');
+st.apply(ev('PostToolUse', { tool: 'Bash' }), T + 4);
+assert.strictEqual(one(st, T + 4).state, 'working');
+st.apply(ev('Notification', { notifType: 'elicitation_dialog' }), T + 4);
+assert.strictEqual(one(st, T + 4).activity, 'Waiting for input');
+st.apply(ev('PermissionDenied', { tool: 'Bash' }), T + 4);
+assert.strictEqual(one(st, T + 4).state, 'working');
+st.apply(ev('Notification', { notifType: 'idle_prompt' }), T + 4);
+assert.strictEqual(one(st, T + 4).state, 'working');
+
 // Stop bg 0 -> done; bg>0 -> working; allDone
 st.apply(ev('Stop'), T + 5);
 assert.strictEqual(one(st, T + 6).state, 'done');
@@ -30,6 +43,9 @@ st.apply(ev('Stop', { bg: 2 }), T + 7);
 assert.strictEqual(one(st, T + 8).activity, 'Background tasks');
 assert.strictEqual(st.snapshot(T + 8).allDone, false);
 assert.strictEqual(createStore().snapshot(T).allDone, true);
+st.apply(ev('UserPromptSubmit'), T + 9);
+st.apply(ev('StopFailure'), T + 9);
+assert.strictEqual(one(st, T + 9).state, 'done');
 
 // subagent dropped 10s after finishing
 st = createStore();

@@ -4,6 +4,7 @@ const AGENT_KEEP_MS = 10 * 1000;
 const DROP_MS = 6 * 3600 * 1000;
 const STALE_WORKING_MS = 10 * 60 * 1000;
 const ORDER = { needs_input: 0, working: 1, done: 2, idle: 3 };
+const INPUT_NOTIFS = new Set(['permission_prompt', 'agent_needs_input', 'elicitation_dialog', 'elicitation_url_dialog']);
 
 function createStore() {
   const sessions = new Map();
@@ -34,8 +35,15 @@ function createStore() {
         s.state = 'working'; s.activity = ev.tool || null; break;
       case 'PermissionRequest':
         s.state = 'needs_input'; s.activity = 'Permission: ' + (ev.tool || 'needed'); break;
+      case 'PostToolUse':
+      case 'PostToolUseFailure':
+      case 'PermissionDenied':
+        // No hook fires when a prompt is answered; the tool finishing (or being denied) is the first sign.
+        s.state = 'working'; s.activity = null; break;
       case 'Notification':
-        if (ev.notifType === 'permission_prompt') { s.state = 'needs_input'; s.activity = 'Permission: ' + (ev.tool || 'needed'); }
+        if (!INPUT_NOTIFS.has(ev.notifType) || s.state === 'needs_input') break; // keep PermissionRequest's tool name
+        s.state = 'needs_input';
+        s.activity = ev.notifType === 'permission_prompt' ? 'Permission: ' + (ev.tool || 'needed') : 'Waiting for input';
         break;
       case 'SubagentStart':
         s.agents.push({ id: ev.agentId || String(s.agents.length), type: ev.agentType || 'agent', status: 'running', finishedAt: null });
@@ -46,6 +54,7 @@ function createStore() {
         break;
       }
       case 'Stop':
+      case 'StopFailure':
         if (ev.bg > 0) { s.state = 'working'; s.activity = 'Background tasks'; }
         else { s.state = 'done'; s.activity = null; }
         for (const a of s.agents) if (a.status === 'running') { a.status = 'done'; a.finishedAt = now; }

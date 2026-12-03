@@ -28,7 +28,7 @@ New-NetFirewallRule -DisplayName "claude-hub" -Direction Inbound -Protocol TCP -
 
 ## Hooks
 
-Add to the `hooks` section of your Claude Code settings, one entry per event: `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `Notification`, `SubagentStart`, `SubagentStop`, `Stop`.
+Add to the `hooks` section of your Claude Code settings, one entry per event: `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`, `Notification`, `SubagentStart`, `SubagentStop`, `Stop`, `StopFailure`.
 
 ```json
 "Stop": [
