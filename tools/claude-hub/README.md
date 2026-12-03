@@ -1,5 +1,7 @@
 # claude-hub
 
+Step-by-step setup (scheduled task, firewall, hooks, TV pairing): `docs/SHIELD_SETUP.md` section 13.
+
 Tiny local hub that shows what your Claude Code sessions are doing (working, needs input, done) on the TV launcher. No dependencies, Node 24.
 
 ## Privacy
