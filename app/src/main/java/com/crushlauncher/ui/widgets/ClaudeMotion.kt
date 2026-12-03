@@ -63,7 +63,7 @@ private fun pulse(phase: Float): Float {
 fun DotLoader(motion: ClaudeMotion, size: Dp, color: Color, modifier: Modifier = Modifier, n: Int = 5, pattern: DotPattern = DotPattern.Ripple) {
     Spacer(modifier.size(size).drawBehind {
         val cell = this.size.width / n
-        val maxR = cell * 0.4f
+        val maxR = cell * 0.3f
         val mid = (n - 1) / 2f
         val t = motion.time.value
         for (r in 0 until n) for (c in 0 until n) {
@@ -71,7 +71,7 @@ fun DotLoader(motion: ClaudeMotion, size: Dp, color: Color, modifier: Modifier =
                 DotPattern.Ripple -> pulse(t / 1.6f - hypot(c - mid, r - mid) / (mid * 1.4142f) * 0.9f)
                 DotPattern.Sweep -> pulse(t / 1.3f - (c + r) / (2f * (n - 1)) * 1.0f)
             }
-            drawCircle(color, maxR * (0.5f + 0.5f * w), Offset((c + 0.5f) * cell, (r + 0.5f) * cell), alpha = 0.15f + 0.85f * w)
+            drawCircle(color, maxR * (0.6f + 0.4f * w), Offset((c + 0.5f) * cell, (r + 0.5f) * cell), alpha = 0.15f + 0.85f * w)
         }
     })
 }
