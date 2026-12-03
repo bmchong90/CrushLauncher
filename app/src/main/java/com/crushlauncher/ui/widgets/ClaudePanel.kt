@@ -42,6 +42,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -480,15 +481,17 @@ private fun StateIcon(state: ClaudeState, motion: ClaudeMotion, size: Dp = IconC
         exit = fadeOut(spec(motion, 120)) + shrinkHorizontally(spec(motion, 160)),
     ) {
         // Same badge shape as SubagentBadge, in the Done green.
-        Sans("Done", Green, DoneSp, FontWeight.Medium, Modifier.padding(end = 6.dp).background(Green.copy(alpha = 0.14f), BadgeShape).padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp))
+        var drawn by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { drawn = true } // check draws on as the badge appears
+        Row(Modifier.padding(end = 6.dp).background(Green.copy(alpha = 0.14f), BadgeShape).padding(start = 7.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            StatusIcon(drawn, 12.dp, Green, motion, dashed = false, ring = false)
+            Spacer(Modifier.width(5.dp))
+            Sans("Done", Green, DoneSp, FontWeight.Medium)
+        }
     }
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Swap(state == ClaudeState.Working, motion, 180) { ClaudeSpinner(motion, 13.dp) }
         Swap(state == ClaudeState.NeedsInput, motion, 200) { AttentionIcon(motion, 14.dp) }
-        val pop by animateFloatAsState(if (done) 1f else 0f, if (motion.reduce) snap() else spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "pop")
-        val a by animateFloatAsState(if (done) 1f else 0f, spec(motion, 120), label = "doneA")
-        // always composed so the check can draw on; a first-shown Done card starts fully drawn
-        Box(Modifier.graphicsLayer { alpha = a; scaleX = pop.coerceAtLeast(0f); scaleY = pop.coerceAtLeast(0f) }) { StatusIcon(done, 14.dp, Green, motion, dashed = false, ring = false) }
         Swap(state == ClaudeState.Idle, motion, 200) {
             Spacer(Modifier.size(14.dp).drawBehind { drawCircle(CrushColors.TextDim, this.size.minDimension * 0.22f, style = Stroke(1.3.dp.toPx()), alpha = 0.55f) })
         }
