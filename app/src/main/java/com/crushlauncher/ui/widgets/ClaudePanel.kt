@@ -10,7 +10,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
@@ -26,12 +28,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -119,25 +122,33 @@ object ClaudeFake {
 /** True while the Claude panel is visible beside the bar: the stocks widget then shows its stacked view (the saved pref is untouched). */
 val LocalForceStack = compositionLocalOf { false }
 
-val ClaudePanelWidth = 290.dp // ~464 px at 1080p
+val ClaudePanelWidth = 300.dp // 480 px at 1080p
 private val PanelGap = 12.dp
 private const val MaxCards = 4
 private const val MaxAgents = 3
 private const val MaxTasks = 5
 
 // Fixed sizes (the panel ignores the text-size setting); 1 sp = 1.6 px at 1080p.
-private val TitleSp = 11.6.sp // ~18.5 px
-private val BodySp = 9.8.sp // ~15.7 px
-private val SmallSp = 8.6.sp // ~13.8 px
+private val TitleSp = 12.5.sp // 20 px
+private val StatusSp = 9.7.sp // 15.5 px (status line and task rows)
+private val AgentSp = 9.1.sp // 14.5 px mono
+private val BadgeSp = 8.4.sp // 13.5 px
+private val DoneSp = 8.75.sp // 14 px
+private val EyebrowSp = 7.5.sp // 12 px
 private val Mono = FontFamily.Monospace
-private val IslandShape = RoundedCornerShape(10.dp)
-private val CardRadius = 8.dp
-private val BadgeShape = RoundedCornerShape(6.dp)
-private val ChipRadius = 8.dp
+// One radius set. Core radius = tray radius - tray padding (concentric).
+private val IslandShape = RoundedCornerShape(14.dp)
+private val TrayRadius = 11.dp
+private val TrayPad = 3.dp
+private val CoreRadius = TrayRadius - TrayPad
+private val BadgeShape = RoundedCornerShape(7.dp)
+private val ChipRadius = 10.dp
+private val IconCol = 16.dp // aligned icon column for state, tasks and agents
 private val ClaudeOrange = Color(0xFFD97757)
 private val Sky = Color(0xFF6EA8FF) // working: clearly blue on the dark glass
 private val Amber = Color(0xFFF5A524) // needs you: warm, far from the blue
-private val Neutral = Color(0xFFB5B5B5) // done checks and dimmed rows: no green anywhere
+private val Neutral = Color(0xFFB5B5B5) // checklist/agent checks
+private val Green = Color(0xFF4CC38A) // only the session's Done check and label
 
 /** Narrows the bar by the panel's width and gap while the panel is out ([collapse] 1 = away: full width again). */
 fun Modifier.yieldTo(panel: Boolean, collapse: State<Float>) = if (!panel) this else layout { m, c ->
@@ -154,13 +165,17 @@ fun Modifier.yieldTo(panel: Boolean, collapse: State<Float>) = if (!panel) this 
 fun ClaudePanel(sessions: List<ClaudeSession>, expandProgress: State<Float>, collapseProgress: State<Float>, modifier: Modifier = Modifier) = NoTextScale {
     val still = remember { mutableFloatStateOf(0f) }
     val needs = sessions.count { it.state == ClaudeState.NeedsInput }
-    val working = sessions.count { it.state == ClaudeState.Working }
     val active by remember(needs) { derivedStateOf { collapseProgress.value < 1f || needs > 0 } }
     val motion = rememberClaudeMotion(active && sessions.isNotEmpty())
     val maxHeight = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height.toDp() - 140.dp).coerceAtLeast(120.dp) }
     val demo = ClaudeFake.isDemo(sessions)
     LaunchedEffect(demo) { while (demo) { delay(4000); ClaudeFake.phase.intValue++ } }
-    val shown = sessions.take(MaxCards)
+    // needs-you first, then working, then done/idle (stable); whole cards only, as many as fit the cap, then "+N more"
+    val ordered = sessions.sortedBy { when (it.state) { ClaudeState.NeedsInput -> 0; ClaudeState.Working -> 1; else -> 2 } }
+    val shown = run {
+        var left = maxHeight.value - 20f - 22f - 10f - 22f // island padding, header, gap, reserved "+N more" line
+        ordered.takeWhile { s -> left -= estimateHeight(s) + 10f; left >= 0f }.take(MaxCards)
+    }
     Box(modifier) {
         LazyColumn(
             Modifier
@@ -176,26 +191,15 @@ fun ClaudePanel(sessions: List<ClaudeSession>, expandProgress: State<Float>, col
                 .liquidGlass(IslandShape, still, null)
                 .animateContentSize(CrushMotion.snap())
                 .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             userScrollEnabled = false,
         ) {
             item(key = "header") {
-                Row(Modifier.animateItem().fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ClaudeSpark(12.dp)
-                    Spacer(Modifier.weight(1f))
-                    if (needs > 0) {
-                        AttentionIcon(motion, 11.dp)
-                        Sans("$needs", CrushColors.TextSecondary, SmallSp, FontWeight.Medium, Modifier.padding(start = 4.dp))
-                    }
-                    if (working > 0) {
-                        DotLoader(motion, 10.dp, Sky, Modifier.padding(start = if (needs > 0) 10.dp else 0.dp), n = 5, pattern = DotPattern.Ripple)
-                        Sans("$working", CrushColors.TextSecondary, SmallSp, FontWeight.Medium, Modifier.padding(start = 4.dp))
-                    }
-                }
+                Row(Modifier.animateItem().fillMaxWidth().padding(start = 6.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) { ClaudeSpark(14.dp) }
             }
-            items(shown, key = { it.id }) { SessionCard(it, motion, Modifier.animateItem()) }
-            if (sessions.size > shown.size) item(key = "more") {
-                Sans("+${sessions.size - shown.size} more", CrushColors.TextSecondary, SmallSp, FontWeight.Normal, Modifier.animateItem().padding(horizontal = 4.dp))
+            itemsIndexed(shown, key = { _, it -> it.id }) { i, it -> SessionCard(it, i, motion, Modifier.animateItem()) }
+            if (ordered.size > shown.size) item(key = "more") {
+                Sans("+${ordered.size - shown.size} more", CrushColors.TextSecondary.copy(alpha = 0.6f), EyebrowSp * 1.15f, FontWeight.Normal, Modifier.animateItem().padding(horizontal = 4.dp))
             }
         }
         if (needs > 0) AttentionChip(needs, motion, collapseProgress, Modifier.align(Alignment.TopEnd).padding(top = CrushSpace.M, end = CrushDims.ScreenPadding))
@@ -203,14 +207,14 @@ fun ClaudePanel(sessions: List<ClaudeSession>, expandProgress: State<Float>, col
 }
 
 @Composable
-private fun Sans(text: String, color: Color, size: androidx.compose.ui.unit.TextUnit, weight: FontWeight, modifier: Modifier = Modifier, end: Boolean = false) = Text(
-    text, color = color, fontFamily = CrushFont, fontSize = size, fontWeight = weight, lineHeight = size * 1.3f, letterSpacing = 0.sp,
+private fun Sans(text: String, color: Color, size: androidx.compose.ui.unit.TextUnit, weight: FontWeight, modifier: Modifier = Modifier, end: Boolean = false, tracking: androidx.compose.ui.unit.TextUnit = 0.sp) = Text(
+    text, color = color, fontFamily = CrushFont, fontSize = size, fontWeight = weight, lineHeight = size * 1.3f, letterSpacing = tracking,
     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier, textAlign = if (end) TextAlign.End else null,
 )
 
 @Composable
 private fun Code(text: String, color: Color, modifier: Modifier = Modifier) = Text(
-    text, color = color, fontFamily = Mono, fontSize = BodySp, lineHeight = BodySp * 1.3f, letterSpacing = 0.sp,
+    text, color = color, fontFamily = Mono, fontSize = AgentSp, lineHeight = AgentSp * 1.3f, letterSpacing = 0.sp,
     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier,
 )
 
@@ -229,66 +233,96 @@ private fun Modifier.shimmer(motion: ClaudeMotion, on: Boolean) = if (!on || mot
 
 private fun <T> spec(m: ClaudeMotion, ms: Int) = if (m.reduce) snap<T>() else tween<T>(ms, easing = CrushMotion.Ease)
 
+private fun ClaudeSession.compact() = state == ClaudeState.Done || state == ClaudeState.Idle
+
+/** Generous dp estimate of a card's height, so a card is only shown whole. */
+private fun estimateHeight(s: ClaudeSession): Float {
+    var h = 6f + 24f + 16f + 4f + 13f
+    if (s.compact()) return h
+    if (s.agents.any { it.running }) h += 32f
+    if (s.tasks.isNotEmpty()) h += 14f + 14f + minOf(s.tasks.size, MaxTasks) * 19f + if (s.tasks.size > MaxTasks) 19f else 0f
+    if (s.agents.isNotEmpty()) h += 14f + 14f + minOf(s.agents.size, MaxAgents) * 19f + if (s.agents.size > MaxAgents) 19f else 0f
+    return h + 6f
+}
+
 @Composable
-private fun SessionCard(s: ClaudeSession, motion: ClaudeMotion, modifier: Modifier = Modifier) {
+private fun SessionCard(s: ClaudeSession, index: Int, motion: ClaudeMotion, modifier: Modifier = Modifier) {
     val needs = s.state == ClaudeState.NeedsInput
     val working = s.state == ClaudeState.Working
     val done = s.state == ClaudeState.Done
     val slow = if (motion.reduce) snap<Float>() else tween(600, easing = CrushMotion.Ease)
-    val dim by animateFloatAsState(if (done) 0.72f else 1f, slow, label = "dim")
+    val dim by animateFloatAsState(if (done) 0.74f else 1f, slow, label = "dim")
     val needsW by animateFloatAsState(if (needs) 1f else 0f, if (motion.reduce) snap() else tween(450, easing = CrushMotion.Ease), label = "needs")
-    Column(
+    // staggered entry, 40 ms per card; only the first composition
+    val shown = remember { mutableStateOf(motion.reduce) }
+    LaunchedEffect(Unit) { delay(index * 40L); shown.value = true }
+    val enter by animateFloatAsState(if (shown.value) 1f else 0f, if (motion.reduce) snap() else tween(420, easing = CrushMotion.Ease), label = "enter")
+    Box(
         modifier
-            .graphicsLayer { alpha = dim }
-            .drawBehind {
-                val r = CornerRadius(CardRadius.toPx())
-                drawRoundRect(CrushColors.Glass, cornerRadius = r)
-                drawRoundRect(CrushColors.Hairline, cornerRadius = r, style = Stroke(1.dp.toPx()))
+            .graphicsLayer { alpha = dim * enter; translationY = (1f - enter) * 10.dp.toPx() }
+            .drawBehind { // tray
+                val r = CornerRadius(TrayRadius.toPx())
+                drawRoundRect(Color.White.copy(alpha = 0.035f), cornerRadius = r)
+                drawRoundRect(Color.White.copy(alpha = 0.09f), cornerRadius = r, style = Stroke(1.dp.toPx()))
                 if (needsW > 0f) {
                     val b = motion.breath() * needsW
-                    drawRoundRect(Amber.copy(alpha = 0.07f * b), cornerRadius = r)
-                    for (i in 1..3) { // soft glow outside the edge
-                        val g = i * 2.dp.toPx()
-                        drawRoundRect(Amber.copy(alpha = 0.07f * b / i), Offset(-g / 2, -g / 2), androidx.compose.ui.geometry.Size(size.width + g, size.height + g), CornerRadius(CardRadius.toPx() + g / 2), Stroke(g))
+                    drawRoundRect(Amber.copy(alpha = 0.05f * b), cornerRadius = r)
+                    for (i in 1..4) { // soft diffused glow outside the edge
+                        val g = i * 2.5.dp.toPx()
+                        drawRoundRect(Amber.copy(alpha = 0.06f * b / i), Offset(-g / 2, -g / 2), androidx.compose.ui.geometry.Size(size.width + g, size.height + g), CornerRadius(TrayRadius.toPx() + g / 2), Stroke(g))
                     }
-                    drawRoundRect(Amber.copy(alpha = 0.7f * b), cornerRadius = r, style = Stroke(1.dp.toPx()))
+                    drawRoundRect(Amber.copy(alpha = 0.32f * b), cornerRadius = r, style = Stroke(1.dp.toPx()))
                 }
             }
-            .padding(horizontal = 11.dp, vertical = 10.dp),
+            .padding(TrayPad),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Sans(s.title, if (s.state == ClaudeState.Idle) CrushColors.TextDim else CrushColors.Text, TitleSp, FontWeight.Medium, Modifier.weight(1f))
-            StateIcon(s.state, motion)
-        }
-        Crossfade(s.activity, animationSpec = if (motion.reduce) snap() else CrushMotion.fade(200), label = "activity") { a ->
-            if (a != null) {
-                if (working) StatusLine(a, motion, Modifier.padding(top = 4.dp).shimmer(motion, true))
-                else Code(a, CrushColors.TextDim, Modifier.padding(top = 4.dp))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .drawBehind { // core
+                    val r = CornerRadius(CoreRadius.toPx())
+                    drawRoundRect(Color.White.copy(alpha = 0.055f), cornerRadius = r)
+                    if (needsW > 0f) {
+                        drawRoundRect(Amber.copy(alpha = 0.06f * needsW), cornerRadius = r)
+                        drawRoundRect(Amber.copy(alpha = 0.55f * needsW * motion.breath()), cornerRadius = r, style = Stroke(1.dp.toPx()))
+                    }
+                    val x0 = CoreRadius.toPx()
+                    drawLine(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.08f), Color.Transparent), startX = x0, endX = size.width - x0), Offset(x0, 0.5f), Offset(size.width - x0, 0.5f), 1f)
+                }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Sans(s.title, if (s.state == ClaudeState.Idle) CrushColors.TextDim else CrushColors.Text, TitleSp, FontWeight.SemiBold, Modifier.weight(1f))
+                StateIcon(s.state, motion)
             }
-        }
-        val running = s.agents.count { it.running }
-        val lastRunning = remember { mutableIntStateOf(0) }
-        if (running > 0) lastRunning.intValue = running
-        AnimatedVisibility(
-            running > 0,
-            enter = if (motion.reduce) fadeIn(snap()) else fadeIn(CrushMotion.fade(180)) + expandVertically(CrushMotion.fade(180)),
-            exit = if (motion.reduce) fadeOut(snap()) else fadeOut(CrushMotion.fade(180)) + shrinkVertically(CrushMotion.fade(180)),
-        ) { SubagentBadge(lastRunning.intValue, motion, Modifier.padding(top = 8.dp)) }
-        if (s.tasks.isNotEmpty()) {
-            val at = s.tasks.indexOfFirst { it.status == ClaudeTaskStatus.Active }.takeIf { it >= 0 } ?: s.tasks.indexOfFirst { it.status == ClaudeTaskStatus.Pending }.coerceAtLeast(0)
-            val from = (at - 2).coerceIn(0, (s.tasks.size - MaxTasks).coerceAtLeast(0))
-            val doneN = s.tasks.count { it.status == ClaudeTaskStatus.Done }
-            Column(Modifier.padding(top = 9.dp).animateContentSize(CrushMotion.snap()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Label("Tasks  $doneN/${s.tasks.size}")
-                s.tasks.subList(from, minOf(from + MaxTasks, s.tasks.size)).forEach { t -> key(t.text) { Appear(motion) { TaskLine(t, motion) } } }
-                if (s.tasks.size > MaxTasks) Label("+${s.tasks.size - MaxTasks} more", Modifier.padding(start = 20.dp))
+            Crossfade(s.activity, animationSpec = if (motion.reduce) snap() else CrushMotion.fade(200), label = "activity") { a ->
+                if (a != null) StatusLine(a, working, needs, motion, Modifier.padding(top = 4.dp).shimmer(motion, working))
             }
-        }
-        val rows = s.agents.take(MaxAgents)
-        if (rows.isNotEmpty()) Column(Modifier.padding(top = 9.dp).animateContentSize(CrushMotion.snap()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Label("Agents")
-            rows.forEachIndexed { i, a -> key(i) { Appear(motion) { AgentRow(a, motion) } } }
-            if (s.agents.size > rows.size) Label("+${s.agents.size - rows.size} more", Modifier.padding(start = 20.dp))
+            val compact = s.compact()
+            val running = if (compact) 0 else s.agents.count { it.running }
+            val lastRunning = remember { mutableIntStateOf(0) }
+            if (running > 0) lastRunning.intValue = running
+            AnimatedVisibility(
+                running > 0,
+                enter = if (motion.reduce) fadeIn(snap()) else fadeIn(CrushMotion.fade(180)) + expandVertically(CrushMotion.fade(180)),
+                exit = if (motion.reduce) fadeOut(snap()) else fadeOut(CrushMotion.fade(180)) + shrinkVertically(CrushMotion.fade(180)),
+            ) { SubagentBadge(lastRunning.intValue, motion, Modifier.padding(top = 10.dp)) }
+            if (!compact && s.tasks.isNotEmpty()) {
+                val at = s.tasks.indexOfFirst { it.status == ClaudeTaskStatus.Active }.takeIf { it >= 0 } ?: s.tasks.indexOfFirst { it.status == ClaudeTaskStatus.Pending }.coerceAtLeast(0)
+                val from = (at - 2).coerceIn(0, (s.tasks.size - MaxTasks).coerceAtLeast(0))
+                val doneN = s.tasks.count { it.status == ClaudeTaskStatus.Done }
+                Column(Modifier.padding(top = 14.dp).animateContentSize(CrushMotion.snap()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Label("Tasks  $doneN/${s.tasks.size}", Modifier.padding(bottom = 2.dp))
+                    s.tasks.subList(from, minOf(from + MaxTasks, s.tasks.size)).forEach { t -> key(t.text) { Appear(motion) { TaskLine(t, motion) } } }
+                    if (s.tasks.size > MaxTasks) More("+${s.tasks.size - MaxTasks} more")
+                }
+            }
+            val rows = if (compact) emptyList() else s.agents.take(MaxAgents)
+            if (rows.isNotEmpty()) Column(Modifier.padding(top = 14.dp).animateContentSize(CrushMotion.snap()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Label("Agents", Modifier.padding(bottom = 2.dp))
+                rows.forEachIndexed { i, a -> key(i) { Appear(motion) { AgentRow(a, motion) } } }
+                if (s.agents.size > rows.size) More("+${s.agents.size - rows.size} more")
+            }
         }
     }
 }
@@ -306,33 +340,36 @@ private fun ClaudeSpark(size: Dp) = Spacer(Modifier.size(size).drawBehind {
     }
 })
 
-/** Working status line (sans, brighter dim). "Thinking…" gets three dots that fade in sequence in fixed-width slots (no layout jump). */
+/** Status line (sans). Working/needs-you are brighter; "Thinking…" gets three dots that fade in sequence in fixed-width slots (no layout jump). */
 @Composable
-private fun StatusLine(text: String, motion: ClaudeMotion, modifier: Modifier = Modifier) {
-    val color = CrushColors.TextSecondary
-    val thinking = text.startsWith("Thinking")
-    if (!thinking) return Sans(text, color, BodySp, FontWeight.Normal, modifier)
+private fun StatusLine(text: String, working: Boolean, needs: Boolean, motion: ClaudeMotion, modifier: Modifier = Modifier) {
+    val color = if (needs) Amber.copy(alpha = 0.92f) else if (working) CrushColors.TextDim else CrushColors.TextSecondary
+    if (!(working && text.startsWith("Thinking"))) return Sans(text, color, StatusSp, FontWeight.Normal, modifier)
     Row(modifier) {
-        Sans("Thinking", color, BodySp, FontWeight.Normal)
+        Sans("Thinking", color, StatusSp, FontWeight.Normal)
         for (i in 0..2) Box(Modifier.graphicsLayer {
             alpha = if (motion.reduce) 1f else (0.2f + 0.8f * (0.5f + 0.5f * kotlin.math.sin(2 * Math.PI.toFloat() * (motion.time.value / 1.4f - i * 0.18f)))).coerceIn(0.2f, 1f)
-        }) { Sans(".", color, BodySp, FontWeight.Normal) }
+        }) { Sans(".", color, StatusSp, FontWeight.Normal) }
     }
 }
 
 /** The one badge style: "N subagents working" on a soft blue tint with a tiny blue loader. */
 @Composable
 private fun SubagentBadge(n: Int, motion: ClaudeMotion, modifier: Modifier = Modifier) = Row(
-    modifier.background(Sky.copy(alpha = 0.12f), BadgeShape).padding(start = 7.dp, end = 9.dp, top = 3.dp, bottom = 3.dp),
+    modifier.background(Sky.copy(alpha = 0.12f), BadgeShape).padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
 ) {
     DotLoader(motion, 9.dp, Sky, n = 3, pattern = DotPattern.Sweep)
-    Sans(if (n == 1) "1 subagent working" else "$n subagents working", Sky, SmallSp, FontWeight.Medium)
+    Sans(if (n == 1) "1 subagent working" else "$n subagents working", Sky, BadgeSp, FontWeight.Medium)
 }
 
 /** Quiet section label / overflow line. */
 @Composable
-private fun Label(text: String, modifier: Modifier = Modifier) = Sans(text, CrushColors.TextSecondary.copy(alpha = 0.6f), SmallSp, FontWeight.Medium, modifier)
+private fun Label(text: String, modifier: Modifier = Modifier) = Sans(text.uppercase(), CrushColors.Text.copy(alpha = 0.55f), EyebrowSp, FontWeight.SemiBold, modifier, tracking = 1.1.sp)
+
+/** Overflow line, the quietest text, under the icon column. */
+@Composable
+private fun More(text: String) = Sans(text, CrushColors.TextSecondary.copy(alpha = 0.6f), EyebrowSp * 1.15f, FontWeight.Normal, Modifier.padding(start = IconCol + 8.dp))
 
 /** Fades and grows in when first composed, shrinks out when removed. */
 @Composable
@@ -345,18 +382,25 @@ private fun Appear(motion: ClaudeMotion, content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** One fixed-size slot per session; every state's icon lives in it and cross-fades/scales as the state changes. */
+/** One slot per session; every state's icon lives in it and cross-fades/scales as the state changes. Done = green check + "Done". */
 @Composable
-private fun StateIcon(state: ClaudeState, motion: ClaudeMotion, size: Dp = 14.dp) = Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-    Swap(state == ClaudeState.Working, motion, 180) { DotLoader(motion, 12.5.dp, Sky, n = 5, pattern = DotPattern.Ripple) }
-    Swap(state == ClaudeState.NeedsInput, motion, 200) { AttentionIcon(motion, size) }
+private fun StateIcon(state: ClaudeState, motion: ClaudeMotion, size: Dp = IconCol) = Row(verticalAlignment = Alignment.CenterVertically) {
     val done = state == ClaudeState.Done
-    val pop by animateFloatAsState(if (done) 1f else 0f, if (motion.reduce) snap() else spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "pop")
-    val a by animateFloatAsState(if (done) 1f else 0f, spec(motion, 120), label = "doneA")
-    // always composed so the check can draw on; a first-shown Done card starts fully drawn
-    Box(Modifier.graphicsLayer { alpha = a; scaleX = pop.coerceAtLeast(0f); scaleY = pop.coerceAtLeast(0f) }) { StatusIcon(done, size, Neutral, motion, dashed = false) }
-    Swap(state == ClaudeState.Idle, motion, 200) {
-        Spacer(Modifier.size(size).drawBehind { drawCircle(CrushColors.TextDim, this.size.minDimension * 0.22f, style = Stroke(1.3.dp.toPx()), alpha = 0.55f) })
+    AnimatedVisibility(
+        done,
+        enter = if (motion.reduce) fadeIn(snap()) else fadeIn(CrushMotion.fade(300)) + expandHorizontally(CrushMotion.fade(300)),
+        exit = fadeOut(spec(motion, 120)) + shrinkHorizontally(spec(motion, 160)),
+    ) { Sans("Done", Green.copy(alpha = 0.85f), DoneSp, FontWeight.Medium, Modifier.padding(end = 6.dp)) }
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Swap(state == ClaudeState.Working, motion, 180) { DotLoader(motion, 13.dp, Sky, n = 5, pattern = DotPattern.Ripple) }
+        Swap(state == ClaudeState.NeedsInput, motion, 200) { AttentionIcon(motion, 14.dp) }
+        val pop by animateFloatAsState(if (done) 1f else 0f, if (motion.reduce) snap() else spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "pop")
+        val a by animateFloatAsState(if (done) 1f else 0f, spec(motion, 120), label = "doneA")
+        // always composed so the check can draw on; a first-shown Done card starts fully drawn
+        Box(Modifier.graphicsLayer { alpha = a; scaleX = pop.coerceAtLeast(0f); scaleY = pop.coerceAtLeast(0f) }) { StatusIcon(done, 14.dp, Green, motion, dashed = false, ring = false) }
+        Swap(state == ClaudeState.Idle, motion, 200) {
+            Spacer(Modifier.size(14.dp).drawBehind { drawCircle(CrushColors.TextDim, this.size.minDimension * 0.22f, style = Stroke(1.3.dp.toPx()), alpha = 0.55f) })
+        }
     }
 }
 
@@ -384,18 +428,18 @@ private fun AttentionIcon(motion: ClaudeMotion, size: Dp) = Spacer(Modifier.size
 
 @Composable
 private fun TaskLine(t: ClaudeTask, motion: ClaudeMotion) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Box(Modifier.size(12.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(IconCol, 12.dp), contentAlignment = Alignment.Center) {
         if (t.status == ClaudeTaskStatus.Active) DotLoader(motion, 9.4.dp, Sky, n = 3, pattern = DotPattern.Sweep)
         else StatusIcon(t.status == ClaudeTaskStatus.Done, 12.dp, Neutral, motion)
     }
     val active = t.status == ClaudeTaskStatus.Active
     val color = when (t.status) { ClaudeTaskStatus.Active -> CrushColors.Text; ClaudeTaskStatus.Pending -> CrushColors.TextSecondary; ClaudeTaskStatus.Done -> CrushColors.TextSecondary.copy(alpha = 0.55f) }
-    Sans(t.text, color, BodySp, if (active) FontWeight.Medium else FontWeight.Normal, Modifier.weight(1f).shimmer(motion, active))
+    Sans(t.text, color, StatusSp, if (active) FontWeight.Medium else FontWeight.Normal, Modifier.weight(1f).shimmer(motion, active))
 }
 
 /** Round status icon: a dashed empty circle that fills with colour and draws its check on (~250 ms) when [done]. */
 @Composable
-private fun StatusIcon(done: Boolean, size: Dp, color: Color, motion: ClaudeMotion, dashed: Boolean = true) {
+private fun StatusIcon(done: Boolean, size: Dp, color: Color, motion: ClaudeMotion, dashed: Boolean = true, ring: Boolean = true) {
     val p by animateFloatAsState(if (done) 1f else 0f, spec(motion, 250), label = "check")
     Spacer(Modifier.size(size).drawWithCache {
         val w = 1.3.dp.toPx()
@@ -410,10 +454,10 @@ private fun StatusIcon(done: Boolean, size: Dp, color: Color, motion: ClaudeMoti
         onDrawBehind {
             if (dashed && p < 1f) drawCircle(CrushColors.TextSecondary, r, style = dash, alpha = 1f - p)
             if (p > 0f) {
-                drawCircle(color, r, style = Stroke(w), alpha = p)
+                if (ring) drawCircle(color, r, style = Stroke(w), alpha = p)
                 val out = Path()
                 pm.getSegment(0f, pm.length * p, out, true)
-                drawPath(out, color, style = Stroke(w * 1.3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(out, color, style = Stroke(w * (if (ring) 1.3f else 1.7f), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
     })
@@ -421,7 +465,7 @@ private fun StatusIcon(done: Boolean, size: Dp, color: Color, motion: ClaudeMoti
 
 @Composable
 private fun AgentRow(a: ClaudeAgent, motion: ClaudeMotion) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Box(Modifier.size(12.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(IconCol, 12.dp), contentAlignment = Alignment.Center) {
         if (a.running) DotLoader(motion, 9.4.dp, Sky, n = 3, pattern = DotPattern.Sweep)
         else StatusIcon(true, 12.dp, Neutral, motion)
     }
@@ -443,6 +487,6 @@ private fun AttentionChip(n: Int, motion: ClaudeMotion, collapse: State<Float>, 
         horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         AttentionIcon(motion, 12.dp)
-        Sans("$n needs you", CrushColors.Text, SmallSp, FontWeight.Medium)
+        Sans("$n needs you", CrushColors.Text, BadgeSp, FontWeight.Medium)
     }
 }
