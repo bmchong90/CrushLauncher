@@ -160,6 +160,7 @@ import com.crushlauncher.ui.widgets.ClaudePanel
 import com.crushlauncher.ui.widgets.LocalForceStack
 import com.crushlauncher.ui.widgets.PREF_CLAUDE_DEMO
 import com.crushlauncher.ui.widgets.yieldTo
+import com.crushlauncher.ui.widgets.rememberClaudeShow
 import com.crushlauncher.ui.widgets.BarScroll
 import com.crushlauncher.ui.widgets.barScale
 import com.crushlauncher.ui.widgets.BarHeight
@@ -268,10 +269,12 @@ fun HomeScreen(
     val claudeToken = prefs.pref(PREF_CLAUDE_TOKEN, "")
     refreshWhileStarted(listOf(claudeOnPref, claudeHost, claudeToken), CLAUDE_POLL_MS) { ClaudeData.refresh(claudeOnPref, claudeHost, claudeToken) }
     val liveClaude by ClaudeData.sessions.collectAsState()
-    val claudeSessions = if (prefs.pref(PREF_CLAUDE_DEMO, "0") == "1") ClaudeFake.sessions else liveClaude
+    val claudeSessions = ClaudeFake.forMode(prefs.pref(PREF_CLAUDE_DEMO, "0")) ?: liveClaude
+    val claudeShow = rememberClaudeShow(claudeSessions)
     val claudeOn = claudeSessions.isNotEmpty() && (bar == BarState.Expanded || bar == BarState.Compact)
     val claudeExpand = animateFloatAsState(if (bar == BarState.Expanded) 1f else 0f, CrushMotion.snap(), label = "claude-expand")
     val claudeAway = animateFloatAsState(if (bar == BarState.Expanded || bar == BarState.Compact) 0f else 1f, CrushMotion.snap(), label = "claude-away")
+    val claudeYield = remember { derivedStateOf { (claudeShow.island.value * 1.6f).coerceIn(0f, 1f) * (1f - claudeAway.value) } } // bar width follows the panel; it moves aside first and returns last, so the two never overlap
     // Pinned: the compact island floats at the top while the rows scroll, so the keyline sits as if docked plus the island's top margin.
     val pinned = barScroll == BarScroll.Pinned && inContent
     val pinLift = if (pinned) (BarReserve - BarHeight) * barScale(LocalSizes.current.textScale) else 0.dp
@@ -745,7 +748,7 @@ fun HomeScreen(
         }
         // One quiet glass island: time and weather | music | tickers | actions. Expanded at home, docked or hidden further down.
         CompositionLocalProvider(LocalForceStack provides claudeOn) {
-        LiveBar(bar, barScroll, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart).revealIn(reveal, 0f).yieldTo(claudeSessions.isNotEmpty(), claudeAway), barReq, onFocusHeld = { barHeld = it }) {
+        LiveBar(bar, barScroll, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart).revealIn(reveal, 0f).yieldTo(claudeYield), barReq, onFocusHeld = { barHeld = it }) {
             when { // the news is the next stop down, as the channel is; below the apps row those are gone, and the row under the bar is next
                 inContent -> FocusRequester.Default
                 channelOn -> channelReq
@@ -754,7 +757,7 @@ fun HomeScreen(
             }
         }
         }
-        if (claudeSessions.isNotEmpty()) ClaudePanel(claudeSessions, claudeExpand, claudeAway, Modifier.align(Alignment.TopEnd).revealIn(reveal, 0f))
+        if (claudeShow.mounted.value) ClaudePanel(claudeShow, claudeExpand, claudeAway, Modifier.align(Alignment.TopEnd).revealIn(reveal, 0f))
         }
         menuRow?.let { info ->
             RowMenu(
