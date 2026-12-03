@@ -178,7 +178,7 @@ fun TickersWidget() {
     if (loaded.isEmpty()) return
     val strip = LocalStrip.current
     // One stop for the whole group: OK opens its settings. Shows as many tickers as fit in the width left over by the widgets before it.
-    val stack = remember { prefs.string("tickers.view", "ticker") }.collectAsState("ticker").value == "stack"
+    val stack = remember { prefs.string("tickers.view", "ticker") }.collectAsState("ticker").value == "stack" || LocalForceStack.current
     StripStop("tickers", { strip.openSection("tickers") }) { if (stack) StackRows(loaded) else TickerRow(loaded) }
 }
 
