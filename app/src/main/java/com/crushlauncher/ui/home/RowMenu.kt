@@ -180,7 +180,7 @@ fun RowMenu(
     fun usable(a: RowAct) = !(a == RowAct.MoveUp && pos <= 0) && !(a == RowAct.MoveDown && pos >= last)
     // With nothing to move past (a single row of its kind) the move entries are left out, not shown dead.
     val acts = rowActions(info.kind).let { all -> if (usable(RowAct.MoveUp) || usable(RowAct.MoveDown)) all else all.filter { it != RowAct.MoveUp && it != RowAct.MoveDown } }
-    val reqs = remember(info.kind) { List(acts.size) { FocusRequester() } }
+    val reqs = remember(acts.size) { List(acts.size) { FocusRequester() } }
     fun focusFirstUsable() = runCatching { reqs[acts.indexOfFirst(::usable).coerceAtLeast(0)].requestFocus() }
     LaunchedEffect(open) { if (open) { closing[0] = false; awaitFrame(); focusFirstUsable() } } // also when reopened while still sliding away
 

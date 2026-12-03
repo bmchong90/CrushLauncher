@@ -178,8 +178,9 @@ fun TickersWidget() {
     if (loaded.isEmpty()) return
     val strip = LocalStrip.current
     // One stop for the whole group: OK opens its settings. Shows as many tickers as fit in the width left over by the widgets before it.
-    val stack = remember { prefs.string("tickers.view", "ticker") }.collectAsState("ticker").value == "stack"
-    StripStop("tickers", { strip.openSection("tickers") }) { if (stack) StackRows(loaded) else TickerRow(loaded) }
+    val stack = remember { prefs.string("tickers.view", "ticker") }.collectAsState("ticker").value == "stack" || LocalForceStack.current
+    val fade = if (LocalAnimate.current) com.crushlauncher.ui.theme.CrushMotion.fade<Float>(200) else androidx.compose.animation.core.snap()
+    StripStop("tickers", { strip.openSection("tickers") }) { Crossfade(stack, animationSpec = fade, label = "tickers-view") { if (it) StackRows(loaded) else TickerRow(loaded) } }
 }
 
 private val ScrollSpeed = 24.dp // per second: slow enough to read, calm enough to ignore
