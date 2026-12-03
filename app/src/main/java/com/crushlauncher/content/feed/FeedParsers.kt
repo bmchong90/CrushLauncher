@@ -55,13 +55,20 @@ internal fun unescape(text: String): String = numEntity.replace(text) { m ->
     if (cp != null && cp in 1..0x10FFFF) String(Character.toChars(cp)) else " "
 }.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 
-private fun parseDate(s: String?): Long {
+/**
+ * Epoch ms, or 0 (undated: sorts last, shows no age). A date over 15 minutes ahead counts as undated too: feeds that keep
+ * re-stamping an evergreen page (AllSides) otherwise pin it to the front as "now" forever. 15 minutes allows for clock skew.
+ */
+internal fun parseDate(s: String?, now: Long = System.currentTimeMillis()): Long {
     val t = s?.trim().orEmpty()
     if (t.isEmpty()) return 0
-    return runCatching { ZonedDateTime.parse(t, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.getOrNull()
+    val ms = runCatching { ZonedDateTime.parse(t, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.getOrNull()
         ?: runCatching { OffsetDateTime.parse(t).toInstant().toEpochMilli() }.getOrNull()
-        ?: 0
+        ?: return 0
+    return if (ms - now > FUTURE_SKEW_MS) 0 else ms
 }
+
+private const val FUTURE_SKEW_MS = 15 * 60_000L
 
 private fun Element.kids(name: String): List<Element> =
     (0 until childNodes.length).map { childNodes.item(it) }

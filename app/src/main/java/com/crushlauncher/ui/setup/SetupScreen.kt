@@ -208,7 +208,7 @@ private fun StocksStep(start: FocusRequester) {
         )
     }
     // Under the choices, not after the list: the step scrolls, and a note at the end was out of view.
-    Text("Change or hide them later in Settings > Home > Live strip > Stocks in the bar.", fontSize = CrushType.Label, color = CrushColors.TextDim)
+    Text("Change or hide them later in Settings > Home > Top bar > Stocks.", fontSize = CrushType.Label, color = CrushColors.TextDim)
     if (show == "true") {
         val chosen = parseTickers(raw)
         (DEFAULT_TICKERS + SETUP_PICKS + chosen).distinctBy { it.symbol }.forEach { t ->
