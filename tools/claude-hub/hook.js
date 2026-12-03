@@ -42,7 +42,11 @@ function taskPart(event, name, inp) {
 }
 
 // One short human-readable string per tool call, chosen by tool name; null = none. Never paths or raw commands.
-const clip = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n) || null : null);
+const clip = (v, n) => {
+  if (typeof v !== 'string') return null;
+  const s = v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+  return (s.length > n ? s.slice(0, n - 1) + '…' : s) || null; // ellipsis so a cut reads as a cut on the TV
+};
 const base = (v) => (typeof v === 'string' ? clip(v.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop(), 48) : null);
 function detailFor(name, inp) {
   if (!inp || typeof inp !== 'object') return null;

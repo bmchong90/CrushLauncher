@@ -106,6 +106,12 @@ function createStore() {
       else if (full) { s.tasks = full; s.ids = full.map((_, i) => String(i + 1)); s.created = full.length; }
       else if (op) applyTaskOp(s, op);
     }
+    // turn timer: starts when work begins from rest, ends with the turn
+    const resting = s.state !== 'working' && s.state !== 'needs_input';
+    const late = ev.event === 'PostToolUse' || ev.event === 'PostToolUseFailure' || ev.event === 'PermissionDenied';
+    // Hooks are separate processes: a Post from the finished turn can land after Stop and must not revive it.
+    if (late && s.state === 'done') return;
+    if (ev.event === 'UserPromptSubmit' || (resting && ev.event === 'PreToolUse')) s.startedAt = now;
     switch (ev.event) {
       case 'SessionStart':
         s.state = 'idle'; s.activity = null; break;
@@ -132,13 +138,14 @@ function createStore() {
       case 'SubagentStop': {
         const a = s.agents.find((x) => x.id === ev.agentId && x.status === 'running');
         if (a) { a.status = 'done'; a.finishedAt = now; }
-        if (!s.agents.some((x) => x.status === 'running')) s.activity = 'Thinking…';
+        // Stop already closed the agents; a late SubagentStop must not put "Thinking…" on a finished session.
+        if (s.state === 'working' && !s.agents.some((x) => x.status === 'running')) s.activity = 'Thinking…';
         break;
       }
       case 'Stop':
       case 'StopFailure':
         if (ev.bg > 0) { s.state = 'working'; s.activity = 'Background tasks'; }
-        else { s.state = 'done'; s.activity = null; }
+        else { s.state = 'done'; s.activity = null; s.startedAt = null; }
         for (const a of s.agents) if (a.status === 'running') { a.status = 'done'; a.finishedAt = now; }
         break;
     }
@@ -154,6 +161,7 @@ function createStore() {
         id: s.id, title: s.title, project: s.project,
         state: stale ? 'idle' : s.state,
         activity: stale ? null : s.activity,
+        elapsedMs: !stale && s.startedAt && (s.state === 'working' || s.state === 'needs_input') ? now - s.startedAt : null,
         tasks: s.tasks.map((t) => ({ text: t.text, status: t.status })),
         runningAgents: s.agents.filter((a) => a.status === 'running').length,
         agents: s.agents.map((a) => ({ id: a.id, type: a.type, status: a.status })),
@@ -168,7 +176,7 @@ function createStore() {
   // Persistence: only the fields the snapshot already shows (plus task ids).
   function dump() {
     return { v: 1, sessions: [...sessions.values()].map((s) => ({ id: s.id, title: s.title, project: s.project, state: s.state, activity: s.activity,
-      tasks: s.tasks, ids: s.ids, created: s.created, agents: s.agents, updatedAt: s.updatedAt })) };
+      tasks: s.tasks, ids: s.ids, created: s.created, agents: s.agents, startedAt: s.startedAt, updatedAt: s.updatedAt })) };
   }
   function load(d, now) {
     if (!d || !Array.isArray(d.sessions)) return;
@@ -178,7 +186,8 @@ function createStore() {
       const ids = tasks.map((_, i) => (typeof (x.ids || [])[i] === 'string' ? x.ids[i] : String(i + 1)));
       sessions.set(x.id, { id: x.id, title: String(x.title || x.id).slice(0, 120), project: typeof x.project === 'string' ? x.project.slice(0, 120) : null,
         state: x.state in ORDER ? x.state : 'idle', activity: typeof x.activity === 'string' ? x.activity.slice(0, 120) : null,
-        agents: [], tasks, ids, created: Number.isInteger(x.created) ? x.created : tasks.length, updatedAt: x.updatedAt });
+        agents: [], tasks, ids, created: Number.isInteger(x.created) ? x.created : tasks.length,
+        startedAt: Number.isFinite(x.startedAt) ? x.startedAt : null, updatedAt: x.updatedAt });
     }
   }
 

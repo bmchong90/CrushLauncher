@@ -88,4 +88,10 @@ class ClaudeDataTest {
         assertEquals(p("active"), p("active"))
         assertTrue(p("active") != p("done"))
     }
+
+    @Test fun turnTimer() {
+        assertEquals(listOf("0s", "59s", "1m 25s", "1h 2m"), listOf(0L, 59_999L, 85_000L, 3_720_000L).map(::formatElapsed))
+        val s = parseClaudeStatus("""{"sessions":[{"id":"a","state":"working","elapsedMs":85000},{"id":"b","state":"done","elapsedMs":null},{"id":"c","elapsedMs":-5}]}""", now = 100_000)!!.sessions
+        assertEquals(listOf(15_000L, null, null), s.map { it.startedAt })
+    }
 }

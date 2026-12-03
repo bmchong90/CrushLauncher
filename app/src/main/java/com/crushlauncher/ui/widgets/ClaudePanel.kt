@@ -1,5 +1,6 @@
 package com.crushlauncher.ui.widgets
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -35,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
@@ -92,7 +94,7 @@ enum class ClaudeState { NeedsInput, Working, Done, Idle }
 data class ClaudeAgent(val type: String, val running: Boolean)
 enum class ClaudeTaskStatus { Pending, Active, Done }
 data class ClaudeTask(val text: String, val status: ClaudeTaskStatus)
-data class ClaudeSession(val id: String, val title: String, val state: ClaudeState, val activity: String?, val agents: List<ClaudeAgent>, val tasks: List<ClaudeTask> = emptyList())
+data class ClaudeSession(val id: String, val title: String, val state: ClaudeState, val activity: String?, val agents: List<ClaudeAgent>, val tasks: List<ClaudeTask> = emptyList(), val startedAt: Long? = null)
 
 /**
  * Demo data. Turn it on (debuggable build, app stopped) by appending the DataStore entry `claude.demo` = "1":
@@ -305,7 +307,7 @@ private fun estimateHeight(s: ClaudeSession): Float {
     var h = 6f + 24f + 16f + 4f + 13f
     if (s.compact()) return h
     if (s.agents.any { it.running }) h += 32f
-    if (s.tasks.isNotEmpty()) h += 14f + 14f + minOf(s.tasks.size, MaxTasks) * 19f + if (s.tasks.size > MaxTasks) 19f else 0f
+    if (s.tasks.isNotEmpty()) h += 14f + minOf(s.tasks.size, MaxTasks) * 19f + if (s.tasks.size > MaxTasks) 19f else 0f
     if (s.agents.isNotEmpty()) h += 14f + 14f + minOf(s.agents.size, MaxAgents) * 19f + if (s.agents.size > MaxAgents) 19f else 0f
     return h + 6f
 }
@@ -358,6 +360,7 @@ private fun SessionCard(s: ClaudeSession, index: Int, count: Int, live: Boolean,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Sans(s.title, if (s.state == ClaudeState.Idle) CrushColors.TextDim else CrushColors.Text, TitleSp, FontWeight.Medium, Modifier.weight(1f))
+                if (s.startedAt != null && (working || needs)) Elapsed(s.startedAt)
                 StateIcon(s.state, motion)
             }
             Crossfade(s.activity, animationSpec = if (motion.reduce) snap() else CrushMotion.fade(200), label = "activity") { a ->
@@ -376,7 +379,6 @@ private fun SessionCard(s: ClaudeSession, index: Int, count: Int, live: Boolean,
                 val at = s.tasks.indexOfFirst { it.status == ClaudeTaskStatus.Active }.takeIf { it >= 0 } ?: s.tasks.indexOfFirst { it.status == ClaudeTaskStatus.Pending }.coerceAtLeast(0)
                 val from = (at - 2).coerceIn(0, (s.tasks.size - MaxTasks).coerceAtLeast(0))
                 Column(Modifier.padding(top = 10.dp).animateContentSize(CrushMotion.snap()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Label("Tasks", Modifier.padding(bottom = 2.dp))
                     s.tasks.subList(from, minOf(from + MaxTasks, s.tasks.size)).forEach { t -> key(t.text) { Appear(motion) { TaskLine(t, motion) } } }
                     if (s.tasks.size > MaxTasks) More("+${s.tasks.size - MaxTasks} more")
                 }
@@ -391,19 +393,27 @@ private fun SessionCard(s: ClaudeSession, index: Int, count: Int, live: Boolean,
     }
 }
 
-/** Claude Code's working spinner: the orange spark turning slowly, rays breathing in a travelling wave, soft scale pulse. Clock read in draw only; static with animations off. */
+/** Claude Code's working spinner: orange glyphs stepping forward then back, 120 ms a frame (still on ✻ with animations off). Recomposes per frame only. */
+private val SpinFrames = listOf("·", "✢", "✳︎", "✶", "✻", "✽").let { it + it.reversed() }
+
 @Composable
-private fun SparkSpinner(motion: ClaudeMotion, size: Dp) = Spacer(Modifier.size(size).drawBehind {
-    val t = motion.time.value
-    val c = Offset(this.size.width / 2, this.size.height / 2)
-    val half = this.size.minDimension / 2f * (0.88f + 0.12f * kotlin.math.sin(2 * Math.PI.toFloat() * t / 1.4f))
-    for (i in 0 until 12) {
-        val a = (i * 30f + t * 50f - 90f) * (Math.PI / 180.0)
-        val w = 0.5f + 0.5f * kotlin.math.sin(2 * Math.PI.toFloat() * (t / 1.2f - i / 12f))
-        val d = Offset(kotlin.math.cos(a).toFloat(), kotlin.math.sin(a).toFloat())
-        drawLine(ClaudeOrange, c + d * (half * 0.2f), c + d * (half * (0.55f + 0.45f * w)), this.size.minDimension * 0.13f, StrokeCap.Round, alpha = 0.55f + 0.45f * w)
+private fun ClaudeSpinner(motion: ClaudeMotion, size: Dp) {
+    val frame by remember(motion) { derivedStateOf { if (motion.reduce) 4 else (motion.time.value / 0.12f).toInt() % SpinFrames.size } }
+    val sp = with(LocalDensity.current) { size.toSp() }
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        // the dingbats' ink sits ~17% below the line box centre (measured on the Shield); lift it onto the text's middle
+        Text(SpinFrames[frame], color = ClaudeOrange, fontSize = sp, lineHeight = sp, maxLines = 1, softWrap = false,
+            modifier = Modifier.graphicsLayer { translationY = -size.toPx() * 0.17f })
     }
-})
+}
+
+/** Elapsed time of the current turn, like Claude Code's "1m 25s"; ticks once a second from [startedAt] (elapsedRealtime). */
+@Composable
+private fun Elapsed(startedAt: Long) {
+    val now = remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(startedAt) { while (true) { now.longValue = SystemClock.elapsedRealtime(); delay(1000 - now.longValue % 1000) } }
+    Sans(formatElapsed(now.longValue - startedAt), CrushColors.TextSecondary, StatusSp, FontWeight.Normal)
+}
 
 /** Claude's 12-ray starburst, drawn as rounded strokes of uneven length from the centre. Static. */
 @Composable
@@ -437,7 +447,7 @@ private fun SubagentBadge(n: Int, motion: ClaudeMotion, modifier: Modifier = Mod
     modifier.background(Sky.copy(alpha = 0.12f), BadgeShape).padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
 ) {
-    SparkSpinner(motion, 9.dp)
+    DotLoader(motion, 9.dp, Sky, n = 3, pattern = DotPattern.Sweep)
     Sans(if (n == 1) "1 subagent working" else "$n subagents working", Sky, BadgeSp, FontWeight.Medium)
 }
 
@@ -470,7 +480,7 @@ private fun StateIcon(state: ClaudeState, motion: ClaudeMotion, size: Dp = IconC
         exit = fadeOut(spec(motion, 120)) + shrinkHorizontally(spec(motion, 160)),
     ) { Sans("Done", Green.copy(alpha = 0.85f), DoneSp, FontWeight.Medium, Modifier.padding(end = 6.dp)) }
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        Swap(state == ClaudeState.Working, motion, 180) { SparkSpinner(motion, 13.dp) }
+        Swap(state == ClaudeState.Working, motion, 180) { ClaudeSpinner(motion, 13.dp) }
         Swap(state == ClaudeState.NeedsInput, motion, 200) { AttentionIcon(motion, 14.dp) }
         val pop by animateFloatAsState(if (done) 1f else 0f, if (motion.reduce) snap() else spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "pop")
         val a by animateFloatAsState(if (done) 1f else 0f, spec(motion, 120), label = "doneA")
@@ -507,7 +517,7 @@ private fun AttentionIcon(motion: ClaudeMotion, size: Dp) = Spacer(Modifier.size
 @Composable
 private fun TaskLine(t: ClaudeTask, motion: ClaudeMotion) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     Box(Modifier.size(IconCol, 12.dp), contentAlignment = Alignment.Center) {
-        if (t.status == ClaudeTaskStatus.Active) SparkSpinner(motion, 9.4.dp)
+        if (t.status == ClaudeTaskStatus.Active) DotLoader(motion, 9.4.dp, Sky, n = 3, pattern = DotPattern.Sweep)
         else StatusIcon(t.status == ClaudeTaskStatus.Done, 12.dp, Neutral, motion)
     }
     val active = t.status == ClaudeTaskStatus.Active
@@ -544,7 +554,7 @@ private fun StatusIcon(done: Boolean, size: Dp, color: Color, motion: ClaudeMoti
 @Composable
 private fun AgentRow(a: ClaudeAgent, motion: ClaudeMotion) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     Box(Modifier.size(IconCol, 12.dp), contentAlignment = Alignment.Center) {
-        if (a.running) SparkSpinner(motion, 9.4.dp)
+        if (a.running) DotLoader(motion, 9.4.dp, Sky, n = 3, pattern = DotPattern.Sweep)
         else StatusIcon(true, 12.dp, Neutral, motion)
     }
     Code(a.type, if (a.running) CrushColors.TextDim else CrushColors.TextSecondary.copy(alpha = 0.55f), Modifier.weight(1f).shimmer(motion, a.running))

@@ -26,26 +26,27 @@ private val Context.dataStore by preferencesDataStore("crush_prefs", ReplaceFile
 
 class Prefs(context: Context) {
     private val store = context.applicationContext.dataStore
+    // A disk read error reads as defaults: an exception here would crash-loop Home on every relaunch.
+    private val data = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }
     private val favoritesKey = stringPreferencesKey("favorites")
     private val hiddenKey = stringSetPreferencesKey("hidden")
 
     // Package names never contain newlines, so newline-joined keeps the order.
     val favorites: Flow<List<String>> =
-        store.data.map { it[favoritesKey]?.lines()?.filter(String::isNotEmpty) ?: emptyList() }
+        data.map { it[favoritesKey]?.lines()?.filter(String::isNotEmpty) ?: emptyList() }
 
     suspend fun setFavorites(list: List<String>) {
         store.edit { it[favoritesKey] = list.joinToString("\n") }
     }
 
-    val hidden: Flow<Set<String>> = store.data.map { it[hiddenKey] ?: emptySet() }
+    val hidden: Flow<Set<String>> = data.map { it[hiddenKey] ?: emptySet() }
 
     suspend fun setHidden(set: Set<String>) {
         store.edit { it[hiddenKey] = set }
     }
 
     fun string(key: String, default: String): Flow<String> =
-        store.data.map { it[stringPreferencesKey(key)] ?: default }
-            .catch { if (it is IOException) emit(default) else throw it }
+        data.map { it[stringPreferencesKey(key)] ?: default }
 
     suspend fun setString(key: String, value: String) {
         store.edit { it[stringPreferencesKey(key)] = value }
@@ -55,7 +56,7 @@ class Prefs(context: Context) {
     private val recentsKey = stringPreferencesKey("apps.recents")
 
     // A corrupt blob reads as "no rows" rather than crashing the launcher.
-    val appRows: Flow<List<AppRow>> = store.data.map {
+    val appRows: Flow<List<AppRow>> = data.map {
         it[rowsKey]?.let { j -> runCatching { Json.decodeFromString(ListSerializer(AppRow.serializer()), j) }.getOrNull() }
             ?: emptyList()
     }
@@ -65,7 +66,7 @@ class Prefs(context: Context) {
     }
 
     val recents: Flow<List<String>> =
-        store.data.map { it[recentsKey]?.lines()?.filter(String::isNotEmpty) ?: emptyList() }
+        data.map { it[recentsKey]?.lines()?.filter(String::isNotEmpty) ?: emptyList() }
 
     suspend fun recordLaunch(packageName: String) {
         store.edit {

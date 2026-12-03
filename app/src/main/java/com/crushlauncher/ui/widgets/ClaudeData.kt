@@ -45,8 +45,14 @@ fun validateClaudeToken(raw: String): String? = raw.trim().takeIf { TOKEN.matche
 /** One /status answer: what the panel lists, and whether the hub says every session is done. */
 data class ClaudeStatus(val sessions: List<ClaudeSession>, val allDone: Boolean)
 
-/** Null for anything that is not the hub's JSON object; unknown states read as Idle. */
-fun parseClaudeStatus(json: String): ClaudeStatus? = runCatching {
+/** "25s", "1m 25s", "1h 2m": Claude Code's turn timer. */
+fun formatElapsed(ms: Long): String {
+    val t = ms.coerceAtLeast(0) / 1000
+    return when { t < 60 -> "${t}s"; t < 3600 -> "${t / 60}m ${t % 60}s"; else -> "${t / 3600}h ${t / 60 % 60}m" }
+}
+
+/** Null for anything that is not the hub's JSON object; unknown states read as Idle. [now] is the local clock (elapsedRealtime) that startedAt is put on. */
+fun parseClaudeStatus(json: String, now: Long = 0L): ClaudeStatus? = runCatching {
     val root = Json.parseToJsonElement(json).jsonObject
     fun JsonObject.str(k: String) = (get(k) as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.take(CAP_TEXT)
     val sessions = (root["sessions"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.take(CAP_SESSIONS).map { s ->
@@ -60,6 +66,8 @@ fun parseClaudeStatus(json: String): ClaudeStatus? = runCatching {
                 else -> ClaudeState.Idle
             },
             activity = s.str("activity"),
+            // the hub sends a duration, not a timestamp, so PC and TV clocks never need to agree
+            startedAt = (s["elapsedMs"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()?.takeIf { it in 0..86_400_000 }?.let { now - it },
             agents = (s["agents"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.take(CAP_AGENTS)
                 .map { ClaudeAgent(it.str("type") ?: "", it.str("status") == "running") },
             tasks = (s["tasks"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { t ->
@@ -101,7 +109,7 @@ object ClaudeData {
         val t = validateClaudeToken(token)
         if (!on || h == null || t == null) { fails = 0; _online.value = false; _sessions.value = emptyList(); return }
         val status = try {
-            withContext(Dispatchers.IO) { parseClaudeStatus(httpGet("http://$h/status", bearer = t, timeoutMs = 3_000)) }
+            withContext(Dispatchers.IO) { parseClaudeStatus(httpGet("http://$h/status", bearer = t, timeoutMs = 3_000), android.os.SystemClock.elapsedRealtime()) }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             Log.w(TAG, "hub poll failed: ${e.message}")

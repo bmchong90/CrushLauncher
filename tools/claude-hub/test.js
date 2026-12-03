@@ -169,6 +169,17 @@ st.apply(ev('SubagentStart', { agentId: 'q', agentType: 'Explore' }), T + 4);
 assert.strictEqual(one(st, T + 4).activity, 'Starting Explore agent');
 st.apply(ev('SubagentStop', { agentId: 'q' }), T + 4);
 assert.strictEqual(one(st, T + 4).activity, 'Thinking…');
+st.apply(ev('SubagentStart', { agentId: 'r' }), T + 5);
+st.apply(ev('Stop', { bg: 0 }), T + 6);
+st.apply(ev('SubagentStop', { agentId: 'r' }), T + 7); // lands after Stop
+assert.deepStrictEqual([one(st, T + 7).state, one(st, T + 7).activity], ['done', null]);
+st.apply(ev('PostToolUse', { tool: 'Bash' }), T + 8); // late Post from the finished turn
+assert.deepStrictEqual([one(st, T + 8).state, one(st, T + 8).activity, one(st, T + 8).elapsedMs], ['done', null, null]);
+st.apply(ev('UserPromptSubmit'), T + 10); // turn timer
+st.apply(ev('PreToolUse', { tool: 'Bash' }), T + 20);
+assert.strictEqual(one(st, T + 95).elapsedMs, 85);
+st.apply(ev('Stop', { bg: 0 }), T + 99);
+assert.strictEqual(one(st, T + 99).elapsedMs, null);
 
 // hook.js: real payload shapes -> sanitized event (body captured by a tiny local server)
 function hookBody(eventName, input) {
@@ -216,13 +227,13 @@ function req(port, method, p, headers, body) {
   b = await det('Read', { file_path: 'C:/a/b/secret.txt', offset: 5 }); assert.strictEqual(b.detail, 'secret.txt'); assert.ok(!JSON.stringify(b).includes('C:/a'));
   b = await det('Edit', { file_path: 'C:\\a\\b\\win.kt', old_string: 'LEAK', new_string: 'LEAK2' }); assert.strictEqual(b.detail, 'win.kt'); assert.ok(!JSON.stringify(b).includes('LEAK'));
   assert.strictEqual((await det('Write', { file_path: '/x/y/w.md', content: 'LEAK' })).detail, 'w.md');
-  assert.strictEqual((await det('Grep', { pattern: 'p'.repeat(50), path: '/secret/dir' })).detail, 'p'.repeat(32));
+  assert.strictEqual((await det('Grep', { pattern: 'p'.repeat(50), path: '/secret/dir' })).detail, 'p'.repeat(31) + '…');
   assert.strictEqual((await det('Glob', { pattern: '**/*.kt', path: '/secret' })).detail, '**/*.kt');
   assert.strictEqual((await det('LS', { path: '/a/b/dir/' })).detail, 'dir');
   b = await det('Bash', { command: 'curl SECRETCMD', description: 'Run unit tests' }); assert.strictEqual(b.detail, 'Run unit tests'); assert.ok(!JSON.stringify(b).includes('SECRETCMD'));
   b = await det('PowerShell', { command: 'rm SECRETCMD' }); assert.ok(!('detail' in b) && !JSON.stringify(b).includes('SECRETCMD'));
   b = await det('WebFetch', { url: 'https://example.com/private/path?q=tok', prompt: 'LEAK' }); assert.strictEqual(b.detail, 'example.com'); assert.ok(!JSON.stringify(b).includes('tok'));
-  assert.strictEqual((await det('WebSearch', { query: 'q'.repeat(60) })).detail, 'q'.repeat(40));
+  assert.strictEqual((await det('WebSearch', { query: 'q'.repeat(60) })).detail, 'q'.repeat(39) + '…');
   assert.strictEqual((await det('Agent', { description: 'Explore code', prompt: 'LEAK', subagent_type: 'Explore' })).detail, 'Explore code');
   assert.strictEqual((await det('Task', { subagent_type: 'Plan', prompt: 'LEAK' })).detail, 'Plan');
   assert.ok(!('detail' in (await det('mcp__s__t', { file_path: '/a/b.txt' }))));
