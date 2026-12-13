@@ -209,16 +209,16 @@ private object TubeResume {
 private fun page(ids: List<String>, at: Int, start: Int) = """
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden}
-#w{position:absolute;top:50%;left:50%;width:640px;height:360px;transform:translate(-50%,-50%);pointer-events:none}
+#w{position:absolute;top:50%;left:50%;width:800px;height:450px;transform:translate(-50%,-50%);pointer-events:none}
 #p{width:100%;height:100%}
 </style></head><body><div id="w"><div id="p"></div></div><script>
-// YouTube picks the stream from the player's size in device pixels (page pixels x 2 here, with the desktop user agent below):
-// a 640x360 player gets 720p. 720p,
+// YouTube picks the stream from the player's size (page pixels x 2 here): with the WebView's user agent an 800x450 player gets
+// 720p (640x360 gets 480p, 960x540 1080p). 720p,
 // not 1080p: on the Shield a 1080p stream nearly triples the GPU time of every frame (4 -> 11 ms) and Home starts dropping frames.
 // It is scaled to cover the screen, a little over to crop the edges.
 // A 4:3 video is pillarboxed inside the 16:9 player: 4/3 more zoom pushes the bars off screen (top and bottom crop instead).
 var narrow=${Narrow43.joinToString(",", "{", "}") { "\"$it\":1" }};
-function fit(){ var k=Math.max(innerWidth/640, innerHeight/360)*1.12*(narrow[ids[at]]?4/3:1); document.getElementById('w').style.transform='translate(-50%,-50%) scale('+k+')'; }
+function fit(){ var k=Math.max(innerWidth/800, innerHeight/450)*1.12*(narrow[ids[at]]?4/3:1); document.getElementById('w').style.transform='translate(-50%,-50%) scale('+k+')'; }
 addEventListener('resize', fit);
 var ids=${ids.joinToString(",", "[", "]") { "\"$it\"" }}, at=$at, player=null, fails=0, want=true; // want: the app wants it playing (a stray pause resumes)
 fit();
@@ -271,8 +271,7 @@ private fun tubeView(context: Context, ids: List<String>, bridge: (Bridge) -> Un
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
     settings.mediaPlaybackRequiresUserGesture = false
-    // A phone WebView gets 480p at most; as a desktop browser the embed offers its HD streams.
-    settings.userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    // The WebView's own user agent: since 2026-12 YouTube's streams never buffer for a spoofed desktop Chrome (error 5 on every video).
     webChromeClient = object : WebChromeClient() {
         override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean = true // the page's console is noise; the player's errors reach logcat through Crush.log
     }
