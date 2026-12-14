@@ -3,6 +3,8 @@
 const AGENT_KEEP_MS = 10 * 1000;
 const DROP_MS = 6 * 3600 * 1000;
 const STALE_WORKING_MS = 10 * 60 * 1000;
+const GIT_EVERY_MS = 60 * 1000;
+const GIT = new Set(['merged', 'open', 'draft', 'closed', 'committed']);
 const ORDER = { needs_input: 0, working: 1, done: 2, idle: 3 };
 const INPUT_NOTIFS = new Set(['permission_prompt', 'agent_needs_input', 'elicitation_dialog', 'elicitation_url_dialog']);
 
@@ -95,6 +97,8 @@ function createStore() {
     const s = get(ev, now);
     if (ev.project) s.project = ev.project;
     if (ev.title) s.title = ev.title;
+    if (ev.cwd) s.cwd = ev.cwd;
+    if (ev.event === 'Stop') s.gitAt = 0; // a finished turn may have committed or merged: look again now
     s.updatedAt = now;
     // Task lists persist across turns; only a full replace (even empty) or an op changes them.
     if (ev.event === 'PreToolUse' || ev.event === 'PostToolUse') {
@@ -165,6 +169,7 @@ function createStore() {
         tasks: s.tasks.map((t) => ({ text: t.text, status: t.status })),
         runningAgents: s.agents.filter((a) => a.status === 'running').length,
         agents: s.agents.map((a) => ({ id: a.id, type: a.type, status: a.status })),
+        git: s.git || null,
         updatedAt: s.updatedAt,
       });
     }
@@ -173,10 +178,25 @@ function createStore() {
     return { sessions: out, allDone, serverTime: now };
   }
 
+  // Sessions whose git badge is older than a minute; marks them as being checked.
+  function gitDue(now) {
+    const due = [];
+    for (const s of sessions.values()) {
+      if (!s.cwd || now - (s.gitAt || 0) < GIT_EVERY_MS) continue;
+      s.gitAt = now;
+      due.push({ id: s.id, cwd: s.cwd, pr: s.pr || null });
+    }
+    return due;
+  }
+  function setGit(id, r) {
+    const s = sessions.get(id);
+    if (s) { s.git = r.git; s.pr = r.pr; }
+  }
+
   // Persistence: only the fields the snapshot already shows (plus task ids).
   function dump() {
     return { v: 1, sessions: [...sessions.values()].map((s) => ({ id: s.id, title: s.title, project: s.project, state: s.state, activity: s.activity,
-      tasks: s.tasks, ids: s.ids, created: s.created, agents: s.agents, startedAt: s.startedAt, updatedAt: s.updatedAt })) };
+      tasks: s.tasks, ids: s.ids, created: s.created, agents: s.agents, startedAt: s.startedAt, git: s.git, pr: s.pr, updatedAt: s.updatedAt })) };
   }
   function load(d, now) {
     if (!d || !Array.isArray(d.sessions)) return;
@@ -186,12 +206,13 @@ function createStore() {
       const ids = tasks.map((_, i) => (typeof (x.ids || [])[i] === 'string' ? x.ids[i] : String(i + 1)));
       sessions.set(x.id, { id: x.id, title: String(x.title || x.id).slice(0, 120), project: typeof x.project === 'string' ? x.project.slice(0, 120) : null,
         state: x.state in ORDER ? x.state : 'idle', activity: typeof x.activity === 'string' ? x.activity.slice(0, 120) : null,
+        git: GIT.has(x.git) ? x.git : null, pr: Number.isInteger(x.pr) ? x.pr : null,
         agents: [], tasks, ids, created: Number.isInteger(x.created) ? x.created : tasks.length,
         startedAt: Number.isFinite(x.startedAt) ? x.startedAt : null, updatedAt: x.updatedAt });
     }
   }
 
-  return { apply, snapshot, dump, load };
+  return { apply, snapshot, dump, load, gitDue, setGit };
 }
 
 module.exports = { createStore, cleanTasks, cleanTaskOp };

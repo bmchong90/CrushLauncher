@@ -9,10 +9,13 @@ Tiny local hub that shows what your Claude Code sessions are doing (working, nee
 What leaves the PC for the TV (over your home LAN), and nothing else:
 
 - session state, session title, project folder name, sub-agent type names;
+- one git word per session: `merged`, `open`, `draft`, `closed` (its pull request) or `committed` (commits, no PR);
 - the text of your task-list items (at most 8 per session, 60 characters each) with their status;
 - one short activity phrase per tool call, built from the tool name plus at most one detail (48 characters, control characters stripped): the **basename** of the file for Read/Edit/Write (never the directory), the pattern for Grep (32) and Glob, the folder name for LS, the **description** field of Bash/PowerShell (never the command itself; no description means no detail), the **hostname** for WebFetch (no path or query), the query for WebSearch (40), the description or type for Agent/Task. Every other tool input is dropped.
 
-No prompts, messages, directory paths, commands, file contents or transcripts are forwarded. The hook forwards to `127.0.0.1` only; the hub accepts events from localhost only.
+For the git word the hook also gives the local hub the session's folder path, which stays in the hub's memory and never reaches the TV. The hub then runs `git` there and `gh pr view` (only if `gh` is installed and signed in), at most once a minute per session while the TV is polling.
+
+No prompts, messages, commands, file contents or transcripts are forwarded, and no directory path reaches the TV. The hook forwards to `127.0.0.1` only; the hub accepts events from localhost only.
 
 ## Task lists
 

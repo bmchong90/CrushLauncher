@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { createStore, cleanTasks, cleanTaskOp } = require('./state');
+const { gitState } = require('./git');
 
 const dir = path.join(os.homedir(), '.crushlauncher', 'claude-hub');
 const tokenFile = path.join(dir, 'token');
@@ -44,9 +45,18 @@ function clean(o) {
   ev.tasks = cleanTasks(o.tasks);
   ev.taskOp = cleanTaskOp(o.taskOp);
   if (ev.tasks === null || ev.taskOp === null) return null;
+  // local drive or POSIX path only: a UNC path would make git reach out over the network
+  ev.cwd = typeof o.cwd === 'string' && o.cwd.length <= 1024 && path.isAbsolute(o.cwd) && !/^[\\/]{2}/.test(o.cwd) ? o.cwd : null;
   ev.bg = o.bg || 0;
   ev.ts = o.ts || 0;
   return ev;
+}
+
+// Runs only while the TV is polling, at most once a minute per session.
+function refreshGit() {
+  for (const t of store.gitDue(Date.now())) {
+    gitState(t.cwd, t.pr).then((r) => { store.setGit(t.id, r); save(); }).catch(() => {});
+  }
 }
 
 function authed(req) {
@@ -79,5 +89,6 @@ http.createServer((req, res) => {
   } else if (req.method === 'GET' && url === '/status') {
     if (!authed(req)) return end(401);
     end(200, JSON.stringify(store.snapshot(Date.now())));
+    refreshGit(); // the answer shows up on the next poll
   } else end(404);
 }).listen(port, '0.0.0.0', () => console.log('claude-hub listening on port ' + port));

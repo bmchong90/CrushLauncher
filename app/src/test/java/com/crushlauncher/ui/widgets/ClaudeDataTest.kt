@@ -40,6 +40,11 @@ class ClaudeDataTest {
         assertTrue(s.sessions[3].tasks.isEmpty())
     }
 
+    @Test fun git() {
+        val s = parseClaudeStatus("""{"sessions":[{"id":"a","git":"merged"},{"id":"b","git":"??"},{"id":"c"}]}""")!!
+        assertEquals(listOf(ClaudeGit.Merged, null, null), s.sessions.map { it.git })
+    }
+
     @Test fun badJson() {
         assertNull(parseClaudeStatus("nope"))
         assertNull(parseClaudeStatus("[1]"))
