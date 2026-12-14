@@ -261,7 +261,8 @@ fun ClaudePanel(show: ClaudeShow, expandProgress: State<Float>, collapseProgress
             }
             itemsIndexed(shown, key = { _, it -> it.id }) { i, it -> SessionCard(it, i, shown.size, live, collapseProgress, motion, place(motion)) }
             if (ordered.size > shown.size) item(key = "more") {
-                Sans("+${ordered.size - shown.size} more", CrushColors.TextSecondary.copy(alpha = 0.6f), EyebrowSp * 1.15f, FontWeight.Normal, place(motion).graphicsLayer { alpha = leadFade(collapseProgress.value) }.padding(horizontal = 4.dp))
+                // no placement animation: its spring lags a growing card and draws this over the card's rows
+                Sans("+${ordered.size - shown.size} more", CrushColors.TextSecondary.copy(alpha = 0.6f), EyebrowSp * 1.15f, FontWeight.Normal, Modifier.graphicsLayer { alpha = leadFade(collapseProgress.value) }.padding(horizontal = 4.dp))
             }
         }
         if (needs > 0) AttentionChip(needs, motion, collapseProgress, island, Modifier.align(Alignment.TopEnd).padding(top = CrushSpace.M, end = CrushDims.ScreenPadding))
