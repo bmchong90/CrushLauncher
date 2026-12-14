@@ -95,7 +95,9 @@ enum class ClaudeState { NeedsInput, Working, Done, Idle }
 data class ClaudeAgent(val type: String, val running: Boolean)
 enum class ClaudeTaskStatus { Pending, Active, Done }
 data class ClaudeTask(val text: String, val status: ClaudeTaskStatus)
-data class ClaudeSession(val id: String, val title: String, val state: ClaudeState, val activity: String?, val agents: List<ClaudeAgent>, val tasks: List<ClaudeTask> = emptyList(), val startedAt: Long? = null)
+/** The session's pull request, or commits with no PR; icon colours follow Claude's session list. */
+enum class ClaudeGit { Merged, Open, Draft, Closed, Committed }
+data class ClaudeSession(val id: String, val title: String, val state: ClaudeState, val activity: String?, val agents: List<ClaudeAgent>, val tasks: List<ClaudeTask> = emptyList(), val startedAt: Long? = null, val git: ClaudeGit? = null)
 
 /**
  * Demo data. Turn it on (debuggable build, app stopped) by appending the DataStore entry `claude.demo` = "1":
@@ -123,13 +125,13 @@ object ClaudeFake {
             val bDone = p % 2 == 1
             val aNeeds = (p / 2) % 2 == 0
             return listOf(
-                if (aNeeds) ClaudeSession("demo-a", "CrushLauncher", ClaudeState.NeedsInput, "Waiting for approval: run tests", emptyList())
-                else ClaudeSession("demo-a", "CrushLauncher", ClaudeState.Working, "Reading file", emptyList()),
+                if (aNeeds) ClaudeSession("demo-a", "CrushLauncher", ClaudeState.NeedsInput, "Waiting for approval: run tests", emptyList(), git = ClaudeGit.Open)
+                else ClaudeSession("demo-a", "CrushLauncher", ClaudeState.Working, "Reading file", emptyList(), git = ClaudeGit.Open),
                 ClaudeSession("demo-b", "claude-hub", if (bDone) ClaudeState.Done else ClaudeState.Working, if (bDone) "Finished just now" else if ((p / 2) % 2 == 0) "Thinking…" else "Running command",
                     listOf(ClaudeAgent("Explore", !bDone), ClaudeAgent("general-purpose", !bDone), ClaudeAgent("code-reviewer", false), ClaudeAgent("test-runner", false)),
                     plan.mapIndexed { i, t -> ClaudeTask(t, if (bDone || i < 2) ClaudeTaskStatus.Done else if (i == 2) ClaudeTaskStatus.Active else ClaudeTaskStatus.Pending) }),
-                ClaudeSession("demo-c", "Docs", ClaudeState.Done, "Finished 2 minutes ago", emptyList()),
-                ClaudeSession("demo-d", "scratch-experiments-with-a-very-long-folder-name", ClaudeState.Idle, "Idle for 12 minutes", emptyList()),
+                ClaudeSession("demo-c", "Docs", ClaudeState.Done, "Finished 2 minutes ago", emptyList(), git = ClaudeGit.Merged),
+                ClaudeSession("demo-d", "scratch-experiments-with-a-very-long-folder-name", ClaudeState.Idle, "Idle for 12 minutes", emptyList(), git = ClaudeGit.Committed),
                 ClaudeSession("demo-e", "notes", ClaudeState.Done, "Finished 1 hour ago", emptyList()),
                 ClaudeSession("demo-f", "infra", ClaudeState.Idle, "Idle for 2 hours", emptyList()),
             )
@@ -360,6 +362,7 @@ private fun SessionCard(s: ClaudeSession, index: Int, count: Int, live: Boolean,
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                s.git?.let { GitIcon(it, 12.dp) }
                 Sans(s.title, if (s.state == ClaudeState.Idle) CrushColors.TextDim else CrushColors.Text, TitleSp, FontWeight.Medium, Modifier.weight(1f))
                 if (s.startedAt != null && (working || needs)) Elapsed(s.startedAt)
                 StateIcon(s.state, motion)
@@ -415,6 +418,39 @@ private fun Elapsed(startedAt: Long) {
     LaunchedEffect(startedAt) { while (true) { now.longValue = SystemClock.elapsedRealtime(); delay(1000 - now.longValue % 1000) } }
     Sans(formatElapsed(now.longValue - startedAt), CrushColors.TextSecondary, StatusSp, FontWeight.Normal)
 }
+
+/** Git glyph before the title, on a 16-unit grid: merge, pull request (open, draft, closed) or commit. */
+@Composable
+private fun GitIcon(git: ClaudeGit, size: Dp) = Spacer(Modifier.size(size).drawBehind {
+    val u = this.size.minDimension / 16f
+    val color = when (git) {
+        ClaudeGit.Merged -> Color(0xFFA371F7)
+        ClaudeGit.Open -> Color(0xFF3FB950)
+        ClaudeGit.Closed -> Color(0xFFF85149)
+        ClaudeGit.Draft, ClaudeGit.Committed -> Color(0xFF9198A1)
+    }
+    val w = 1.6f * u
+    fun dot(x: Float, y: Float) = drawCircle(color, 2f * u, Offset(x * u, y * u), style = Stroke(w))
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(color, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), w, StrokeCap.Round)
+    if (git == ClaudeGit.Committed) {
+        drawCircle(color, 3f * u, center, style = Stroke(w))
+        line(1f, 8f, 5f, 8f); line(11f, 8f, 15f, 8f)
+        return@drawBehind
+    }
+    dot(4f, 3.5f); dot(4f, 12.5f); line(4f, 5.5f, 4f, 10.5f)
+    when (git) {
+        ClaudeGit.Merged -> {
+            dot(12f, 9f)
+            drawPath(Path().apply { moveTo(4f * u, 5.5f * u); quadraticTo(5f * u, 9f * u, 10f * u, 9f * u) }, color, style = Stroke(w, cap = StrokeCap.Round))
+        }
+        ClaudeGit.Open -> {
+            dot(12f, 12.5f); line(12f, 10.5f, 12f, 6f); line(12f, 6f, 9.5f, 3.5f)
+            line(9.5f, 3.5f, 11.5f, 1.5f); line(9.5f, 3.5f, 11.5f, 5.5f)
+        }
+        ClaudeGit.Draft -> { dot(12f, 12.5f); line(12f, 3f, 12f, 3.5f); line(12f, 7f, 12f, 7.5f) }
+        else -> { dot(12f, 12.5f); line(12f, 10.5f, 12f, 8f); line(10f, 2f, 14f, 6f); line(14f, 2f, 10f, 6f) }
+    }
+})
 
 /** Claude's 12-ray starburst, drawn as rounded strokes of uneven length from the centre. Static. */
 @Composable

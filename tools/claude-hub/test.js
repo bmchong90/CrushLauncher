@@ -12,6 +12,43 @@ const ev = (event, o = {}) => ({ event, sid: 'abcdef123456', project: 'proj', bg
 const T = 1e9;
 const one = (st, now) => st.snapshot(now).sessions[0];
 
+// git badge: PR state wins, then commits with no PR, then the PR seen earlier
+const gitTests = (async () => {
+  const { gitState } = require('./git');
+  const fake = ({ branch = 'feat', ahead = '1', prs = {}, head = 'aaa' }) => async (cmd, args) => {
+    if (cmd === 'gh') return prs[args[2]] ? JSON.stringify({ number: 7, state: 'OPEN', isDraft: false, headRefOid: 'aaa', ...prs[args[2]] }) : null;
+    const a = args.slice(4).join(' ');
+    if (a === 'branch --show-current') return branch;
+    if (a === 'remote get-url origin') return 'git@github.com:o/r.git';
+    if (a === 'rev-parse --abbrev-ref origin/HEAD') return 'origin/main';
+    if (a === 'rev-parse HEAD') return head;
+    return a.startsWith('rev-list') ? ahead : null;
+  };
+  const is = async (o, known, git) => assert.strictEqual((await gitState('x', known, fake(o))).git, git);
+  await is({ branch: null }, null, null); // not a repo
+  await is({ prs: { feat: {} } }, null, 'open');
+  await is({ prs: { feat: { isDraft: true } } }, null, 'draft');
+  await is({ prs: { feat: { state: 'CLOSED' } } }, null, 'closed');
+  await is({ prs: { feat: { state: 'MERGED' } } }, null, 'merged');
+  await is({ prs: { feat: { state: 'MERGED' } }, head: 'bbb' }, null, 'committed');
+  await is({}, null, 'committed');
+  await is({ branch: 'main', ahead: '0' }, null, null);
+  await is({ branch: 'main', ahead: '0', prs: { 7: { state: 'MERGED' } } }, 7, 'merged');
+
+  const g = createStore();
+  g.apply(ev('UserPromptSubmit', { cwd: '/repo' }), T);
+  assert.strictEqual(g.gitDue(T).length, 1);
+  assert.strictEqual(g.gitDue(T + 1000).length, 0);
+  g.apply(ev('Stop'), T + 2000);
+  assert.strictEqual(g.gitDue(T + 2000).length, 1);
+  g.setGit('abcdef12', { git: 'merged', pr: 7 });
+  assert.strictEqual(one(g, T + 3000).git, 'merged');
+  assert.ok(!JSON.stringify(g.snapshot(T + 3000)).includes('/repo'));
+  const g2 = createStore();
+  g2.load(g.dump(), T + 3000);
+  assert.strictEqual(one(g2, T + 3000).git, 'merged');
+})();
+
 // needs_input -> PreToolUse -> working
 let st = createStore();
 st.apply(ev('SessionStart'), T);
@@ -286,5 +323,6 @@ function req(port, method, p, headers, body) {
       assert.deepStrictEqual(s2.tasks, tk(['a', 'done'], ['b', 'active']));
     } finally { hub2.kill(); }
   } finally { hub.kill(); fs.rmSync(home, { recursive: true, force: true }); }
+  await gitTests;
   console.log('PASS');
 })().catch((e) => { console.error(e); process.exit(1); });

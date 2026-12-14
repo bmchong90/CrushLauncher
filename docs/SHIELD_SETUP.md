@@ -202,7 +202,7 @@ Notes:
 
 ## 13. Claude Code sessions on the TV (optional)
 
-Shows what your Claude Code sessions are doing (working, needs input, done) beside the bar. A small hub runs on your PC, Claude Code reports to it through hooks, and the TV reads it over your home network. Only state, titles and short activity phrases are sent; see `tools/claude-hub/README.md` for exactly what.
+Shows what your Claude Code sessions are doing (working, needs input, done) beside the bar. A small hub runs on your PC, Claude Code reports to it through hooks, and the TV reads it over your home network. Only state, titles, short activity phrases and one git word per session (such as `open` or `merged`) are sent; see `tools/claude-hub/README.md` for exactly what.
 
 You need Node 24 and this repository on the PC. Run the commands from the repository folder.
 
