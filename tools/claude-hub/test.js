@@ -7,6 +7,7 @@ const net = require('net');
 const path = require('path');
 const { spawn } = require('child_process');
 const { createStore } = require('./state');
+const { mergeHooks } = require('./setup');
 
 const ev = (event, o = {}) => ({ event, sid: 'abcdef123456', project: 'proj', bg: 0, ...o });
 const T = 1e9;
@@ -187,15 +188,55 @@ st.apply(ev('Stop', { bg: 0 }), T + 99);
 assert.strictEqual(one(st, T + 99).elapsedMs, null);
 
 // hook.js: real payload shapes -> sanitized event (body captured by a tiny local server)
-function hookBody(eventName, input) {
+function hookBody(eventName, input, ...args) {
   return new Promise((resolve) => {
     const srv = http.createServer((rq, rs) => {
       let d = ''; rq.on('data', (c) => (d += c)); rq.on('end', () => { rs.writeHead(204); rs.end(); srv.close(); resolve(JSON.parse(d)); });
     }).listen(0, '127.0.0.1', () => {
-      const p = spawn(process.execPath, [path.join(__dirname, 'hook.js'), eventName], { env: { ...process.env, CLAUDE_HUB_PORT: String(srv.address().port) }, stdio: ['pipe', 'ignore', 'ignore'] });
+      const p = spawn(process.execPath, [path.join(__dirname, 'hook.js'), eventName, ...args], { env: { ...process.env, CLAUDE_HUB_PORT: String(srv.address().port) }, stdio: ['pipe', 'ignore', 'ignore'] });
       p.stdin.end(JSON.stringify(input));
     });
   });
+}
+
+// Codex: v7 ids made in the same minute stay apart, Interrupt ends the turn and a late Post does not revive it
+{
+  const st = createStore(), cx = (event, sid, o = {}) => ev(event, { source: 'codex', sid, ...o });
+  const A = '0193f1a2-0000-7abc-8def-aaaaaaaaaaaa', B = '0193f1a2-0001-7abc-8def-bbbbbbbbbbbb';
+  st.apply(cx('UserPromptSubmit', A), T); st.apply(cx('UserPromptSubmit', B), T); st.apply(ev('SessionStart'), T);
+  assert.deepStrictEqual(st.snapshot(T).sessions.map((s) => s.source).sort(), ['claude', 'codex', 'codex']);
+  st.apply(cx('PreToolUse', A, { tool: 'apply_patch', detail: 'a.kt' }), T + 1);
+  const a = () => st.snapshot(T + 9).sessions.find((s) => s.id === 'cx-aaaaaaaaaaaa');
+  assert.strictEqual(a().activity, 'Editing a.kt');
+  st.apply(cx('Interrupt', A), T + 2); st.apply(cx('PostToolUse', A), T + 3);
+  assert.deepStrictEqual([a().state, a().elapsedMs], ['idle', null]);
+  st.apply(cx('UserPromptSubmit', A), T + 4); st.apply(cx('PostToolUse', A), T + 5);
+  assert.strictEqual(a().state, 'working');
+  const again = createStore(); again.load(st.dump(), T + 6);
+  assert.strictEqual(again.snapshot(T + 6).sessions.find((s) => s.id === 'cx-aaaaaaaaaaaa').source, 'codex');
+  st.apply(cx('SessionEnd', B), T + 7);
+  assert.strictEqual(st.snapshot(T + 7).sessions.length, 2);
+}
+// privacy: nothing but project and state is shown or saved
+{
+  const st = createStore({ privacy: true });
+  st.apply(ev('SubagentStart', { title: 'LEAK', agentId: 'z', agentType: 'LEAK' }), T);
+  st.apply(ev('PreToolUse', { title: 'LEAK', tool: 'Read', detail: 'LEAK', tasks: [{ text: 'LEAK', status: 'active' }] }), T);
+  assert.ok(!JSON.stringify([st.snapshot(T), st.dump()]).includes('LEAK'));
+  assert.deepStrictEqual([one(st, T).title, one(st, T).state, st.snapshot(T).allDone], ['proj', 'working', false]);
+}
+// setup: other hooks survive, ours (old path too) are replaced not doubled, uninstall leaves the rest
+{
+  const cmd = (e) => 'node "C:/Users/a b/.crushlauncher/claude-hub/app/hook.js" ' + e;
+  const mine = { matcher: 'Bash', hooks: [{ type: 'command', command: 'mine' }] };
+  const old = { type: 'command', command: 'node C:\\r\\tools\\claude-hub\\hook.js Stop' };
+  const cfg = { model: 'x', hooks: { Stop: [mine, { hooks: [old, { type: 'command', command: 'also mine' }] }], Notification: [{ hooks: [old] }] } };
+  const next = mergeHooks(cfg, ['Stop'], cmd);
+  assert.deepStrictEqual(next.hooks.Stop.map((g) => g.hooks.map((h) => h.command)), [['mine'], ['also mine'], [cmd('Stop')]]);
+  assert.ok(!('Notification' in next.hooks) && next.model === 'x');
+  assert.deepStrictEqual(mergeHooks(next, ['Stop'], cmd), next);
+  assert.deepStrictEqual(mergeHooks(mergeHooks({ a: 1 }, ['Stop'], cmd), [], cmd), { a: 1 });
+  assert.throws(() => mergeHooks([], ['Stop'], cmd)); assert.throws(() => mergeHooks({ hooks: { Stop: 1 } }, ['Stop'], cmd));
 }
 
 // integration
@@ -244,6 +285,13 @@ function req(port, method, p, headers, body) {
   assert.ok(!('detail' in (await det('mcp__s__t', { file_path: '/a/b.txt' }))));
   assert.strictEqual((await det('Bash', { description: 'a\nb\u0007c' })).detail, 'a b c');
   assert.ok(!('detail' in (await hookBody('PostToolUse', { ...base, tool_name: 'Read', tool_input: { file_path: '/a/b.txt' } }))));
+  // Codex shapes
+  const cdx = (tool, inp) => hookBody('PreToolUse', { ...base, tool_name: tool, tool_input: inp }, 'codex');
+  b = await cdx('apply_patch', { command: '*** Begin Patch\n*** Update File: /secret/dir/Home.kt\n+LEAK' });
+  assert.deepStrictEqual([b.source, b.detail], ['codex', 'Home.kt']); assert.ok(!/LEAK|secret/.test(JSON.stringify(b)));
+  b = await cdx('Bash', { command: 'SECRETCMD' }); assert.ok(!('detail' in b) && !JSON.stringify(b).includes('SECRETCMD'));
+  assert.deepStrictEqual((await cdx('update_plan', { explanation: 'LEAK', plan: [{ step: 'One', status: 'in_progress' }] })).tasks, tk(['One', 'active']));
+  assert.strictEqual((await det('Read', {})).source, 'claude');
   // titles: from the transcript tail on Stop/SessionStart/UserPromptSubmit, newest wins, fallback to session_title, PreToolUse too (a restarted hub learns it at once), none on PostToolUse
   const tf = path.join(os.tmpdir(), 'hub-title-' + process.pid + '.jsonl');
   fs.writeFileSync(tf, JSON.stringify({ type: 'custom-title', customTitle: 'Old name' }) + '\n' + '{"type":"x","pad":"' + 'p'.repeat(70000) + '"}\n' + JSON.stringify({ type: 'custom-title', customTitle: 'New\u0007 name', sessionId: 's' }) + '\n{"type":"user"}\n');
@@ -262,9 +310,15 @@ function req(port, method, p, headers, body) {
     for (let i = 0; i < 50; i++) {
       try { await req(port, 'GET', '/status', {}); break; } catch { await new Promise((r) => setTimeout(r, 100)); }
     }
+    const secretHdr = { 'Content-Type': 'application/json', 'X-Hub-Secret': fs.readFileSync(path.join(home, '.crushlauncher', 'claude-hub', 'hook-secret'), 'utf8').trim() };
     const body = JSON.stringify({ event: 'UserPromptSubmit', sid: 'zzzzzzzz1', project: 'p', title: 't', bg: 0, ts: 1 });
-    assert.strictEqual((await req(port, 'POST', '/event', { 'Content-Type': 'application/json' }, body)).code, 204);
-    assert.strictEqual((await req(port, 'POST', '/event', {}, '{"event":1}')).code, 400);
+    assert.strictEqual((await req(port, 'POST', '/event', secretHdr, body)).code, 204);
+    // no secret, a wrong one, the TV's token, or a browser: refused
+    for (const h of [{}, { 'X-Hub-Secret': 'x' }, { 'X-Hub-Secret': fs.readFileSync(tokenFile, 'utf8').trim() }, { ...secretHdr, Origin: 'https://evil.example' }, { ...secretHdr, 'Sec-Fetch-Site': 'cross-site' }]) {
+      assert.strictEqual((await req(port, 'POST', '/event', h, body)).code, 403);
+      assert.strictEqual((await req(port, 'POST', '/shutdown', h)).code, 403);
+    }
+    assert.strictEqual((await req(port, 'POST', '/event', secretHdr, '{"event":1}')).code, 400);
     assert.strictEqual((await req(port, 'GET', '/status', {})).code, 401);
     const token = fs.readFileSync(tokenFile, 'utf8').trim();
     const r = await req(port, 'GET', '/status', { Authorization: 'Bearer ' + token });
@@ -273,7 +327,7 @@ function req(port, method, p, headers, body) {
     assert.strictEqual((await req(port, 'GET', '/nope', {})).code, 404);
     // persistence: tasks survive a hub restart (state.json written after ~500 ms)
     const tokenHdr = { Authorization: 'Bearer ' + token };
-    const post = (o) => req(port, 'POST', '/event', { 'Content-Type': 'application/json' }, JSON.stringify({ sid: 'persist01', project: 'p', bg: 0, ts: Date.now(), ...o }));
+    const post = (o) => req(port, 'POST', '/event', secretHdr, JSON.stringify({ sid: 'persist01', project: 'p', bg: 0, ts: Date.now(), ...o }));
     await post({ event: 'PreToolUse', tool: 'TodoWrite', tasks: tk(['a', 'active'], ['b', 'pending']) });
     await new Promise((r) => setTimeout(r, 900));
     hub.kill(); await new Promise((r) => hub.once('exit', r));
@@ -284,7 +338,22 @@ function req(port, method, p, headers, body) {
       await post({ event: 'PreToolUse', taskOp: { advance: true } });
       const s2 = JSON.parse((await req(port, 'GET', '/status', tokenHdr)).body).sessions.find((s) => s.id === 'persist0');
       assert.deepStrictEqual(s2.tasks, tk(['a', 'done'], ['b', 'active']));
-    } finally { hub2.kill(); }
+      assert.strictEqual((await req(port, 'POST', '/shutdown', secretHdr)).code, 204);
+      await new Promise((r) => (hub2.exitCode !== null ? r() : hub2.once('exit', r)));
+      // nothing listening: several hooks at once start exactly one hub, each event arrives, and the session's keys are not passed on
+      const env = { ...process.env, CLAUDE_HUB_PORT: String(port), HOME: home, USERPROFILE: home, SOME_API_KEY: 'LEAK' };
+      const run = (sid, e = 'UserPromptSubmit') => new Promise((r) => { const p = spawn(process.execPath, [path.join(__dirname, 'hook.js'), e], { env, stdio: ['pipe', 'ignore', 'ignore'] }); p.once('exit', r); p.stdin.end(JSON.stringify({ session_id: sid, cwd: '/x/p' })); });
+      await run('ended001', 'SessionEnd');
+      await assert.rejects(req(port, 'GET', '/status', {})); // an ending session does not start it
+      assert.deepStrictEqual(await Promise.all(['selfst01', 'selfst02', 'selfst03'].map((s) => run(s))), [0, 0, 0]);
+      const ids = JSON.parse((await req(port, 'GET', '/status', tokenHdr)).body).sessions.map((s) => s.id);
+      for (const s of ['selfst01', 'selfst02', 'selfst03']) assert.ok(ids.includes(s), s);
+      if (fs.existsSync('/proc')) {
+        const hubs = fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p)).filter((p) => { try { return fs.readFileSync(`/proc/${p}/environ`, 'utf8').split('\0').includes('HOME=' + home); } catch { return false; } });
+        assert.strictEqual(hubs.length, 1);
+        assert.ok(!fs.readFileSync(`/proc/${hubs[0]}/environ`, 'utf8').includes('LEAK'));
+      }
+    } finally { hub2.kill(); await req(port, 'POST', '/shutdown', secretHdr).catch(() => {}); await new Promise((r) => setTimeout(r, 200)); }
   } finally { hub.kill(); fs.rmSync(home, { recursive: true, force: true }); }
   console.log('PASS');
 })().catch((e) => { console.error(e); process.exit(1); });

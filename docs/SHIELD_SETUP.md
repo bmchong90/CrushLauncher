@@ -200,44 +200,36 @@ Notes:
 - Apps that publish no title are ignored. Apps that give no album art show a plain tile.
 - To take the access away, switch it off in the notification access screen, or run `adb shell cmd notification disallow_listener com.crushlauncher/com.crushlauncher.media.MediaAccessService`.
 
-## 13. Claude Code sessions on the TV (optional)
+## 13. Claude Code and Codex sessions on the TV (optional)
 
-Shows what your Claude Code sessions are doing (working, needs input, done) beside the bar. A small hub runs on your PC, Claude Code reports to it through hooks, and the TV reads it over your home network. Only state, titles and short activity phrases are sent; see `tools/claude-hub/README.md` for exactly what.
+Shows what your Claude Code and Codex sessions are doing (working, needs input, done) beside the bar. A small hub runs on your PC, the agents report to it through hooks, and the TV reads it over your home network. The hub has no window: the first session starts it, and later ones start it again if it stopped. Only sessions on this PC show, not cloud ones. See `tools/claude-hub/README.md` for exactly what is sent.
 
-You need Node 24 and this repository on the PC. Run the commands from the repository folder.
+You need Node 22 or newer and this repository on the PC. Run the commands from the repository folder.
 
-1. Start the hub. To keep it running after every sign-in, register it as a scheduled task (hub.js has no dependencies):
+1. Install the hub. It lists what it will change and asks before doing it (`--dry-run` only lists). It copies the hub to `~/.crushlauncher/claude-hub/app`, adds the hooks to Claude Code and Codex (yours are kept, with a copy of each edited file), and removes the old `ClaudeHub` sign-in task that opened a window:
 
 ```
-$a = New-ScheduledTaskAction -Execute (Get-Command node).Source -Argument "`"$PWD\tools\claude-hub\hub.js`""
-Register-ScheduledTask ClaudeHub -Action $a -Trigger (New-ScheduledTaskTrigger -AtLogOn)
-Start-ScheduledTask ClaudeHub
+node tools\claude-hub\setup.js
 ```
 
-   Or just run `node tools/claude-hub/hub.js` in a window and leave it open. Check: `(Get-Content ~\.crushlauncher\claude-hub\token)` prints a long token.
-2. Let the TV in through the firewall. In an elevated PowerShell (private network profile only):
+   Add `--privacy on` to show only project names and status on the TV.
+2. Let the TV in through the firewall. In an elevated PowerShell (private network profile only). If Windows asks whether to allow Node, choose Cancel: this rule is narrower. Never forward this port on your router.
 
 ```
 New-NetFirewallRule -DisplayName "claude-hub" -Direction Inbound -Protocol TCP -LocalPort 47821 -RemoteAddress <shield-ip> -Profile Private -Action Allow
 ```
 
-3. Add the hooks to Claude Code. This prints the block; paste it into `~/.claude/settings.json`, merging with any `hooks` you already have:
+3. Codex only: open it in a terminal, type `/hooks` and approve the new hooks once. Then start new sessions; running ones keep the old settings. Sessions inside T3 Code use the same hooks (if you gave an agent its own home folder there, run setup again with `CLAUDE_CONFIG_DIR` or `CODEX_HOME` set to it).
+4. On the TV, open Settings > Home > Agents. Turn on "Show sessions", enter `<pc-ip>:47821` as the host and the token from `~/.crushlauncher/claude-hub/token`, then start a session and watch it appear.
 
-```
-$h = "$PWD\tools\claude-hub\hook.js" -replace '\\','/'
-$ev = 'SessionStart','SessionEnd','UserPromptSubmit','PreToolUse','PostToolUse','PostToolUseFailure','PermissionRequest','PermissionDenied','Notification','SubagentStart','SubagentStop','Stop','StopFailure'
-$o = [ordered]@{}; foreach ($e in $ev) { $o[$e] = @(@{ hooks = @(@{ type = 'command'; command = "node $h $e" }) }) }
-@{ hooks = $o } | ConvertTo-Json -Depth 6
-```
-
-   Start a new Claude Code session afterwards; running ones keep the old settings.
-4. On the TV, open Settings > Claude. Turn on "Show sessions", enter `<pc-ip>:47821` as the host and the token from step 1, then start a Claude Code session and watch it appear.
+After updating this repository, run setup again: the installed copy does not change by itself.
 
 Troubleshooting:
-- **Nothing shows:** open `http://localhost:47821/status` on the PC with the header `Authorization: Bearer <token>`. No sessions there means the hooks are not loaded (step 3). Sessions there but not on the TV means the firewall rule or the host/token on the TV.
-- **Restarting the hub:** `schtasks /End` does not stop node. Kill the hub's node process, then run `Start-ScheduledTask ClaudeHub`.
-- **New token:** delete `~/.crushlauncher/claude-hub/token`, restart the hub, and enter the new token on the TV.
+- **Nothing shows:** open `http://localhost:47821/status` on the PC with the header `Authorization: Bearer <token>`. No answer or no sessions means the hooks are not running (steps 1 and 3). Sessions there but not on the TV means the firewall rule or the host/token on the TV.
+- **The hub does not start:** run `node ~/.crushlauncher/claude-hub/app/hub.js` in a terminal to see the error.
+- **New token:** delete `~/.crushlauncher/claude-hub/token`, run setup again, and enter the new token on the TV.
 - **PC address changed:** reserve an address for the PC in your router, then update the host on the TV.
+- **Remove it:** `node tools\claude-hub\setup.js --uninstall`, then `Remove-NetFirewallRule -DisplayName claude-hub` in an elevated PowerShell.
 
 ## 14. For AI agents: running this setup for someone
 
@@ -332,7 +324,7 @@ Check: `adb -s <ip>:5555 shell appops get com.crushlauncher REQUEST_INSTALL_PACK
 - Option B only: the HOME resolve check from step 7 shows `com.crushlauncher/.MainActivity`.
 - The user confirms that Settings > Music says "Can see what is playing" and, if they replaced Home, that Home opens CrushLauncher.
 
-**10. Claude hub (only if they want Claude Code sessions on the TV; ask first).** Follow section 13. Ask before you: register the `ClaudeHub` scheduled task, add the firewall rule (needs an elevated PowerShell, so the user may have to run it), and edit `~/.claude/settings.json` (merge the hooks, keep existing ones, show the diff). Never print the token in chat: the user reads it from `~/.crushlauncher/claude-hub/token` and types it on the TV (Settings > Claude), or you pass it only to the on-TV entry, never to any other service. Check: the hub answers `/status` with the bearer token, and the user sees a session appear on the TV. To undo: remove the hooks from settings.json, `Unregister-ScheduledTask ClaudeHub`, and `Remove-NetFirewallRule -DisplayName claude-hub`.
+**10. Agents hub (only if they want Claude Code or Codex sessions on the TV; ask first).** Follow section 13. Run `node tools/claude-hub/setup.js --dry-run`, show the user what it lists, and run it with `--yes` only after they agree. Ask before the firewall rule too (it needs an elevated PowerShell, so the user may have to run it). The user approves the Codex hooks themselves with `/hooks`. Never print the token or `hook-secret` in chat: the user reads the token from `~/.crushlauncher/claude-hub/token` and types it on the TV (Settings > Home > Agents), or you pass it only to the on-TV entry, never to any other service. Check: the hub answers `/status` with the bearer token, and the user sees a session appear on the TV. To undo: `node tools/claude-hub/setup.js --uninstall` and `Remove-NetFirewallRule -DisplayName claude-hub`.
 
 Then tell the user what changed on their Shield and how to undo it: nothing (app only), the remap in their button app (option A), or `pm enable com.google.android.tvlauncher` (option B, section 7). Also tell them that updates show up as a dot on the launcher's Settings icon, and that the Shield's IP can change (reserving it in the router stops that).
 

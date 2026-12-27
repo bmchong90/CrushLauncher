@@ -58,14 +58,14 @@ const LABELS = [
   [/^(Bash|PowerShell)$/, (d) => 'Running: ' + d, 'Running command'],
   [/^(Read|NotebookRead)$/, (d) => 'Reading ' + d, 'Reading file'],
   [/^(Write)$/, (d) => 'Writing ' + d, 'Editing file'],
-  [/^(Edit|MultiEdit|NotebookEdit)$/, (d) => 'Editing ' + d, 'Editing file'],
+  [/^(Edit|MultiEdit|NotebookEdit|apply_patch)$/, (d) => 'Editing ' + d, 'Editing file'],
   [/^Grep$/, (d) => 'Searching for "' + d + '"', 'Searching'],
   [/^Glob$/, (d) => 'Finding files ' + d, 'Searching'],
   [/^LS$/, (d) => 'Listing ' + d, 'Searching'],
   [/^WebFetch$/, (d) => 'Fetching ' + d, 'Browsing the web'],
   [/^WebSearch$/, (d) => 'Searching the web: ' + d, 'Browsing the web'],
-  [/^(Agent|Task)$/, (d) => 'Delegating: ' + d, 'Delegating to subagent'],
-  [/^(TodoWrite|TaskCreate|TaskUpdate|mcp__ccd_turn__update_plan)$/, null, 'Updating tasks'],
+  [/^(Agent|Task|spawn_agent)$/, (d) => 'Delegating: ' + d, 'Delegating to subagent'],
+  [/^(TodoWrite|TaskCreate|TaskUpdate|update_plan|mcp__ccd_turn__update_plan)$/, null, 'Updating tasks'],
 ];
 const clipAct = (s) => (s.length > 60 ? s.slice(0, 59) + '…' : s);
 function activityFor(tool, detail) {
@@ -76,14 +76,18 @@ function activityFor(tool, detail) {
   return 'Using ' + (m ? m[1] : tool).replace(/[^A-Za-z0-9_]/g, '').slice(0, 24);
 }
 
-function createStore() {
+// Codex ids are UUIDv7: the first 8 characters are only a coarse timestamp, so use the random tail instead.
+const idFor = (ev) => (ev.source === 'codex' ? 'cx-' + String(ev.sid).slice(-12) : String(ev.sid).slice(0, 8));
+
+// privacy: only project, state and timing are shown or saved.
+function createStore({ privacy = false } = {}) {
   const sessions = new Map();
 
   function get(ev, now) {
-    const id = String(ev.sid).slice(0, 8);
+    const id = idFor(ev);
     let s = sessions.get(id);
     if (!s) {
-      s = { id, title: ev.project || id, project: ev.project || null, state: 'idle', activity: null, agents: [], tasks: [], ids: [], created: 0, updatedAt: now };
+      s = { id, source: ev.source === 'codex' ? 'codex' : 'claude', title: ev.project || id, project: ev.project || null, state: 'idle', activity: null, agents: [], tasks: [], ids: [], created: 0, updatedAt: now };
       sessions.set(id, s);
     }
     return s;
@@ -91,7 +95,8 @@ function createStore() {
 
   function apply(ev, now) {
     if (!ev || !ev.sid || !ev.event) return;
-    if (ev.event === 'SessionEnd') { sessions.delete(String(ev.sid).slice(0, 8)); return; }
+    if (ev.event === 'SessionEnd') { sessions.delete(idFor(ev)); return; }
+    if (ev.event === 'UserPromptSubmit' && ev.agentId) return; // a subagent's prompt is not a new turn
     const s = get(ev, now);
     if (ev.project) s.project = ev.project;
     if (ev.title) s.title = ev.title;
@@ -110,7 +115,8 @@ function createStore() {
     const resting = s.state !== 'working' && s.state !== 'needs_input';
     const late = ev.event === 'PostToolUse' || ev.event === 'PostToolUseFailure' || ev.event === 'PermissionDenied';
     // Hooks are separate processes: a Post from the finished turn can land after Stop and must not revive it.
-    if (late && s.state === 'done') return;
+    if (late && (s.state === 'done' || s.interrupted)) return;
+    if (ev.event === 'UserPromptSubmit' || ev.event === 'PreToolUse') s.interrupted = false;
     if (ev.event === 'UserPromptSubmit' || (resting && ev.event === 'PreToolUse')) s.startedAt = now;
     switch (ev.event) {
       case 'SessionStart':
@@ -142,6 +148,10 @@ function createStore() {
         if (s.state === 'working' && !s.agents.some((x) => x.status === 'running')) s.activity = 'Thinking…';
         break;
       }
+      case 'Interrupt': // Codex only: the user stopped the turn
+        s.state = 'idle'; s.activity = null; s.startedAt = null; s.interrupted = true;
+        for (const a of s.agents) if (a.status === 'running') { a.status = 'done'; a.finishedAt = now; }
+        break;
       case 'Stop':
       case 'StopFailure':
         if (ev.bg > 0) { s.state = 'working'; s.activity = 'Background tasks'; }
@@ -151,6 +161,8 @@ function createStore() {
     }
   }
 
+  const redact = (s) => ({ ...s, title: s.project || s.source, activity: null, tasks: [], agents: [], runningAgents: 0 });
+
   function snapshot(now) {
     const out = [];
     for (const [id, s] of sessions) {
@@ -158,7 +170,7 @@ function createStore() {
       s.agents = s.agents.filter((a) => a.status === 'running' || now - a.finishedAt <= AGENT_KEEP_MS);
       const stale = s.state === 'working' && s.activity !== 'Background tasks' && now - s.updatedAt > STALE_WORKING_MS;
       out.push({
-        id: s.id, title: s.title, project: s.project,
+        id: s.id, source: s.source, title: s.title, project: s.project,
         state: stale ? 'idle' : s.state,
         activity: stale ? null : s.activity,
         elapsedMs: !stale && s.startedAt && (s.state === 'working' || s.state === 'needs_input') ? now - s.startedAt : null,
@@ -170,12 +182,12 @@ function createStore() {
     }
     out.sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.updatedAt - a.updatedAt);
     const allDone = out.every((s) => s.state !== 'needs_input' && s.state !== 'working' && !s.agents.some((a) => a.status === 'running'));
-    return { sessions: out, allDone, serverTime: now };
+    return { sessions: privacy ? out.map(redact) : out, allDone, serverTime: now };
   }
 
   // Persistence: only the fields the snapshot already shows (plus task ids).
   function dump() {
-    return { v: 1, sessions: [...sessions.values()].map((s) => ({ id: s.id, title: s.title, project: s.project, state: s.state, activity: s.activity,
+    return { v: 1, sessions: [...sessions.values()].map((s) => (privacy ? redact(s) : s)).map((s) => ({ id: s.id, source: s.source, title: s.title, project: s.project, state: s.state, activity: s.activity,
       tasks: s.tasks, ids: s.ids, created: s.created, agents: s.agents, startedAt: s.startedAt, updatedAt: s.updatedAt })) };
   }
   function load(d, now) {
@@ -184,7 +196,7 @@ function createStore() {
       if (!x || typeof x.id !== 'string' || !Number.isFinite(x.updatedAt) || now - x.updatedAt > DROP_MS) continue;
       const tasks = cleanTasks(x.tasks) || [];
       const ids = tasks.map((_, i) => (typeof (x.ids || [])[i] === 'string' ? x.ids[i] : String(i + 1)));
-      sessions.set(x.id, { id: x.id, title: String(x.title || x.id).slice(0, 120), project: typeof x.project === 'string' ? x.project.slice(0, 120) : null,
+      sessions.set(x.id, { id: x.id, source: x.source === 'codex' ? 'codex' : 'claude', title: String(x.title || x.id).slice(0, 120), project: typeof x.project === 'string' ? x.project.slice(0, 120) : null,
         state: x.state in ORDER ? x.state : 'idle', activity: typeof x.activity === 'string' ? x.activity.slice(0, 120) : null,
         agents: [], tasks, ids, created: Number.isInteger(x.created) ? x.created : tasks.length,
         startedAt: Number.isFinite(x.startedAt) ? x.startedAt : null, updatedAt: x.updatedAt });

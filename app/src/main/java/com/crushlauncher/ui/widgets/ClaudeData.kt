@@ -66,6 +66,7 @@ fun parseClaudeStatus(json: String, now: Long = 0L): ClaudeStatus? = runCatching
                 else -> ClaudeState.Idle
             },
             activity = s.str("activity"),
+            source = if (s.str("source") == "codex") AgentSource.Codex else AgentSource.Claude, // absent from older hubs
             // the hub sends a duration, not a timestamp, so PC and TV clocks never need to agree
             startedAt = (s["elapsedMs"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()?.takeIf { it in 0..86_400_000 }?.let { now - it },
             agents = (s["agents"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.take(CAP_AGENTS)
