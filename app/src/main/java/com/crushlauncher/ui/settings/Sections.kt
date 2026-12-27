@@ -43,6 +43,7 @@ import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.overallIndex
 import com.crushlauncher.ui.theme.sizeIndex
 import com.crushlauncher.ui.widgets.CityScreen
+import com.crushlauncher.ui.home.SLEEP_PREF
 import com.crushlauncher.ui.widgets.PREF_CLAUDE_HOST
 import com.crushlauncher.ui.widgets.PREF_CLAUDE_ON
 import com.crushlauncher.ui.widgets.PREF_CLAUDE_TOKEN
@@ -167,7 +168,7 @@ fun HomeSettings(allApps: List<AppEntry>) {
                 GroupDivider()
                 nav.Link("city", "City", city.ifBlank { "Not set" }, "Where the weather comes from.")
                 GroupDivider()
-                nav.Link("claude", "Claude", if (claudeOn) "On" else "Off", "Shows your Claude Code sessions beside the bar.")
+                nav.Link("claude", "Agents", if (claudeOn) "On" else "Off", "Shows your Claude Code and Codex sessions beside the bar.")
                 GroupDivider()
                 SwitchRow("tickers.show", "Stocks", "Off: the bar shrinks to fit.")
                 if (stocksOn) Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { // children of Stocks
@@ -178,6 +179,7 @@ fun HomeSettings(allApps: List<AppEntry>) {
             SettingsGroup("Rows") {
                 nav.Link("rows", "Rows", description = "Which rows Home shows, and their order.")
                 PrefSegmented("Top of Home", "home.openArea", listOf("News" to "headlines", "Nothing" to "empty"), "headlines", description = "What shows above the rows when no music plays.")
+                PrefChoice("Sleepy mode", SLEEP_PREF, listOf("Off" to "off", "1 min" to "1", "5 min" to "5", "10 min" to "10"), description = "Left alone at the top of Home, the apps and news fade away and the wallpaper stays. Any button brings them back.")
                 nav.Link("feed", "News sources", "$feeds", "Where the headlines come from.")
             }
             SettingsGroup("Apps row") {
@@ -206,7 +208,7 @@ private fun ClaudeScreen(nav: SubNav) {
     var host by remember { mutableStateOf<String?>(null) } // null: show the saved one
     var token by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    nav.Screen("Claude") {
+    nav.Screen("Agents") {
         ToggleRow("Show sessions", on, { scope.launch { prefs.setString(PREF_CLAUDE_ON, if (it) "1" else "0") } })
         GroupLabel("Hub address")
         CrushField(host ?: savedHost, { host = it; error = null }, "192.168.x.x:47821", Modifier.fillMaxWidth(), KeyboardType.Uri, onDone = {
@@ -219,7 +221,7 @@ private fun ClaudeScreen(nav: SubNav) {
             if (v == null) error = "The token is 16 to 128 letters, digits, - or _." else { error = null; token = ""; scope.launch { prefs.setString(PREF_CLAUDE_TOKEN, v) } }
         })
         error?.let { Note(it) }
-        Note("Run the hub on your PC (tools/claude-hub). Only state and titles are sent, over your home network.")
+        Note("Set up the hub on your PC first (tools/claude-hub). Status, titles and short activity are sent over your home network, not encrypted. The hub's privacy mode sends only the project name and status.")
     }
 }
 

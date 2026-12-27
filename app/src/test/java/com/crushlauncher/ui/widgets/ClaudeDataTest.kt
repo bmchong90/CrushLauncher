@@ -40,6 +40,11 @@ class ClaudeDataTest {
         assertTrue(s.sessions[3].tasks.isEmpty())
     }
 
+    @Test fun source() {
+        val s = parseClaudeStatus("""{"sessions":[{"id":"a","source":"codex"},{"id":"b","source":"claude"},{"id":"c"},{"id":"d","source":5}]}""")!!
+        assertEquals(listOf(AgentSource.Codex, AgentSource.Claude, AgentSource.Claude, AgentSource.Claude), s.sessions.map { it.source })
+    }
+
     @Test fun badJson() {
         assertNull(parseClaudeStatus("nope"))
         assertNull(parseClaudeStatus("[1]"))

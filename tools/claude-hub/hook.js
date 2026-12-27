@@ -1,8 +1,13 @@
 'use strict';
-// Claude Code hook: forwards state-only events to the local hub. Never prints, never fails.
+// Claude Code / Codex hook: `node hook.js <Event> [codex]`. Forwards state-only events to the local hub, and starts the hub
+// if it is not running. Never prints, never fails.
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+const { spawn } = require('child_process');
+const dir = path.join(os.homedir(), '.crushlauncher', 'claude-hub');
+const codex = process.argv[3] === 'codex';
 const port = Number(process.env.CLAUDE_HUB_PORT) || 47821;
 const S = { pending: 'pending', in_progress: 'active', completed: 'done' };
 const idx = (n) => Number.isInteger(n) && n >= 1 && n <= 8;
@@ -17,6 +22,7 @@ function taskPart(event, name, inp) {
     return arr.length && !out.length ? null : out; // all malformed -> nothing; a real empty list clears
   };
   if (name === 'TodoWrite') { const t = list(inp.todos, 'content'); return t && { tasks: t }; }
+  if (name === 'update_plan') { const t = list(inp.plan, 'step'); return t && { tasks: t }; } // Codex
   if (name === 'mcp__ccd_turn__update_plan') {
     const t = list(inp.items, 'content');
     if (t) return { tasks: t };
@@ -51,6 +57,7 @@ const base = (v) => (typeof v === 'string' ? clip(v.replace(/\\/g, '/').replace(
 function detailFor(name, inp) {
   if (!inp || typeof inp !== 'object') return null;
   if (/^(Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit)$/.test(name)) return base(inp.file_path || inp.notebook_path);
+  if (name === 'apply_patch') return base((/^\*\*\* (?:Add|Update|Delete) File: (.+)$/m.exec(String(inp.command || '')) || [])[1]);
   if (name === 'Grep') return clip(inp.pattern, 32);
   if (name === 'Glob') return clip(inp.pattern, 48);
   if (name === 'LS') return base(inp.path);
@@ -78,32 +85,59 @@ function transcriptTitle(file) {
   return null;
 }
 
-process.on('uncaughtException', () => process.exit(0));
-let raw = '';
-process.stdin.on('data', (c) => { raw += c; });
-process.stdin.on('end', () => {
-  try {
-    const i = JSON.parse(raw);
-    const body = JSON.stringify({
-      event: process.argv[2],
-      sid: i.session_id,
-      project: i.cwd ? path.basename(String(i.cwd).replace(/\\/g, '/')) : null,
-      title: (['SessionStart', 'UserPromptSubmit', 'Stop', 'PreToolUse'].includes(process.argv[2]) && typeof i.transcript_path === 'string' && transcriptTitle(i.transcript_path)) || clip(i.session_title, 60),
-      tool: i.tool_name || null,
-      agentId: i.agent_id || null,
-      agentType: i.agent_type || null,
-      notifType: i.notification_type || null,
-      bg: (i.background_tasks || []).length,
-      ts: Date.now(),
-      ...(process.argv[2] === 'PreToolUse' && detailFor(i.tool_name, i.tool_input) ? { detail: detailFor(i.tool_name, i.tool_input) } : {}),
-      ...(taskPart(process.argv[2], i.tool_name, i.tool_input)),
-    });
-    const req = http.request({ host: '127.0.0.1', port, path: '/event', method: 'POST', timeout: 800,
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } },
-      (res) => { res.resume(); res.on('end', () => process.exit(0)); });
-    req.on('timeout', () => { req.destroy(); process.exit(0); });
-    req.on('error', () => process.exit(0));
-    req.end(body);
-  } catch { process.exit(0); }
-});
-process.stdin.on('error', () => process.exit(0));
+// The hub runs detached: no window, and it outlives this session. It gets a minimal environment (none of the session's
+// keys) and its own folder as cwd, so it never holds the project folder open.
+function startHub() {
+  const mark = path.join(dir, 'starting');
+  try { if (Date.now() - fs.statSync(mark).mtimeMs < 15000) return; } catch { /* not started lately */ }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(mark, '');
+  const env = {};
+  for (const k of ['PATH', 'Path', 'HOME', 'USERPROFILE', 'SystemRoot', 'TEMP', 'TMP', 'CLAUDE_HUB_PORT']) if (process.env[k]) env[k] = process.env[k];
+  spawn(process.execPath, [path.join(__dirname, 'hub.js')], { detached: true, stdio: 'ignore', windowsHide: true, cwd: dir, env }).on('error', () => {}).unref();
+}
+
+// tries > 0: when nothing listens, start the hub and retry every 100 ms (about 2 s in all).
+function send(body, tries) {
+  let secret = '';
+  try { secret = fs.readFileSync(path.join(dir, 'hook-secret'), 'utf8').trim(); } catch { /* the hub creates it on first start */ }
+  const req = http.request({ host: '127.0.0.1', port, path: '/event', method: 'POST', timeout: 800,
+    headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), 'X-Hub-Secret': secret } },
+  (res) => { res.resume(); res.on('end', () => process.exit(0)); });
+  req.on('timeout', () => { req.destroy(); process.exit(0); });
+  req.on('error', (e) => {
+    if (e.code !== 'ECONNREFUSED' || tries <= 0) process.exit(0);
+    if (tries === 20) startHub();
+    setTimeout(() => send(body, tries - 1), 100);
+  });
+  req.end(body);
+}
+
+module.exports = { startHub };
+if (require.main === module) {
+  process.on('uncaughtException', () => process.exit(0));
+  let raw = '';
+  process.stdin.on('data', (c) => { raw += c; });
+  process.stdin.on('end', () => {
+    try {
+      const i = JSON.parse(raw);
+      const body = JSON.stringify({
+        event: process.argv[2],
+        source: codex ? 'codex' : 'claude',
+        sid: i.session_id,
+        project: i.cwd ? path.basename(String(i.cwd).replace(/\\/g, '/')) : null,
+        title: (!codex && ['SessionStart', 'UserPromptSubmit', 'Stop', 'PreToolUse'].includes(process.argv[2]) && typeof i.transcript_path === 'string' && transcriptTitle(i.transcript_path)) || clip(i.session_title, 60),
+        tool: i.tool_name || null,
+        agentId: i.agent_id || null,
+        agentType: i.agent_type || null,
+        notifType: i.notification_type || null,
+        bg: (i.background_tasks || []).length,
+        ts: Date.now(),
+        ...(process.argv[2] === 'PreToolUse' && detailFor(i.tool_name, i.tool_input) ? { detail: detailFor(i.tool_name, i.tool_input) } : {}),
+        ...(taskPart(process.argv[2], i.tool_name, i.tool_input)),
+      });
+      send(body, process.argv[2] === 'SessionEnd' ? 0 : 20);
+    } catch { process.exit(0); }
+  });
+  process.stdin.on('error', () => process.exit(0));
+}

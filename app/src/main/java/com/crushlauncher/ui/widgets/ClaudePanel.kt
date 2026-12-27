@@ -92,10 +92,11 @@ import kotlinx.coroutines.delay
 const val PREF_CLAUDE_DEMO = "claude.demo"
 
 enum class ClaudeState { NeedsInput, Working, Done, Idle }
+enum class AgentSource { Claude, Codex }
 data class ClaudeAgent(val type: String, val running: Boolean)
 enum class ClaudeTaskStatus { Pending, Active, Done }
 data class ClaudeTask(val text: String, val status: ClaudeTaskStatus)
-data class ClaudeSession(val id: String, val title: String, val state: ClaudeState, val activity: String?, val agents: List<ClaudeAgent>, val tasks: List<ClaudeTask> = emptyList(), val startedAt: Long? = null)
+data class ClaudeSession(val id: String, val title: String, val state: ClaudeState, val activity: String?, val agents: List<ClaudeAgent>, val tasks: List<ClaudeTask> = emptyList(), val startedAt: Long? = null, val source: AgentSource = AgentSource.Claude)
 
 /**
  * Demo data. Turn it on (debuggable build, app stopped) by appending the DataStore entry `claude.demo` = "1":
@@ -128,7 +129,7 @@ object ClaudeFake {
                 ClaudeSession("demo-b", "claude-hub", if (bDone) ClaudeState.Done else ClaudeState.Working, if (bDone) "Finished just now" else if ((p / 2) % 2 == 0) "Thinking…" else "Running command",
                     listOf(ClaudeAgent("Explore", !bDone), ClaudeAgent("general-purpose", !bDone), ClaudeAgent("code-reviewer", false), ClaudeAgent("test-runner", false)),
                     plan.mapIndexed { i, t -> ClaudeTask(t, if (bDone || i < 2) ClaudeTaskStatus.Done else if (i == 2) ClaudeTaskStatus.Active else ClaudeTaskStatus.Pending) }),
-                ClaudeSession("demo-c", "Docs", ClaudeState.Done, "Finished 2 minutes ago", emptyList()),
+                ClaudeSession("demo-c", "Docs", ClaudeState.Working, "Editing README.md", emptyList(), source = AgentSource.Codex),
                 ClaudeSession("demo-d", "scratch-experiments-with-a-very-long-folder-name", ClaudeState.Idle, "Idle for 12 minutes", emptyList()),
                 ClaudeSession("demo-e", "notes", ClaudeState.Done, "Finished 1 hour ago", emptyList()),
                 ClaudeSession("demo-f", "infra", ClaudeState.Idle, "Idle for 2 hours", emptyList()),
@@ -205,7 +206,7 @@ fun rememberClaudeShow(live: List<ClaudeSession>): ClaudeShow {
 }
 
 /**
- * Claude Code sessions as a small glass island to the right of the bar, cards inside. It does not dock: when the bar docks or hides
+ * Claude Code and Codex sessions as a small glass island to the right of the bar, cards inside. It does not dock: when the bar docks or hides
  * ([collapseProgress] 0..1) it slides up and fades, except that a breathing chip stays top-right while a session needs input.
  * [expandProgress] is reserved. Nothing here takes focus. Text ignores the user's text scale (fixed sizes keep the rows on one line).
  */
@@ -251,11 +252,11 @@ fun ClaudePanel(show: ClaudeShow, expandProgress: State<Float>, collapseProgress
             userScrollEnabled = false,
         ) {
             item(key = "header") {
-                // the spark leads: it is fully in before the cards start
+                // the header leads: it is fully in before the cards start
                 Row(
                     place(motion).fillMaxWidth().graphicsLayer { alpha = (island.value * 1.8f).coerceIn(0f, 1f) * leadFade(collapseProgress.value) }.padding(start = 6.dp, top = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                ) { ClaudeSpark(14.dp) }
+                ) { Label("Agents") }
             }
             itemsIndexed(shown, key = { _, it -> it.id }) { i, it -> SessionCard(it, i, shown.size, live, collapseProgress, motion, place(motion)) }
             if (ordered.size > shown.size) item(key = "more") {
@@ -360,9 +361,10 @@ private fun SessionCard(s: ClaudeSession, index: Int, count: Int, live: Boolean,
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (s.source == AgentSource.Codex) CodexMark(12.dp) else ClaudeSpark(12.dp)
                 Sans(s.title, if (s.state == ClaudeState.Idle) CrushColors.TextDim else CrushColors.Text, TitleSp, FontWeight.Medium, Modifier.weight(1f))
                 if (s.startedAt != null && (working || needs)) Elapsed(s.startedAt)
-                StateIcon(s.state, motion)
+                StateIcon(s.state, motion, if (s.source == AgentSource.Codex) CrushColors.Text else ClaudeOrange)
             }
             Crossfade(s.activity, animationSpec = if (motion.reduce) snap() else CrushMotion.fade(200), label = "activity") { a ->
                 if (a != null) StatusLine(a, working, needs, motion, Modifier.padding(top = 4.dp).shimmer(motion, working))
@@ -386,7 +388,7 @@ private fun SessionCard(s: ClaudeSession, index: Int, count: Int, live: Boolean,
             }
             val rows = if (compact) emptyList() else s.agents.take(MaxAgents)
             if (rows.isNotEmpty()) Column(Modifier.padding(top = 10.dp).animateContentSize(CrushMotion.snap()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Label("Agents", Modifier.padding(bottom = 2.dp))
+                Label("Subagents", Modifier.padding(bottom = 2.dp))
                 rows.forEachIndexed { i, a -> key(i) { Appear(motion) { AgentRow(a, motion) } } }
                 if (s.agents.size > rows.size) More("+${s.agents.size - rows.size} more")
             }
@@ -394,16 +396,16 @@ private fun SessionCard(s: ClaudeSession, index: Int, count: Int, live: Boolean,
     }
 }
 
-/** Claude Code's working spinner: orange glyphs stepping forward then back, 120 ms a frame (still on ✻ with animations off). Recomposes per frame only. */
+/** Claude Code's working spinner (in [color]: orange for Claude, white for Codex): glyphs stepping forward then back, 120 ms a frame (still on ✻ with animations off). Recomposes per frame only. */
 private val SpinFrames = listOf("·", "✢", "✳︎", "✶", "✻", "✽").let { it + it.reversed() }
 
 @Composable
-private fun ClaudeSpinner(motion: ClaudeMotion, size: Dp) {
+private fun ClaudeSpinner(motion: ClaudeMotion, size: Dp, color: Color) {
     val frame by remember(motion) { derivedStateOf { if (motion.reduce) 4 else (motion.time.value / 0.12f).toInt() % SpinFrames.size } }
     val sp = with(LocalDensity.current) { size.toSp() }
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         // the dingbats' ink sits ~17% below the line box centre (measured on the Shield); lift it onto the text's middle
-        Text(SpinFrames[frame], color = ClaudeOrange, fontSize = sp, lineHeight = sp, maxLines = 1, softWrap = false,
+        Text(SpinFrames[frame], color = color, fontSize = sp, lineHeight = sp, maxLines = 1, softWrap = false,
             modifier = Modifier.graphicsLayer { translationY = -size.toPx() * 0.17f })
     }
 }
@@ -427,6 +429,17 @@ private fun ClaudeSpark(size: Dp) = Spacer(Modifier.size(size).drawBehind {
         val d = Offset(kotlin.math.cos(a).toFloat(), kotlin.math.sin(a).toFloat())
         drawLine(ClaudeOrange, c + d * (half * 0.2f), c + d * (half * lens[i]), this.size.minDimension * 0.12f, StrokeCap.Round)
     }
+})
+
+/** Codex sessions: a terminal prompt, ">_", in plain strokes (not the OpenAI logo). Static. */
+@Composable
+private fun CodexMark(size: Dp) = Spacer(Modifier.size(size).drawBehind {
+    val w = this.size.width
+    val h = this.size.height
+    val sw = this.size.minDimension * 0.13f
+    drawLine(CrushColors.Text, Offset(w * 0.1f, h * 0.2f), Offset(w * 0.42f, h * 0.5f), sw, StrokeCap.Round)
+    drawLine(CrushColors.Text, Offset(w * 0.42f, h * 0.5f), Offset(w * 0.1f, h * 0.8f), sw, StrokeCap.Round)
+    drawLine(CrushColors.Text, Offset(w * 0.52f, h * 0.82f), Offset(w * 0.92f, h * 0.82f), sw, StrokeCap.Round)
 })
 
 /** Status line (sans). Working/needs-you are brighter; "Thinking…" gets three dots that fade in sequence in fixed-width slots (no layout jump). */
@@ -473,7 +486,7 @@ private fun Appear(motion: ClaudeMotion, content: @Composable () -> Unit) {
 
 /** One slot per session; every state's icon lives in it and cross-fades/scales as the state changes. Done = green check + "Done". */
 @Composable
-private fun StateIcon(state: ClaudeState, motion: ClaudeMotion, size: Dp = IconCol) = Row(verticalAlignment = Alignment.CenterVertically) {
+private fun StateIcon(state: ClaudeState, motion: ClaudeMotion, spin: Color, size: Dp = IconCol) = Row(verticalAlignment = Alignment.CenterVertically) {
     val done = state == ClaudeState.Done
     AnimatedVisibility(
         done,
@@ -490,7 +503,7 @@ private fun StateIcon(state: ClaudeState, motion: ClaudeMotion, size: Dp = IconC
         }
     }
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        Swap(state == ClaudeState.Working, motion, 180) { ClaudeSpinner(motion, 13.dp) }
+        Swap(state == ClaudeState.Working, motion, 180) { ClaudeSpinner(motion, 13.dp, spin) }
         Swap(state == ClaudeState.NeedsInput, motion, 200) { AttentionIcon(motion, 14.dp) }
         Swap(state == ClaudeState.Idle, motion, 200) {
             Spacer(Modifier.size(14.dp).drawBehind { drawCircle(CrushColors.TextDim, this.size.minDimension * 0.22f, style = Stroke(1.3.dp.toPx()), alpha = 0.55f) })
