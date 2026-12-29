@@ -18,7 +18,9 @@ Crush Launcher to display over other apps. Return to Home once after granting ac
 
 - **Smart** is the default with permission. Decisions stay until resolved and take priority.
   A transition from active work to done appears for about eight seconds.
-- **Always on** also shows counts of running sessions. Multiple sources rotate vertically.
+- **Always on** shows each working source and session count once. The compact
+  island then holds the source icons side by side with a slight overlap and
+  three blue dots. Multiple pending decisions still rotate.
 - **Hidden** stops overlay monitoring and leaves the Home sidebar available.
 
 The expanded island and Home sidebar pair the T3 logo with “Code” alongside

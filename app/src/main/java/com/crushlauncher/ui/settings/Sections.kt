@@ -265,6 +265,7 @@ private fun OverlayOptions(on: Boolean, paired: Boolean) {
     GroupLabel("Over other apps")
     val prefs = rememberPrefs()
     val previewMode by remember(prefs) { prefs.string(PREF_DECISION_PREVIEW, "choices") }.collectAsState("choices")
+    val overlayMode by remember(prefs) { prefs.string(PREF_ACTIVITY_OVERLAY, "smart") }.collectAsState("smart")
     when {
         !allowed -> {
             ActionRow("Allow activity overlay", {
@@ -278,7 +279,7 @@ private fun OverlayOptions(on: Boolean, paired: Boolean) {
         else -> {
             PrefSegmented("Overlay", PREF_ACTIVITY_OVERLAY,
                 OverlayMode.entries.map { it.label to it.value }, OverlayMode.Smart.value,
-                description = "Smart shows decisions and brief completions. Always on also shows running work.")
+                description = "Smart shows decisions and brief completions. Always on also groups working source icons after one pass.")
             if (!on || !paired) Note("Turn on Show sessions and pair the hub to see live alerts.")
             if (unavailable) Note("Overlay unavailable. Check Android's display permission and reopen Home.")
         }
@@ -303,6 +304,12 @@ private fun OverlayOptions(on: Boolean, paired: Boolean) {
             delay(3 * ISLAND_HOLD_MS + ISLAND_SCROLL_MS + ISLAND_COMPACT_MS + detailTime)
             sample = listOf(codex.copy(state = ClaudeState.Done, preview = null))
             delay(COMPLETION_MS)
+            if (overlayMode == OverlayMode.Always.value) {
+                sample = listOf(ActivitySource.Codex, ActivitySource.Claude, ActivitySource.T3).map {
+                    ActivityAlert(it, ClaudeState.Working, 1)
+                }
+                delay(4 * ISLAND_HOLD_MS + 3 * ISLAND_SCROLL_MS + ISLAND_COMPACT_MS)
+            }
             sample = emptyList()
             delay(ISLAND_EXIT_MS + 150)
             preview = false

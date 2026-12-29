@@ -5,6 +5,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ActivityAlertsTest {
+    @Test fun compactIconFinishesScrollingBeforeTheCapsuleWidens() {
+        assertEquals(0f, islandSwapSlide(0f), 0f)
+        assertEquals(1f, islandSwapSlide(ISLAND_SWAP_MS.toFloat()), 0f)
+        assertEquals(0f, islandReopenProgress(ISLAND_SWAP_MS.toFloat()), 0f)
+        for (ms in 0L..ISLAND_SWAP_MS + ISLAND_COMPACT_MS) {
+            val progress = islandReopenProgress(ms.toFloat())
+            if (ms <= ISLAND_SWAP_MS) assertEquals(0f, progress, 0f)
+            if (progress > 0f) assertEquals(1f, islandSwapSlide(ms.toFloat()), 0f)
+        }
+        assertEquals(1f, islandReopenProgress((ISLAND_SWAP_MS + ISLAND_COMPACT_MS).toFloat()), 0f)
+    }
+
     @Test fun everyNamedSourceHasAnIconAndAnExpandedWordmark() {
         val named = ActivitySource.entries.filterNot { it == ActivitySource.Other }
         for (source in named) {
@@ -153,6 +165,32 @@ class ActivityAlertsTest {
     private val done = work.copy(state = ClaudeState.Done)
     private val ask = work.copy(state = ClaudeState.NeedsInput)
     private val t3 = work.copy(source = ActivitySource.T3)
+
+    @Test fun alwaysOnKeepsOneCompactIconPerWorkingSourceInStableOrder() {
+        val alerts = ActivityAlerts(emptyList())
+        val claude = work.copy(source = ActivitySource.Claude)
+        val sessions = listOf(t3, claude, work, work.copy(id = "second"))
+        val expanded = alerts.update(sessions, true, 0L)
+        assertEquals(listOf("2 working", "1 working", "1 working"), expanded.map { it.label })
+        val stack = listOf(ActivitySource.Codex, ActivitySource.Claude, ActivitySource.T3)
+        assertEquals(stack, compactWorkSources(expanded))
+        assertEquals(stack, compactWorkSources(alerts.update(sessions.dropLast(1).reversed(), true, 4000L)))
+        assertEquals(stack.take(2), compactWorkSources(alerts.update(listOf(work, claude), true, 8000L)))
+        assertTrue(compactWorkSources(alerts.update(listOf(work, work.copy(id = "b")), true, 12000L)).isEmpty())
+        assertTrue(alerts.update(sessions, false, 16000L).isEmpty())
+    }
+
+    @Test fun requestsAndCompletionsKeepTheirOwnTurnsThenReturnToTheStack() {
+        val sessions = listOf(work, t3, work.copy(source = ActivitySource.Claude))
+        val alerts = ActivityAlerts(sessions)
+        val questions = alerts.update(sessions.map { it.copy(state = ClaudeState.NeedsInput) }, true, 0L)
+        assertEquals(3, questions.size)
+        assertTrue(compactWorkSources(questions).isEmpty())
+        val finished = alerts.update(sessions.map { it.copy(state = ClaudeState.Done) }, true, 4000L)
+        assertEquals(3, finished.size)
+        assertTrue(compactWorkSources(finished).isEmpty())
+        assertEquals(3, compactWorkSources(alerts.update(sessions, true, 12000L)).size)
+    }
 
     @Test fun onlyStructuredPendingQuestionsCanAppearAndTheModeLimitsDetail() {
         val data = """{"sessions":[{"id":"s","source":"codex","state":"needs_input",

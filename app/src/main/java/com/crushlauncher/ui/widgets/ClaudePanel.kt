@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -377,10 +378,13 @@ fun ClaudePanel(show: ClaudeShow, reading: Boolean, onExit: () -> Unit, modifier
                                 } else {
                                     val t3 = s.source == ActivitySource.T3
                                     Icon(painterResource(icon), contentDescription = s.source.label,
-                                        modifier = if (t3) Modifier.size(21.dp, 13.dp) else Modifier.size(16.dp), tint = tint)
+                                        modifier = if (t3) Modifier.size(16.5.dp, 10.dp) else Modifier.size(11.dp), tint = tint)
                                     sourceWordmark(s.source)?.let { mark ->
                                         Spacer(Modifier.width(5.dp))
-                                        Icon(painterResource(mark), contentDescription = null, tint = Ivory)
+                                        val wordmark = painterResource(mark)
+                                        val size = wordmark.intrinsicSize
+                                        Icon(wordmark, contentDescription = null, tint = Ivory,
+                                            modifier = Modifier.height(10.dp).aspectRatio(size.width / size.height))
                                     }
                                 }
                                 Spacer(Modifier.weight(1f))
