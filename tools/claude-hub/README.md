@@ -1,8 +1,8 @@
 # claude-hub
 
-Step-by-step setup (scheduled task, firewall, hooks, TV pairing): `docs/SHIELD_SETUP.md` section 13.
+Step-by-step setup (install, firewall, TV pairing): `docs/SHIELD_SETUP.md` section 13.
 
-Local activity hub for the TV sidebar. No dependencies, Node 24.
+Tiny local hub that shows what your Claude Code and Codex sessions are doing (working, needs input, done) on the TV launcher. No dependencies, Node 22 or newer.
 
 ## Activity sidebar
 
@@ -55,15 +55,12 @@ and Android still allows the overlay. It leaves the foreground app open.
 ## Optional desktop monitoring
 
 For a local Windows account with Codex Desktop and T3 Code, start the hub with
-`node tools/claude-hub/hub.js --desktop` (Node 24). Use this flag in the existing scheduled
-task to keep it active at login. The default remains hooks only. A standalone runtime needs
+`node tools/claude-hub/hub.js --desktop` (Node 24). Start this before opening an agent session. The hook installer defaults to hooks only. A standalone runtime needs
 `hub.js`, `banner.js`, `desktop.js`, `decision.js`, `git.js`, `state.js` and `hook.js` together. Refresh those copies and
 restart the hub when updating a standalone installation.
 
 The interactive terminal shows the AGENT HUB banner after the listener starts. Keep the
-terminal open while using the feed. Redirected output uses a single status line. If all
-sources disappear together, check `Get-ScheduledTask ClaudeHub` on Windows. When the task
-is Ready and the listener is absent, use `Start-ScheduledTask ClaudeHub` to resume.
+terminal open while using the feed. Redirected output uses a single status line.
 
 The hub samples local metadata on authenticated TV polls. It opens the Codex thread index
 and T3 projection database read-only. For Codex it scans event headers in the local session
@@ -111,21 +108,33 @@ For the git word the hook also gives the local hub the session's folder path, wh
 
 The hook sends events only to `127.0.0.1`. It omits user messages, raw commands, file contents and transcripts.
 
+**Privacy mode** (`node setup.js --privacy on`, `off` to undo): only the agent, project folder name, state and timing are shown and saved.
+
+## Security
+
+- The TV can only read `/status`. The hub can query Git and GitHub for badges. The TV cannot run commands, answer prompts or control an agent.
+- `/status` needs the TV's token. It travels as plain HTTP on your network, so someone who can intercept that traffic can read the statuses and reuse the token. Never forward the port on your router.
+- `/event` and `/shutdown` need a second secret, `hook-secret`, which never leaves the PC, and refuse anything sent by a web page.
+- Hooks run with your account's rights, so setup installs them as a copy outside the repository: an edit or a branch switch there does not change what runs until you run setup again. This does not protect against malware already running as you.
+- The hub is started with a minimal environment, without the API keys the session may have.
+
 ## Task lists
 
 Full lists (`TodoWrite`, `update_plan` with `items`) replace the list. `update_plan` partials (`advance`, `done`, `start`) are applied to it: advance completes the active step and starts the next pending one (or the first pending if none is active). `TaskCreate`/`TaskUpdate` are best effort: the hub assumes ids are `"1"`, `"2"`, ... in creation order per session, `TaskUpdate` finds the task by that id (unknown id ignored; status `deleted` removes it). Hooks are separate processes and can arrive out of order, so `PostToolUse` only seeds a task list when the session has none. Lists stay until a new full list or `SessionEnd`; finished sessions show on the TV as compact cards without the list.
 
 Sessions are saved (debounced) to `~/.crushlauncher/claude-hub/state.json` (the same fields `/status` shows) and reloaded on start, dropping sessions older than 6 hours, so a hub restart keeps task lists.
 
-## Run
+## Install
 
 ```
-node tools/claude-hub/hub.js
+node tools/claude-hub/setup.js              # lists the changes, then asks
+node tools/claude-hub/setup.js --dry-run    # only lists them
+node tools/claude-hub/setup.js --uninstall
 ```
 
-Port defaults to 47821 (`CLAUDE_HUB_PORT` to change). Self-check: `node tools/claude-hub/test.js`.
+It copies the hub to `~/.crushlauncher/claude-hub/app`, adds the hooks to `~/.claude/settings.json` and `~/.codex/hooks.json` (`CLAUDE_CONFIG_DIR` and `CODEX_HOME` are respected; other hooks are kept), removes the old `ClaudeHub` scheduled task, and starts the hub. Codex asks you to approve the hooks once: type `/hooks`.
 
-On Windows it runs as scheduled task `ClaudeHub`. `schtasks /End` does not stop node, so restart by killing the hub's node process and then `schtasks /Run /TN ClaudeHub`.
+There is no service to run. A hook that finds no hub starts one, detached and without a window, and waits up to 2 seconds for it. `SessionEnd` never starts it. Port 47821 (`CLAUDE_HUB_PORT` to change). Self-check: `node tools/claude-hub/test.js`.
 
 ## Pairing
 
@@ -141,12 +150,4 @@ New-NetFirewallRule -DisplayName "claude-hub" -Direction Inbound -Protocol TCP -
 
 ## Hooks
 
-Add to the `hooks` section of your Claude Code settings, one entry per event: `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`, `Notification`, `SubagentStart`, `SubagentStop`, `Stop`, `StopFailure`.
-
-```json
-"Stop": [
-  { "hooks": [ { "type": "command", "command": "node <PATH_TO_REPO>/tools/claude-hub/hook.js Stop" } ] }
-]
-```
-
-Use the event name as the last argument each time.
+Setup writes them. The command is `node "<app>/hook.js" <Event>`, plus `codex` as the last argument for Codex. The events are listed at the top of `setup.js`.

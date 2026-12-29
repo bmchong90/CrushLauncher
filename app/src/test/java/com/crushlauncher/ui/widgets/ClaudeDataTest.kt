@@ -76,6 +76,11 @@ class ClaudeDataTest {
         assertEquals(done.sessions, gate.apply(done))
     }
 
+    @Test fun source() {
+        val s = parseClaudeStatus("""{"sessions":[{"id":"a","source":"codex"},{"id":"b","source":"claude"},{"id":"c"},{"id":"d","source":5}]}""")!!
+        assertEquals(listOf(ActivitySource.Codex, ActivitySource.Claude, ActivitySource.Claude, ActivitySource.Claude), s.sessions.map { it.source })
+    }
+
     @Test fun badJson() {
         assertNull(parseClaudeStatus("nope"))
         assertNull(parseClaudeStatus("[1]"))

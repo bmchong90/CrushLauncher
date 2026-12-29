@@ -68,14 +68,14 @@ const LABELS = [
   [/^(Bash|PowerShell)$/, (d) => 'Running: ' + d, 'Running command'],
   [/^(Read|NotebookRead)$/, (d) => 'Reading ' + d, 'Reading file'],
   [/^(Write)$/, (d) => 'Writing ' + d, 'Editing file'],
-  [/^(Edit|MultiEdit|NotebookEdit)$/, (d) => 'Editing ' + d, 'Editing file'],
+  [/^(Edit|MultiEdit|NotebookEdit|apply_patch)$/, (d) => 'Editing ' + d, 'Editing file'],
   [/^Grep$/, (d) => 'Searching for "' + d + '"', 'Searching'],
   [/^Glob$/, (d) => 'Finding files ' + d, 'Searching'],
   [/^LS$/, (d) => 'Listing ' + d, 'Searching'],
   [/^WebFetch$/, (d) => 'Fetching ' + d, 'Browsing the web'],
   [/^WebSearch$/, (d) => 'Searching the web: ' + d, 'Browsing the web'],
-  [/^(Agent|Task)$/, (d) => 'Delegating: ' + d, 'Delegating to subagent'],
-  [/^(TodoWrite|TaskCreate|TaskUpdate|mcp__ccd_turn__update_plan)$/, null, 'Updating tasks'],
+  [/^(Agent|Task|spawn_agent)$/, (d) => 'Delegating: ' + d, 'Delegating to subagent'],
+  [/^(TodoWrite|TaskCreate|TaskUpdate|update_plan|mcp__ccd_turn__update_plan)$/, null, 'Updating tasks'],
 ];
 const clipAct = (s) => (s.length > 60 ? s.slice(0, 59) + '…' : s);
 function activityFor(tool, detail) {
@@ -86,7 +86,11 @@ function activityFor(tool, detail) {
   return 'Using ' + (m ? m[1] : tool).replace(/[^A-Za-z0-9_]/g, '').slice(0, 24);
 }
 
-function createStore() {
+// Codex ids are UUIDv7: the first 8 characters are only a coarse timestamp, so use the random tail instead.
+const legacyIdFor = (ev) => (ev.source === 'codex' ? 'cx-' + String(ev.sid).slice(-12) : String(ev.sid).slice(0, 8));
+
+// privacy: only project, state and timing are shown or saved.
+function createStore({ privacy = false } = {}) {
   const sessions = new Map();
 
   function get(ev, now) {
@@ -101,21 +105,22 @@ function createStore() {
 
   function apply(ev, now) {
     if (!ev || !ev.sid || !ev.event) return;
-    // Adopt a legacy Claude record once, then all later matches use the full key.
-    if (!ev.source || ev.source === 'claude') {
-      const legacy = String(ev.sid).slice(0, 8);
+    if (ev.event === 'UserPromptSubmit' && ev.agentId) return; // a subagent's prompt is not a new turn
+    // Migrate the short Claude and Codex keys used by the previous hook installer.
+    if (!ev.source || ev.source === 'claude' || ev.source === 'codex') {
+      const legacy = legacyIdFor(ev);
       const prev = sessions.get(legacy);
-      if (prev) {
+      if (prev && prev.source === (ev.source || 'claude')) {
         sessions.delete(legacy);
         prev.id = sessionKey(ev);
-        sessions.set(prev.id, prev);
+        if (!sessions.has(prev.id)) sessions.set(prev.id, prev);
       }
     }
     if (ev.event === 'SessionEnd') { sessions.delete(sessionKey(ev)); return; }
     const s = get(ev, now);
     if (ev.project) s.project = ev.project;
     if (ev.title) s.title = ev.title;
-    if (ev.cwd) s.cwd = ev.cwd;
+    if (!privacy && ev.cwd) s.cwd = ev.cwd;
     if (ev.event === 'Stop') s.gitAt = 0; // a finished turn may have committed or merged: look again now
     s.updatedAt = now;
     // Task lists persist across turns; only a full replace (even empty) or an op changes them.
@@ -132,7 +137,8 @@ function createStore() {
     const resting = s.state !== 'working' && s.state !== 'needs_input';
     const late = ev.event === 'PostToolUse' || ev.event === 'PostToolUseFailure' || ev.event === 'PermissionDenied';
     // Hooks are separate processes: a Post from the finished turn can land after Stop and must not revive it.
-    if (late && s.state === 'done') return;
+    if (late && (s.state === 'done' || s.interrupted)) return;
+    if (ev.event === 'UserPromptSubmit' || ev.event === 'PreToolUse') s.interrupted = false;
     const question = ev.tool === 'AskUserQuestion' || ev.tool === 'ExitPlanMode';
     if (s.state === 'needs_input' && s.questionTool && (late || ev.event === 'PreToolUse')) {
       if (late && (s.requestKey && ev.requestKey ? s.requestKey !== ev.requestKey : ev.tool && s.questionTool !== ev.tool)) return;
@@ -179,6 +185,10 @@ function createStore() {
         if (s.state === 'working' && !s.agents.some((x) => x.status === 'running')) s.activity = 'Thinking…';
         break;
       }
+      case 'Interrupt': // Codex only: the user stopped the turn
+        s.state = 'idle'; s.activity = null; s.startedAt = null; s.interrupted = true;
+        for (const a of s.agents) if (a.status === 'running') { a.status = 'done'; a.finishedAt = now; }
+        break;
       case 'Stop':
       case 'StopFailure':
         if (ev.bg > 0) { s.state = 'working'; s.activity = 'Background tasks'; }
@@ -192,6 +202,7 @@ function createStore() {
       delete s.decision;
     }
   }
+
 
   function snapshot(now) {
     const out = [];
@@ -214,7 +225,7 @@ function createStore() {
     }
     out.sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.updatedAt - a.updatedAt);
     const allDone = out.every((s) => s.state !== 'needs_input' && s.state !== 'working' && !s.agents.some((a) => a.status === 'running'));
-    return { sessions: out, allDone, serverTime: now };
+    return { sessions: privacy ? out.map(redact) : out, allDone, serverTime: now };
   }
 
   // Sessions whose git badge is older than a minute; marks them as being checked.
@@ -234,7 +245,7 @@ function createStore() {
 
   // Persistence: only the fields the snapshot already shows (plus task ids).
   function dump() {
-    return { v: 2, sessions: [...sessions.values()].map((s) => ({ id: s.id, source: s.source, title: s.title, project: s.project, state: s.state, activity: s.activity,
+    return { v: 2, sessions: [...sessions.values()].map(s => privacy ? redact(s) : s).map((s) => ({ id: s.id, source: s.source, title: s.title, project: s.project, state: s.state, activity: s.activity,
       tasks: s.tasks, ids: s.ids, created: s.created, agents: s.agents, startedAt: s.startedAt, git: s.git, pr: s.pr, updatedAt: s.updatedAt })) };
   }
   function load(d, now) {
@@ -254,4 +265,11 @@ function createStore() {
   return { apply, snapshot, dump, load, gitDue, setGit };
 }
 
-module.exports = { createStore, cleanTasks, cleanTaskOp, sessionKey };
+// Whitelist fields so new desktop and hook details cannot leak through privacy mode.
+function redact(s) {
+  return { id: s.id, source: s.source, title: s.project || s.source, project: s.project, state: s.state,
+    elapsedMs: s.elapsedMs, startedAt: s.startedAt, updatedAt: s.updatedAt,
+    activity: null, tasks: [], agents: [], runningAgents: 0 };
+}
+
+module.exports = { redact, createStore, cleanTasks, cleanTaskOp, sessionKey };

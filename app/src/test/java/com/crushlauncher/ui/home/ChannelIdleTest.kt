@@ -1,7 +1,9 @@
 package com.crushlauncher.ui.home
 
 import androidx.compose.ui.input.key.Key
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -20,6 +22,12 @@ class ChannelIdleTest {
         assertFalse(shouldFade(true, IDLE_FADE_MS - 1))
         assertTrue(shouldFade(true, IDLE_FADE_MS))
         assertFalse(shouldFade(false, IDLE_FADE_MS * 2))
+    }
+
+    @Test fun sleepyModeTimes() {
+        assertEquals(60_000L, sleepAfterMs("1"))
+        assertEquals(600_000L, sleepAfterMs("10"))
+        for (off in listOf("off", "", "0", "-5", "999", "x")) assertNull(sleepAfterMs(off))
     }
 
     @Test fun dpadAndOkOnlyWake_backAndMediaActAtOnce() {

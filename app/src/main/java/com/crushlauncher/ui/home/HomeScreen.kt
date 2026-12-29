@@ -171,6 +171,7 @@ import com.crushlauncher.ui.widgets.parseBarHome
 import com.crushlauncher.ui.widgets.parseBarScroll
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
@@ -286,7 +287,10 @@ fun HomeScreen(
     val channelSeen by remember { androidx.compose.runtime.derivedStateOf { open.value > 0.02f } } // the channel animates only while it shows
     val areaFocused = remember { mutableStateOf(false) }
     val reading = remember { mutableStateOf<FeedItem?>(null) }
-    val articles = rememberArticles(areaFocused, reading) { open.value > 0.5f }
+    // Sleepy mode: set once nothing was pressed for a while at the top of Home; the apps and the news are faded out (see below).
+    val asleep = remember { mutableStateOf(false) }
+    val sleep = animateFloatAsState(if (asleep.value) 1f else 0f, tween(if (asleep.value) SLEEP_OUT_MS else SLEEP_IN_MS, easing = CrushMotion.Ease), label = "sleep") // read in draw only
+    val articles = rememberArticles(areaFocused, reading) { open.value > 0.5f && !asleep.value }
     // The news focused: its counter and Read row pops in below the text, and the rows step down by its height. Read in layout only.
     val newsBelow = remember { mutableIntStateOf(0) }
     // While focus is on a content row, its card's colour is what the bar and the bottom glow follow; the wallpaper takes over again after.
@@ -314,8 +318,8 @@ fun HomeScreen(
     }
     val newsReq = remember { FocusRequester() }
     val appsRow = remember { FocusRequester() } // the apps row as a whole: a request lands on the tile that had focus last
-    // Full screen while the channel or the bar has focus; on the apps row the channel steps back so the row is in view.
-    val grow = animateFloatAsState(if (channelOn && (channelFocus.value || inBar || barHeld)) 1f else 0f, CrushMotion.snap(), label = "channel-grow")
+    // Full screen while the channel or the bar has focus, or Home sleeps; on the apps row the channel steps back so the row is in view.
+    val grow = animateFloatAsState(if (channelOn && (channelFocus.value || inBar || barHeld || asleep.value)) 1f else 0f, CrushMotion.snap(), label = "channel-grow")
     var menuApp by remember { mutableStateOf<Pair<AppEntry, String>?>(null) } // the app and the row it was opened from
     var moving by remember { mutableStateOf<String?>(null) } // "row|package" of the tile in its moving state
     val moveLock = remember { Mutex() } // one move at a time, each on the stored list the last one wrote
@@ -410,6 +414,16 @@ fun HomeScreen(
         context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
             ?.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_SPOKEN or android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_BRAILLE)
             ?.isNotEmpty() == true
+    }
+    // Not while a menu, an article or another window is open, a tile is being moved, or a screen reader is on. The key count is
+    // collected, never read while composing: a key press must not recompose Home.
+    val sleepAfter = sleepAfterMs(prefs.pref(SLEEP_PREF, "off"))
+    val sleepKeys = remember { mutableIntStateOf(0) }
+    val canSleep = sleepAfter != null && !readingActivity && !inContent && !reader && !curtainOn && moving == null && menuApp == null && menuItem == null && menuRow == null &&
+        reading.value == null && androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(canSleep, sleepAfter, resetSignal) {
+        asleep.value = false
+        if (canSleep) snapshotFlow { sleepKeys.intValue }.collectLatest { delay(sleepAfter); asleep.value = true }
     }
     LaunchedEffect(focusedIndex, rest) {
         // Where the focused row is (px from the top); estimated from the rows in view when a fast hold has run ahead of them.
@@ -548,20 +562,25 @@ fun HomeScreen(
         moving == null && menuRow == null && menuApp == null && menuItem == null
     val wakeKey = remember(canRest, resetSignal) { AppsWakeKey() }
     var inputTick by remember { mutableIntStateOf(0) }
-    var asleep by remember(canRest, resetSignal) { mutableStateOf(false) }
+    var appsAsleep by remember(canRest, resetSignal) { mutableStateOf(false) }
     LaunchedEffect(canRest, resetSignal, inputTick) {
         if (canRest) {
             delay(APPS_IDLE_MS)
-            asleep = true
+            appsAsleep = true
         }
     }
-    val idleProgress = animateFloatAsState(if (asleep) 1f else 0f,
-        tween(if (asleep) 580 else 300, easing = CrushMotion.Ease), label = "apps-rest")
+    val idleProgress = animateFloatAsState(if (appsAsleep) 1f else 0f,
+        tween(if (appsAsleep) 580 else 300, easing = CrushMotion.Ease), label = "apps-rest")
     BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
         val down = event.type == KeyEventType.KeyDown
-        val consume = wakeKey.consume(event.key, down, asleep)
+        val wakeHome = asleep.value && !barHeld && !channelFocus.value
+        val consume = wakeKey.consume(event.key, down, appsAsleep || wakeHome)
+        if (down) {
+            sleepKeys.intValue++
+            asleep.value = false
+        }
         if (canRest && down) {
-            asleep = false
+            appsAsleep = false
             inputTick++
         }
         consume
@@ -572,7 +591,7 @@ fun HomeScreen(
         RowsBackdrop(open)
         // Everything but the wallpaper slides right and steps back while the row menu bar is out; one layer, read at draw time.
         Box(Modifier.fillMaxSize().graphicsLayer { translationX = barPx * barShift.value; alpha = 1f - 0.45f * barShift.value }) {
-        ArticleImage(if (channelCovers) null else articles, open, Modifier.align(Alignment.TopEnd).revealIn(reveal, 0.1f)) { newsImage = it }
+        ArticleImage(if (channelCovers) null else articles, open, Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = 1f - sleep.value }.revealIn(reveal, 0.1f)) { newsImage = it }
         Column(Modifier.fillMaxSize()) {
             // The open area: one quiet article, below the space the compact live bar (drawn over this, last) reserves.
             // Its height is read in layout, so collapsing never recomposes Home.
@@ -609,7 +628,7 @@ fun HomeScreen(
                 Box {
                     val lost: () -> Unit = { scope.launch { awaitFrame(); runCatching { firstFavorite.requestFocus() } } }
                     // The news in its own slot-sized layer: in place from the first frame of the fade, whatever size the channel layer has.
-                    if (!channelCovers) Box(Modifier.fillMaxWidth().revealIn(reveal, 0.18f).clipToBounds().layout { m, c ->
+                    if (!channelCovers) Box(Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - sleep.value }.revealIn(reveal, 0.18f).clipToBounds().layout { m, c ->
                         val p = m.measure(Constraints.fixed(c.maxWidth, normalArea.roundToInt()))
                         layout(p.width, p.height) { p.place(0, 0) }
                     }.padding(top = barReserve)) {
@@ -637,7 +656,7 @@ fun HomeScreen(
                 state = listState,
                 modifier = Modifier.yieldTo(claudeYield).fillMaxWidth().weight(1f).graphicsLayer {
                     translationY = 96.dp.toPx() * idleProgress.value
-                    alpha = 1f - idleProgress.value
+                    alpha = (1f - idleProgress.value) * (1f - sleep.value)
                 }.revealIn(reveal, 0.32f).onPreviewKeyEvent { e ->
                     if (e.key != Key.DirectionUp && e.key != Key.DirectionDown) return@onPreviewKeyEvent false
                     val n = e.nativeKeyEvent

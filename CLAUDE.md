@@ -33,7 +33,7 @@ Release builds are signed with a keystore that is not in the repo (`keystore.pro
 - `update/`: in-app updates from GitHub Releases.
 - `data/Prefs.kt`: all settings.
 
-Other folders: `scripts/` (deploy and release helpers), `tools/claude-hub/` (optional local Node hub that shows Claude Code session status on the TV, no dependencies), `docs/`.
+Other folders: `scripts/` (deploy and release helpers), `tools/claude-hub/` (optional local Node hub that shows Claude Code and Codex session status on the TV, no dependencies), `docs/`.
 
 ## Conventions
 
@@ -79,16 +79,16 @@ Needs Spotify Premium, the Spotify app on the TV, and a PC. The Shield has no br
 
 Never type the user's Spotify password, and never ask for, print or save tokens: the script sends them straight to the launcher over ADB. While the Spotify app is in development mode, only accounts added in the Spotify dashboard (User Management) can sign in.
 
-### Claude hub (optional, section 13)
+### Agents hub (optional, section 13)
 
-Shows what the user's Claude Code sessions are doing (working, needs input, done) on the TV. A Node 24 hub runs on the PC, hooks report to it, and the TV reads it over the home network. Details and exactly what is sent: `tools/claude-hub/README.md`.
+Shows what the user's Claude Code and Codex sessions are doing (working, needs input, done) on the TV. A Node hub on the PC gets events from hooks and the TV reads it over the home network. The hooks start the hub when it is not running, without a window. Details and exactly what is sent: `tools/claude-hub/README.md`.
 
-1. Start the hub (`tools/claude-hub/hub.js`, no dependencies), ideally as a `ClaudeHub` scheduled task that runs at sign-in (commands in section 13).
+1. Run `node tools/claude-hub/setup.js --dry-run` and show the user what it will change. With their OK, run it with `--yes` (`--privacy on` for project names and status only). It installs a copy in `~/.crushlauncher/claude-hub/app`, so rerun it after changing the hub's code.
 2. Add a firewall rule for TCP 47821, private profile, remote address = the TV only. This needs an elevated PowerShell, so the user may have to run it.
-3. Merge the hooks block from section 13 into `~/.claude/settings.json`, keeping existing hooks and showing the diff first. New Claude Code sessions pick it up; running ones do not.
-4. On the TV, Settings > Claude: turn on "Show sessions", enter `<pc-ip>:47821` and the token from `~/.crushlauncher/claude-hub/token`.
+3. Codex: the user approves the hooks once with `/hooks`. New sessions pick the hooks up; running ones do not.
+4. On the TV, open Settings > Home > Top bar > Activity. Turn on "Show sessions", enter `<pc-ip>:47821` and the token from `~/.crushlauncher/claude-hub/token`.
 
-Never print the token in chat. The user reads it from the file and types it on the TV. Undo: remove the hooks, `Unregister-ScheduledTask ClaudeHub`, `Remove-NetFirewallRule -DisplayName claude-hub`.
+Never print the token or `hook-secret` in chat. The user reads the token from the file and types it on the TV. Undo: `node tools/claude-hub/setup.js --uninstall`, `Remove-NetFirewallRule -DisplayName claude-hub`. Test the hub's code with `node tools/claude-hub/test.js`.
 
 ## News and wallpapers: how they work and how to change them
 
