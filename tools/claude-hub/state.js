@@ -1,4 +1,12 @@
 'use strict';
+const { createHash } = require('node:crypto');
+const { decision } = require('./decision');
+
+// Keep the raw session identifier local. Prefixes alone collide for time-ordered IDs.
+function sessionKey(ev) {
+  return createHash('sha256').update(JSON.stringify([ev.source || 'claude', ev.sid])).digest('hex').slice(0, 32);
+}
+
 // Pure session state machine: no I/O, time is always passed in.
 const AGENT_KEEP_MS = 10 * 1000;
 const DROP_MS = 6 * 3600 * 1000;
@@ -82,10 +90,10 @@ function createStore() {
   const sessions = new Map();
 
   function get(ev, now) {
-    const id = String(ev.sid).slice(0, 8);
+    const id = sessionKey(ev);
     let s = sessions.get(id);
     if (!s) {
-      s = { id, title: ev.project || id, project: ev.project || null, state: 'idle', activity: null, agents: [], tasks: [], ids: [], created: 0, updatedAt: now };
+      s = { id, source: ev.source || 'claude', title: ev.project || 'Untitled session', project: ev.project || null, state: 'idle', activity: null, agents: [], tasks: [], ids: [], created: 0, updatedAt: now };
       sessions.set(id, s);
     }
     return s;
@@ -93,7 +101,17 @@ function createStore() {
 
   function apply(ev, now) {
     if (!ev || !ev.sid || !ev.event) return;
-    if (ev.event === 'SessionEnd') { sessions.delete(String(ev.sid).slice(0, 8)); return; }
+    // Adopt a legacy Claude record once, then all later matches use the full key.
+    if (!ev.source || ev.source === 'claude') {
+      const legacy = String(ev.sid).slice(0, 8);
+      const prev = sessions.get(legacy);
+      if (prev) {
+        sessions.delete(legacy);
+        prev.id = sessionKey(ev);
+        sessions.set(prev.id, prev);
+      }
+    }
+    if (ev.event === 'SessionEnd') { sessions.delete(sessionKey(ev)); return; }
     const s = get(ev, now);
     if (ev.project) s.project = ev.project;
     if (ev.title) s.title = ev.title;
@@ -115,6 +133,11 @@ function createStore() {
     const late = ev.event === 'PostToolUse' || ev.event === 'PostToolUseFailure' || ev.event === 'PermissionDenied';
     // Hooks are separate processes: a Post from the finished turn can land after Stop and must not revive it.
     if (late && s.state === 'done') return;
+    const question = ev.tool === 'AskUserQuestion' || ev.tool === 'ExitPlanMode';
+    if (s.state === 'needs_input' && s.questionTool && (late || ev.event === 'PreToolUse')) {
+      if (late && (s.requestKey && ev.requestKey ? s.requestKey !== ev.requestKey : ev.tool && s.questionTool !== ev.tool)) return;
+      if (!late && !question) return;
+    }
     if (ev.event === 'UserPromptSubmit' || (resting && ev.event === 'PreToolUse')) s.startedAt = now;
     switch (ev.event) {
       case 'SessionStart':
@@ -122,8 +145,18 @@ function createStore() {
       case 'UserPromptSubmit':
         s.state = 'working'; s.activity = 'Thinking…'; break;
       case 'PreToolUse':
+        if (question) {
+          s.questionTool = ev.tool;
+          s.requestKey = ev.requestKey;
+          s.decision = decision(ev.requestKey || now, ev.preview);
+          s.state = 'needs_input';
+          s.activity = ev.tool === 'ExitPlanMode' ? 'Review plan in Claude' : 'Reply in Claude';
+          break;
+        }
         s.state = 'working'; s.activity = activityFor(ev.tool, ev.detail); break;
       case 'PermissionRequest':
+        if (s.questionTool && s.state === 'needs_input') break;
+        s.decision = decision(ev.requestKey || now, ev.preview);
         s.state = 'needs_input'; s.activity = 'Permission: ' + (ev.tool || 'needed'); break;
       case 'PostToolUse':
       case 'PostToolUseFailure':
@@ -153,6 +186,11 @@ function createStore() {
         for (const a of s.agents) if (a.status === 'running') { a.status = 'done'; a.finishedAt = now; }
         break;
     }
+    if (s.state !== 'needs_input') {
+      delete s.questionTool;
+      delete s.requestKey;
+      delete s.decision;
+    }
   }
 
   function snapshot(now) {
@@ -162,8 +200,9 @@ function createStore() {
       s.agents = s.agents.filter((a) => a.status === 'running' || now - a.finishedAt <= AGENT_KEEP_MS);
       const stale = s.state === 'working' && s.activity !== 'Background tasks' && now - s.updatedAt > STALE_WORKING_MS;
       out.push({
-        id: s.id, title: s.title, project: s.project,
+        id: s.id, source: s.source, title: s.title, project: s.project,
         state: stale ? 'idle' : s.state,
+        ...(s.state === 'needs_input' && s.decision ? { decision: s.decision } : {}),
         activity: stale ? null : s.activity,
         elapsedMs: !stale && s.startedAt && (s.state === 'working' || s.state === 'needs_input') ? now - s.startedAt : null,
         tasks: s.tasks.map((t) => ({ text: t.text, status: t.status })),
@@ -195,7 +234,7 @@ function createStore() {
 
   // Persistence: only the fields the snapshot already shows (plus task ids).
   function dump() {
-    return { v: 1, sessions: [...sessions.values()].map((s) => ({ id: s.id, title: s.title, project: s.project, state: s.state, activity: s.activity,
+    return { v: 2, sessions: [...sessions.values()].map((s) => ({ id: s.id, source: s.source, title: s.title, project: s.project, state: s.state, activity: s.activity,
       tasks: s.tasks, ids: s.ids, created: s.created, agents: s.agents, startedAt: s.startedAt, git: s.git, pr: s.pr, updatedAt: s.updatedAt })) };
   }
   function load(d, now) {
@@ -204,7 +243,7 @@ function createStore() {
       if (!x || typeof x.id !== 'string' || !Number.isFinite(x.updatedAt) || now - x.updatedAt > DROP_MS) continue;
       const tasks = cleanTasks(x.tasks) || [];
       const ids = tasks.map((_, i) => (typeof (x.ids || [])[i] === 'string' ? x.ids[i] : String(i + 1)));
-      sessions.set(x.id, { id: x.id, title: String(x.title || x.id).slice(0, 120), project: typeof x.project === 'string' ? x.project.slice(0, 120) : null,
+      sessions.set(x.id, { id: x.id, source: x.source || 'claude', title: String(x.title || x.id).slice(0, 120), project: typeof x.project === 'string' ? x.project.slice(0, 120) : null,
         state: x.state in ORDER ? x.state : 'idle', activity: typeof x.activity === 'string' ? x.activity.slice(0, 120) : null,
         git: GIT.has(x.git) ? x.git : null, pr: Number.isInteger(x.pr) ? x.pr : null,
         agents: [], tasks, ids, created: Number.isInteger(x.created) ? x.created : tasks.length,
@@ -215,4 +254,4 @@ function createStore() {
   return { apply, snapshot, dump, load, gitDue, setGit };
 }
 
-module.exports = { createStore, cleanTasks, cleanTaskOp };
+module.exports = { createStore, cleanTasks, cleanTaskOp, sessionKey };

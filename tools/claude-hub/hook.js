@@ -84,18 +84,29 @@ process.stdin.on('data', (c) => { raw += c; });
 process.stdin.on('end', () => {
   try {
     const i = JSON.parse(raw);
-    const body = JSON.stringify({
+    const source = process.argv[3] || 'claude';
+    const statusOnly = process.argv.includes('--status-only');
+    const common = {
+      source,
       event: process.argv[2],
       sid: i.session_id,
       project: i.cwd ? path.basename(String(i.cwd).replace(/\\/g, '/')) : null,
-      cwd: typeof i.cwd === 'string' ? i.cwd : null, // for the hub's git badge; never sent to the TV
-      title: (['SessionStart', 'UserPromptSubmit', 'Stop', 'PreToolUse'].includes(process.argv[2]) && typeof i.transcript_path === 'string' && transcriptTitle(i.transcript_path)) || clip(i.session_title, 60),
-      tool: i.tool_name || null,
+      tool: statusOnly && !/^(Read|Edit|Write|Grep|Glob|Bash|PowerShell|WebFetch|WebSearch|Agent|Task|TodoWrite|AskUserQuestion|ExitPlanMode)$/.test(i.tool_name) ? null : i.tool_name || null,
       agentId: i.agent_id || null,
-      agentType: i.agent_type || null,
+      agentType: statusOnly ? null : i.agent_type || null,
       notifType: i.notification_type || null,
       bg: (i.background_tasks || []).length,
       ts: Date.now(),
+    };
+    if (i.tool_use_id) common.requestKey = i.tool_use_id;
+    if (process.argv.includes('--decision-preview') && i.tool_name === 'AskUserQuestion' &&
+        ['PreToolUse', 'PermissionRequest'].includes(common.event)) {
+      common.preview = require('./decision').preview(i.tool_input?.questions?.[0]);
+    }
+    const body = JSON.stringify(statusOnly ? common : {
+      ...common,
+      cwd: typeof i.cwd === 'string' ? i.cwd : null, // for the hub's git badge; never sent to the TV
+      title: (source === 'claude' && ['SessionStart', 'UserPromptSubmit', 'Stop', 'PreToolUse'].includes(process.argv[2]) && typeof i.transcript_path === 'string' && transcriptTitle(i.transcript_path)) || clip(i.session_title, 60),
       ...(process.argv[2] === 'PreToolUse' && detailFor(i.tool_name, i.tool_input) ? { detail: detailFor(i.tool_name, i.tool_input) } : {}),
       ...(taskPart(process.argv[2], i.tool_name, i.tool_input)),
     });

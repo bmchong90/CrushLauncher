@@ -181,7 +181,7 @@ fun rememberArticles(focused: State<Boolean>, reading: State<FeedItem?>, visible
  * loaded bitmap is wide enough; otherwise the text stands alone.
  */
 @Composable
-fun ArticleImage(articles: Articles?, open: State<Float>, modifier: Modifier) {
+fun ArticleImage(articles: Articles?, open: State<Float>, modifier: Modifier, onImage: (android.graphics.Bitmap?) -> Unit = {}) {
     val level by animateFloatAsState(if (articles?.focused?.value == true) 0.45f else 0.3f, tween(400), label = "article-image-level")
     val gray = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.5f) }) }
     // Keyed by article: an image found later for the same article fades in over its wash instead of crossfading the whole thing.
@@ -205,7 +205,10 @@ fun ArticleImage(articles: Articles?, open: State<Float>, modifier: Modifier) {
             contentScale = ContentScale.Crop,
             alignment = BiasAlignment(0.3f, -0.35f), // keeps faces in view; the crop favours the right, away from the text
             colorFilter = gray,
-            onSuccess = { wide = it.result.drawable.intrinsicWidth >= MIN_IMAGE_PX },
+            onSuccess = {
+                wide = it.result.drawable.intrinsicWidth >= MIN_IMAGE_PX
+                if (articles?.item?.id == id && wide == true) onImage((it.result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap)
+            },
             onError = { wide = false },
         )
     }

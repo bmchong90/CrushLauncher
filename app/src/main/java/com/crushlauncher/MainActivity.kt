@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.crushlauncher.ui.widgets.ActivityOverlayService.bindToLauncher(this)
         setContent {
             CrushTheme {
                 val apps by vm.apps.collectAsStateWithLifecycle()

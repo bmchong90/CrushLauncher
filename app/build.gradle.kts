@@ -20,6 +20,8 @@ android {
 
     defaultConfig {
         applicationId = "com.crushlauncher"
+        // Allow local release-signed Shield builds to preview the sidebar without enabling debugging.
+        buildConfigField("boolean", "ACTIVITY_PREVIEW", (project.findProperty("activityPreview") == "true").toString())
         minSdk = 26
         targetSdk = 35
         // CI passes -PcrushVersion=1.2.3 from the release tag. versionCode = major*10000 + minor*100 + patch.

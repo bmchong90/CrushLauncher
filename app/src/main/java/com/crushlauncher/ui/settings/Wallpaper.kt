@@ -47,12 +47,13 @@ fun parseWallpaper(value: String): Wallpaper {
 }
 
 @Composable
-fun WallpaperBackground(value: String, modifier: Modifier = Modifier) {
+fun WallpaperBackground(value: String, modifier: Modifier = Modifier, onImage: (android.graphics.Bitmap?) -> Unit = {}) {
     when (val w = parseWallpaper(value)) {
         is Wallpaper.Preset -> Box(modifier.background(Brush.linearGradient(w.preset.colors)))
         // The default gradient sits underneath, so a failed or slow download never leaves an empty area.
         is Wallpaper.Url -> Box(modifier.background(Brush.linearGradient(WallpaperPresets.first().colors))) {
-            AsyncImage(w.url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AsyncImage(w.url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                onSuccess = { onImage((it.result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap) })
         }
     }
 }

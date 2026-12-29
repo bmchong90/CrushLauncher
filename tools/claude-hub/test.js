@@ -7,6 +7,16 @@ const net = require('net');
 const path = require('path');
 const { spawn } = require('child_process');
 const { createStore } = require('./state');
+const { banner } = require('./banner');
+
+for (const columns of [40, 52, 80, 120]) {
+  const output = banner(47821, true, { isTTY: true, columns, hasColors: () => true });
+  const plain = output.replace(/\x1b\[[\d;]*m/g, '');
+  assert(plain.includes('Online') && plain.includes('T3 Code'));
+  assert(plain.split('\n').every(line => line.length < columns));
+  assert(plain.includes(columns >= 49 ? '█████' : 'AGENT HUB'));
+}
+assert(!banner(47821, false, { isTTY: false }).includes('\n'));
 
 const ev = (event, o = {}) => ({ event, sid: 'abcdef123456', project: 'proj', bg: 0, ...o });
 const T = 1e9;
@@ -41,7 +51,7 @@ const gitTests = (async () => {
   assert.strictEqual(g.gitDue(T + 1000).length, 0);
   g.apply(ev('Stop'), T + 2000);
   assert.strictEqual(g.gitDue(T + 2000).length, 1);
-  g.setGit('abcdef12', { git: 'merged', pr: 7 });
+  g.setGit(one(g, T + 2000).id, { git: 'merged', pr: 7 });
   assert.strictEqual(one(g, T + 3000).git, 'merged');
   assert.ok(!JSON.stringify(g.snapshot(T + 3000)).includes('/repo'));
   const g2 = createStore();
@@ -57,7 +67,21 @@ assert.strictEqual(one(st, T + 2).state, 'needs_input');
 assert.strictEqual(one(st, T + 2).activity, 'Permission: Bash');
 st.apply(ev('PreToolUse', { tool: 'Edit' }), T + 3);
 assert.strictEqual(one(st, T + 4).state, 'working');
-assert.strictEqual(one(st, T + 4).id, 'abcdef12');
+assert.strictEqual(one(st, T + 4).source, 'claude');
+assert.ok(!one(st, T + 4).id.includes('abcdef12'));
+{
+  const multi = createStore();
+  for (const source of ['codex', 'claude', 't3']) multi.apply(ev('UserPromptSubmit', { source }), T);
+  multi.apply(ev('PermissionRequest', { source: 'codex', sid: 'abcdef129999' }), T + 1);
+  const saved = multi.dump();
+  assert.strictEqual(new Set(saved.sessions.map(s => s.id)).size, 4);
+  const restored = createStore();
+  restored.load(saved, T + 2);
+  restored.apply(ev('SessionEnd', { source: 'codex' }), T + 3);
+  const records = restored.snapshot(T + 4).sessions;
+  assert.deepStrictEqual(records.map(s => s.source).sort(), ['claude', 'codex', 't3']);
+  assert.strictEqual(records[0].state, 'needs_input');
+}
 assert.strictEqual(one(st, T + 4).activity, 'Editing file');
 assert.strictEqual(one(st, T + 4).runningAgents, 0);
 
@@ -224,12 +248,12 @@ st.apply(ev('Stop', { bg: 0 }), T + 99);
 assert.strictEqual(one(st, T + 99).elapsedMs, null);
 
 // hook.js: real payload shapes -> sanitized event (body captured by a tiny local server)
-function hookBody(eventName, input) {
+function hookBody(eventName, input, source = 'claude', ...options) {
   return new Promise((resolve) => {
     const srv = http.createServer((rq, rs) => {
       let d = ''; rq.on('data', (c) => (d += c)); rq.on('end', () => { rs.writeHead(204); rs.end(); srv.close(); resolve(JSON.parse(d)); });
     }).listen(0, '127.0.0.1', () => {
-      const p = spawn(process.execPath, [path.join(__dirname, 'hook.js'), eventName], { env: { ...process.env, CLAUDE_HUB_PORT: String(srv.address().port) }, stdio: ['pipe', 'ignore', 'ignore'] });
+      const p = spawn(process.execPath, [path.join(__dirname, 'hook.js'), eventName, source, ...options], { env: { ...process.env, CLAUDE_HUB_PORT: String(srv.address().port) }, stdio: ['pipe', 'ignore', 'ignore'] });
       p.stdin.end(JSON.stringify(input));
     });
   });
@@ -246,6 +270,41 @@ function req(port, method, p, headers, body) {
 }
 (async () => {
   const base = { session_id: 'sess1234', cwd: '/x/proj' };
+  const question = { ...base, tool_name: 'AskUserQuestion', tool_use_id: 'one',
+    tool_input: { questions: [{ question: 'Which view?', options: [{label:'List',description:'private data'},{label:'Grid'}] }] } };
+  const questionEvent = await hookBody('PreToolUse', question, 'claude', '--status-only', '--decision-preview');
+  assert.deepStrictEqual(questionEvent.preview,{question:'Which view?', options:['List','Grid']});
+  assert(!JSON.stringify(questionEvent).includes('private data'));
+  assert(!(await hookBody('PreToolUse', question, 'claude', '--status-only')).preview);
+  const pending = createStore();
+  pending.apply(questionEvent,T);
+  assert.equal(one(pending,T).state,'needs_input');
+  assert.deepEqual(one(pending,T).decision.options,['List','Grid']);
+  assert(!JSON.stringify(pending.dump()).includes('Which view'));
+  pending.apply({...questionEvent,event:'PostToolUse',requestKey:'other'},T+1);
+  assert.equal(one(pending,T+1).state,'needs_input');
+  pending.apply({...questionEvent,event:'PostToolUse'},T+2);
+  assert.equal(one(pending,T+2).state,'working');
+  assert(!one(pending,T+2).decision);
+  pending.apply({...questionEvent,tool:'ExitPlanMode', preview:null},T+3);
+  assert.equal(one(pending,T+3).state,'needs_input');
+  pending.apply({...questionEvent,event:'PostToolUseFailure',tool:'ExitPlanMode'},T+4);
+  assert.equal(one(pending,T+4).state,'working');
+  const {preview}=require('./decision');
+  for(const label of ['Enter a password', 'C:/private', 'me@example.com', '123456', 'https://example.com']) {
+    assert.equal(preview({question:'Pick one',options:['Good',label]}),null);
+  }
+  const minimal = await hookBody('PreToolUse', { ...base, session_title: 'private', tool_name: 'Bash',
+    tool_input: {description: 'private', command: 'private'} }, 'claude', '--status-only');
+  assert.equal(minimal.project, 'proj');
+  assert.equal(minimal.tool, 'Bash');
+  assert(!JSON.stringify(minimal).includes('private'));
+  assert(!minimal.cwd && !minimal.tasks && !minimal.detail);
+  for (const source of ['codex', 't3', 'chatgpt']) {
+    const event = await hookBody('UserPromptSubmit', { ...base, prompt: 'private' }, source);
+    assert.strictEqual(event.source, source);
+    assert.ok(!JSON.stringify(event).includes('private'));
+  }
   let b = await hookBody('PreToolUse', { ...base, tool_name: 'TodoWrite', tool_input: { file_path: '/secret', todos: [{ content: 'Do it', status: 'in_progress', activeForm: 'Doing' }, { content: 'Next', status: 'pending' }] } });
   assert.deepStrictEqual(b.tasks, tk(['Do it', 'active'], ['Next', 'pending']));
   assert.ok(!JSON.stringify(b).includes('secret') && !('activeForm' in b.tasks[0]));
@@ -310,7 +369,7 @@ function req(port, method, p, headers, body) {
     assert.strictEqual((await req(port, 'GET', '/nope', {})).code, 404);
     // persistence: tasks survive a hub restart (state.json written after ~500 ms)
     const tokenHdr = { Authorization: 'Bearer ' + token };
-    const post = (o) => req(port, 'POST', '/event', { 'Content-Type': 'application/json' }, JSON.stringify({ sid: 'persist01', project: 'p', bg: 0, ts: Date.now(), ...o }));
+    const post = (o) => req(port, 'POST', '/event', { 'Content-Type': 'application/json' }, JSON.stringify({ sid: 'persist01', source: 't3', project: 'p', bg: 0, ts: Date.now(), ...o }));
     await post({ event: 'PreToolUse', tool: 'TodoWrite', tasks: tk(['a', 'active'], ['b', 'pending']) });
     await new Promise((r) => setTimeout(r, 900));
     hub.kill(); await new Promise((r) => hub.once('exit', r));
@@ -319,7 +378,7 @@ function req(port, method, p, headers, body) {
     try {
       for (let i = 0; i < 50; i++) { try { await req(port, 'GET', '/status', {}); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
       await post({ event: 'PreToolUse', taskOp: { advance: true } });
-      const s2 = JSON.parse((await req(port, 'GET', '/status', tokenHdr)).body).sessions.find((s) => s.id === 'persist0');
+      const s2 = JSON.parse((await req(port, 'GET', '/status', tokenHdr)).body).sessions.find((s) => s.source === 't3');
       assert.deepStrictEqual(s2.tasks, tk(['a', 'done'], ['b', 'active']));
     } finally { hub2.kill(); }
   } finally { hub.kill(); fs.rmSync(home, { recursive: true, force: true }); }

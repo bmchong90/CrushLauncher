@@ -45,6 +45,37 @@ class ClaudeDataTest {
         assertEquals(listOf(ClaudeGit.Merged, null, null), s.sessions.map { it.git })
     }
 
+    @Test fun headline() {
+        fun s(state: ClaudeState) = ClaudeSession("a", "a", state, null, emptyList())
+        assertEquals("2 need input · 1 done", claudeHeadline(listOf(s(ClaudeState.Done), s(ClaudeState.NeedsInput), s(ClaudeState.NeedsInput))))
+        assertEquals("All idle", claudeHeadline(listOf(s(ClaudeState.Idle))))
+    }
+
+    @Test fun groupsBySourceWithoutMergingEqualIds() {
+        val status = parseClaudeStatus("""{"allDone":true,"sessions":[
+          {"id":"same","source":"t3","state":"working"},
+          {"id":"same","state":"working"},
+          {"id":"same","source":"codex","state":"done"},
+          {"id":"same","source":"codex","state":"done"},
+          {"id":"urgent","source":"codex","state":"needs_input"},
+          {"id":"other","source":"unrecognized","state":"idle"}]}""")!!
+        assertFalse(status.allDone)
+        val rows = activityOrder(status.sessions)
+        assertEquals(listOf("Codex", "Codex", "Claude Code", "T3 Code", "Other"), rows.map { it.source.label })
+        assertEquals("urgent", rows.first().id)
+    }
+
+    @Test fun activityResumesAfterAnEmptyPoll() {
+        var now = 0L
+        val gate = DoneGate({ now })
+        val done = ClaudeStatus(listOf(ClaudeSession("1", "One", ClaudeState.Done, null, emptyList())), true)
+        gate.apply(done)
+        now += 15_000L
+        assertTrue(gate.apply(done).isEmpty())
+        gate.apply(ClaudeStatus(emptyList(), true))
+        assertEquals(done.sessions, gate.apply(done))
+    }
+
     @Test fun badJson() {
         assertNull(parseClaudeStatus("nope"))
         assertNull(parseClaudeStatus("[1]"))
@@ -53,12 +84,12 @@ class ClaudeDataTest {
 
     @Test fun caps() {
         val long = "x".repeat(500)
-        val many = (1..20).joinToString(",") { """{"id":"$it","title":"$long","state":"done","agents":[${(1..9).joinToString(",") { """{"type":"t","status":"running"}""" }}]}""" }
+        val many = (1..40).joinToString(",") { """{"id":"$it","title":"$long","state":"done","agents":[${(1..9).joinToString(",") { """{"type":"t","status":"running"}""" }}]}""" }
         val s = parseClaudeStatus("""{"sessions":[$many],"allDone":true}""")!!
-        assertEquals(8, s.sessions.size)
+        assertEquals(32, s.sessions.size)
         assertEquals(120, s.sessions[0].title.length)
         assertEquals(6, s.sessions[0].agents.size)
-        assertTrue(s.allDone)
+        assertFalse(s.allDone) // a running agent keeps the panel visible even if the session is done
     }
 
     @Test fun hostValidation() {
@@ -83,7 +114,7 @@ class ClaudeDataTest {
         t = 9_999; assertEquals(1, gate.apply(done).size)
         t = 10_000; assertTrue(gate.apply(done).isEmpty())
         val withTasks = a.copy(id = "b", tasks = listOf(ClaudeTask("x", ClaudeTaskStatus.Done)))
-        assertEquals(listOf("b"), gate.apply(ClaudeStatus(listOf(a, withTasks), true)).map { it.id }) // finished task list stays
+        assertTrue(gate.apply(ClaudeStatus(listOf(a, withTasks), true)).isEmpty()) // tasks also leave the screen
         t = 20_000; assertEquals(1, gate.apply(ClaudeStatus(listOf(a), false)).size) // new activity re-shows at once
         t = 21_000; assertEquals(1, gate.apply(done).size) // and the hold restarts
     }

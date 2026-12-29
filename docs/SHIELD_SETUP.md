@@ -202,7 +202,7 @@ Notes:
 
 ## 13. Claude Code sessions on the TV (optional)
 
-Shows what your Claude Code sessions are doing (working, needs input, done) beside the bar. A small hub runs on your PC, Claude Code reports to it through hooks, and the TV reads it over your home network. Only state, titles, short activity phrases and one git word per session (such as `open` or `merged`) are sent; see `tools/claude-hub/README.md` for exactly what.
+The activity sidebar shows Claude Code sessions beside the bar. A small hub runs on your PC, Claude Code reports to it through hooks, and the TV reads it over your home network. For Codex and T3 desktop monitoring, structured decision previews and privacy settings, see `tools/claude-hub/README.md`.
 
 You need Node 24 and this repository on the PC. Run the commands from the repository folder.
 
@@ -231,7 +231,7 @@ $o = [ordered]@{}; foreach ($e in $ev) { $o[$e] = @(@{ hooks = @(@{ type = 'comm
 ```
 
    Start a new Claude Code session afterwards; running ones keep the old settings.
-4. On the TV, open Settings > Claude. Turn on "Show sessions", enter `<pc-ip>:47821` as the host and the token from step 1, then start a Claude Code session and watch it appear.
+4. On the TV, open Settings > Home > Top bar > Activity (Claude on older releases). Turn on "Show sessions", enter `<pc-ip>:47821` as the host and the token from step 1, then start a Claude Code session and watch it appear.
 
 Troubleshooting:
 - **Nothing shows:** open `http://localhost:47821/status` on the PC with the header `Authorization: Bearer <token>`. No sessions there means the hooks are not loaded (step 3). Sessions there but not on the TV means the firewall rule or the host/token on the TV.
@@ -332,7 +332,7 @@ Check: `adb -s <ip>:5555 shell appops get com.crushlauncher REQUEST_INSTALL_PACK
 - Option B only: the HOME resolve check from step 7 shows `com.crushlauncher/.MainActivity`.
 - The user confirms that Settings > Music says "Can see what is playing" and, if they replaced Home, that Home opens CrushLauncher.
 
-**10. Claude hub (only if they want Claude Code sessions on the TV; ask first).** Follow section 13. Ask before you: register the `ClaudeHub` scheduled task, add the firewall rule (needs an elevated PowerShell, so the user may have to run it), and edit `~/.claude/settings.json` (merge the hooks, keep existing ones, show the diff). Never print the token in chat: the user reads it from `~/.crushlauncher/claude-hub/token` and types it on the TV (Settings > Claude), or you pass it only to the on-TV entry, never to any other service. Check: the hub answers `/status` with the bearer token, and the user sees a session appear on the TV. To undo: remove the hooks from settings.json, `Unregister-ScheduledTask ClaudeHub`, and `Remove-NetFirewallRule -DisplayName claude-hub`.
+**10. Claude hub (only if they want Claude Code sessions on the TV; ask first).** Follow section 13. Ask before you: register the `ClaudeHub` scheduled task, add the firewall rule (needs an elevated PowerShell, so the user may have to run it), and edit `~/.claude/settings.json` (merge the hooks, keep existing ones, show the diff). Never print the token in chat: the user reads it from `~/.crushlauncher/claude-hub/token` and types it on the TV (Settings > Home > Top bar > Activity (Claude on older releases)), or you pass it only to the on-TV entry, never to any other service. Check: the hub answers `/status` with the bearer token, and the user sees a session appear on the TV. To undo: remove the hooks from settings.json, `Unregister-ScheduledTask ClaudeHub`, and `Remove-NetFirewallRule -DisplayName claude-hub`.
 
 Then tell the user what changed on their Shield and how to undo it: nothing (app only), the remap in their button app (option A), or `pm enable com.google.android.tvlauncher` (option B, section 7). Also tell them that updates show up as a dot on the launcher's Settings icon, and that the Shield's IP can change (reserving it in the router stops that).
 

@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { createStore, cleanTasks, cleanTaskOp } = require('./state');
 const { gitState } = require('./git');
+const { banner } = require('./banner');
 
 const dir = path.join(os.homedir(), '.crushlauncher', 'claude-hub');
 const tokenFile = path.join(dir, 'token');
@@ -17,6 +18,8 @@ if (!fs.existsSync(tokenFile)) fs.writeFileSync(tokenFile, crypto.randomBytes(32
 const token = Buffer.from(fs.readFileSync(tokenFile, 'utf8').trim());
 
 const store = createStore();
+const desktop = process.argv.includes('--desktop');
+const withDesktop = desktop ? require('./desktop').desktopReader(os.homedir()) : snapshot => snapshot;
 const stateFile = path.join(dir, 'state.json');
 try { store.load(JSON.parse(fs.readFileSync(stateFile, 'utf8')), Date.now()); } catch { /* none or corrupt: start empty */ }
 let saveTimer = null;
@@ -27,7 +30,7 @@ function save() { // debounced, atomic (tmp + rename)
     try { fs.writeFileSync(stateFile + '.tmp', JSON.stringify(store.dump())); fs.renameSync(stateFile + '.tmp', stateFile); } catch { /* best effort */ }
   }, 500);
 }
-const STR = ['event', 'sid', 'project', 'title', 'tool', 'agentId', 'agentType', 'notifType', 'detail'];
+const STR = ['source', 'event', 'sid', 'project', 'title', 'tool', 'agentId', 'agentType', 'notifType', 'detail', 'requestKey'];
 
 function clean(o) {
   if (!o || typeof o !== 'object') return null;
@@ -39,6 +42,7 @@ function clean(o) {
     ev[k] = v.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, k === 'detail' ? 48 : 120);
   }
   if (!ev.event || !ev.sid) return null;
+  if (ev.source != null && !['claude', 'codex', 't3', 'chatgpt'].includes(ev.source)) return null;
   for (const k of ['bg', 'ts']) {
     if (o[k] != null && (typeof o[k] !== 'number' || !isFinite(o[k]))) return null;
   }
@@ -49,6 +53,7 @@ function clean(o) {
   ev.cwd = typeof o.cwd === 'string' && o.cwd.length <= 1024 && path.isAbsolute(o.cwd) && !/^[\\/]{2}/.test(o.cwd) ? o.cwd : null;
   ev.bg = o.bg || 0;
   ev.ts = o.ts || 0;
+  if (ev.tool === 'AskUserQuestion') ev.preview = require('./decision').preview(o.preview);
   return ev;
 }
 
@@ -66,7 +71,7 @@ function authed(req) {
   return given.length === token.length && crypto.timingSafeEqual(given, token);
 }
 
-http.createServer((req, res) => {
+http.createServer(async (req, res) => {
   const end = (code, body) => { res.writeHead(code, body ? { 'Content-Type': 'application/json' } : {}); res.end(body); };
   const url = req.url.split('?')[0];
   if (req.method === 'POST' && url === '/event') {
@@ -88,7 +93,10 @@ http.createServer((req, res) => {
     });
   } else if (req.method === 'GET' && url === '/status') {
     if (!authed(req)) return end(401);
-    end(200, JSON.stringify(store.snapshot(Date.now())));
+    const snapshot = store.snapshot(Date.now());
+    let response;
+    try { response = await withDesktop(snapshot); } catch { response = snapshot; }
+    end(200, JSON.stringify(response));
     refreshGit(); // the answer shows up on the next poll
   } else end(404);
-}).listen(port, '0.0.0.0', () => console.log('claude-hub listening on port ' + port));
+}).listen(port, '0.0.0.0', () => console.log(banner(port, desktop)));

@@ -1,0 +1,15 @@
+<!-- Only the "Code" lettering. The T3 mark stays visible as the island contracts. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36.74dp"
+    android:height="11dp"
+    android:viewportWidth="334"
+    android:viewportHeight="100">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M92,35H72C69,24 60,18 48,18C31,18 20,31 20,50C20,70 31,82 48,82C61,82 70,75 73,64H93C89,86 72,100 48,100C19,100 0,79 0,50C0,21 20,0 48,0C72,0 89,14 92,35Z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M136,26C158,26 173,41 173,63C173,85 158,100 136,100C114,100 99,85 99,63C99,41 114,26 136,26Z M136,42C125,42 118,50 118,63C118,76 125,84 136,84C147,84 154,76 154,63C154,50 147,42 136,42Z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M235,2H254V98H236V89C231,96 223,100 212,100C193,100 180,85 180,63C180,41 193,26 212,26C222,26 230,30 235,36Z M217,42C206,42 199,50 199,63C199,76 206,84 217,84C228,84 236,75 236,63C236,51 228,42 217,42Z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M281,68C282,79 289,85 299,85C307,85 312,82 315,77H333C329,91 316,100 299,100C277,100 262,85 262,63C262,42 277,26 298,26C320,26 334,41 334,63V68Z M281,55H315C314,46 308,40 298,40C289,40 283,46 281,55Z" />
+</vector>

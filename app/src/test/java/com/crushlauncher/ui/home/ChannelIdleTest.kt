@@ -6,6 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChannelIdleTest {
+    @Test fun firstOkAndItsRepeatsOnlyWakeThenTheNextPressLaunches() {
+        val keys = AppsWakeKey()
+        assertTrue(keys.consume(Key.DirectionCenter, down = true, asleep = true))
+        assertTrue(keys.consume(Key.DirectionCenter, down = true, asleep = false))
+        assertTrue(keys.consume(Key.DirectionCenter, down = false, asleep = false))
+        assertFalse(keys.consume(Key.DirectionCenter, down = true, asleep = false))
+        assertFalse(keys.consume(Key.Back, down = true, asleep = true))
+        assertFalse(keys.consume(Key.MediaPlayPause, down = true, asleep = true))
+    }
+
     @Test fun fadesOnlyWithFocusAfterTheQuietTime() {
         assertFalse(shouldFade(true, IDLE_FADE_MS - 1))
         assertTrue(shouldFade(true, IDLE_FADE_MS))
