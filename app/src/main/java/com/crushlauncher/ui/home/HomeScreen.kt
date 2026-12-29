@@ -264,18 +264,20 @@ fun HomeScreen(
     var inBar by remember { mutableStateOf(false) }
     var barHeld by remember { mutableStateOf(false) } // inBar, but also while the bar sleeps: the wallpaper stays full screen
     val bar = barState(focusedIndex, inBar, parseBarHome(prefs.pref("bar.home", "expanded")), barScroll)
-    // Claude panel beside the bar: out while the bar is expanded or compact, away with it when it docks or hides (placeholder data for now).
     val claudeOnPref = prefs.pref(PREF_CLAUDE_ON, "0") == "1"
     val claudeHost = prefs.pref(PREF_CLAUDE_HOST, "")
     val claudeToken = prefs.pref(PREF_CLAUDE_TOKEN, "")
     refreshWhileStarted(listOf(claudeOnPref, claudeHost, claudeToken), CLAUDE_POLL_MS) { ClaudeData.refresh(claudeOnPref, claudeHost, claudeToken) }
     val liveClaude by ClaudeData.sessions.collectAsState()
-    val claudeSessions = ClaudeFake.forMode(prefs.pref(PREF_CLAUDE_DEMO, "0")) ?: liveClaude
-    val claudeShow = rememberClaudeShow(claudeSessions)
-    val claudeOn = claudeSessions.isNotEmpty() && (bar == BarState.Expanded || bar == BarState.Compact)
-    val claudeExpand = animateFloatAsState(if (bar == BarState.Expanded) 1f else 0f, CrushMotion.snap(), label = "claude-expand")
-    val claudeAway = animateFloatAsState(if (bar == BarState.Expanded || bar == BarState.Compact) 0f else 1f, CrushMotion.snap(), label = "claude-away")
-    val claudeYield = remember { derivedStateOf { (claudeShow.island.value * 1.6f).coerceIn(0f, 1f) * (1f - claudeAway.value) } } // bar width follows the panel; it moves aside first and returns last, so the two never overlap
+    val preview = if (BuildConfig.DEBUG || BuildConfig.ACTIVITY_PREVIEW) ClaudeFake.forMode(prefs.pref(PREF_CLAUDE_DEMO, "0")) else null
+    val claudeSessions = preview ?: liveClaude
+    var readingActivity by remember(resetSignal) { mutableStateOf(false) }
+    // Hiding is temporary. Fresh requests for input always bring the sidebar back.
+    val requests = claudeSessions.filter { it.state == com.crushlauncher.ui.widgets.ClaudeState.NeedsInput }.map { it.id to it.source }.toSet()
+    var hiddenActivity by remember(claudeSessions.isEmpty(), requests) { mutableStateOf(false) }
+    val claudeShow = rememberClaudeShow(if (hiddenActivity) emptyList() else claudeSessions, readingActivity)
+    val claudeYield = claudeShow.progress
+    val activityDim = animateFloatAsState(if (readingActivity) 0.32f else 0f, tween(180), label = "activity-dim")
     // Pinned: the compact island floats at the top while the rows scroll, so the keyline sits as if docked plus the island's top margin.
     val pinned = barScroll == BarScroll.Pinned && inContent
     val pinLift = if (pinned) (BarReserve - BarHeight) * barScale(LocalSizes.current.textScale) else 0.dp
@@ -306,6 +308,14 @@ fun HomeScreen(
     val channelFocus = remember { mutableStateOf(false) }
     val channelReq = remember { FocusRequester() }
     val barReq = remember { FocusRequester() }
+    val leaveActivity: () -> Unit = {
+        readingActivity = false
+        runCatching { barReq.requestFocus() }
+    }
+    val hubOnline by ClaudeData.online.collectAsState()
+    LaunchedEffect(readingActivity, claudeSessions.isEmpty(), hubOnline) {
+        if (readingActivity && claudeSessions.isEmpty() && !hubOnline) leaveActivity()
+    }
     val newsReq = remember { FocusRequester() }
     val appsRow = remember { FocusRequester() } // the apps row as a whole: a request lands on the tile that had focus last
     // Full screen while the channel or the bar has focus, or Home sleeps; on the apps row the channel steps back so the row is in view.
@@ -409,8 +419,7 @@ fun HomeScreen(
     // collected, never read while composing: a key press must not recompose Home.
     val sleepAfter = sleepAfterMs(prefs.pref(SLEEP_PREF, "off"))
     val sleepKeys = remember { mutableIntStateOf(0) }
-    val wakeUp = remember { BooleanArray(1) } // the waking press is still down: its repeats and its release are swallowed too
-    val canSleep = sleepAfter != null && !inContent && !reader && !curtainOn && moving == null && menuApp == null && menuItem == null && menuRow == null &&
+    val canSleep = sleepAfter != null && !readingActivity && !inContent && !reader && !curtainOn && moving == null && menuApp == null && menuItem == null && menuRow == null &&
         reading.value == null && androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(canSleep, sleepAfter, resetSignal) {
         asleep.value = false
@@ -472,9 +481,9 @@ fun HomeScreen(
     val pausedOut = remember { BooleanArray(1) } // the pause moved focus: play again (still there) gives the screen back to the wallpaper
     LaunchedEffect(playingNow) {
         if (!playingNow && channelFocus.value) { pausedOut[0] = true; runCatching { firstFavorite.requestFocus() } }
-        else if (playingNow && pausedOut[0]) { pausedOut[0] = false; if (channelOn && focusedIndex == 0 && !inBar) runCatching { channelReq.requestFocus() } }
+        else if (playingNow && pausedOut[0]) { pausedOut[0] = false; if (channelOn && focusedIndex == 0 && !inBar && !readingActivity) runCatching { channelReq.requestFocus() } }
     }
-    LaunchedEffect(channelOn) { if (!channelOn) channelFocus.value = false; if (channelOn && focusedIndex == 0 && !inBar) { awaitFrame(); runCatching { channelReq.requestFocus() } } }
+    LaunchedEffect(channelOn) { if (!channelOn) channelFocus.value = false; if (channelOn && focusedIndex == 0 && !inBar && !readingActivity) { awaitFrame(); runCatching { channelReq.requestFocus() } } }
     // Where every tile is, to find the focused one's slot once it is gone (hidden, unfavourited, uninstalled).
     // Detected while composing: by the time effects run, Compose has already parked focus somewhere else.
     val layout = remember(sections, rows, feedOn) {
@@ -544,26 +553,45 @@ fun HomeScreen(
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
-        val down = e.type == KeyEventType.KeyDown
-        if (down) sleepKeys.intValue++
-        when {
-            asleep.value && down -> {
-                asleep.value = false
-                // The bar and the channel are asleep themselves by now and swallow this press; anywhere else it is done here.
-                (wakeSwallows(e.key) && !barHeld && !channelFocus.value).also { wakeUp[0] = it }
-            }
-            wakeUp[0] -> { if (!down) wakeUp[0] = false; true }
-            else -> false
+    var wallImage by remember(wallpaper) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var newsImage by remember(articles?.item?.id, channelCovers) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    // Keep focus on the same tile. Animate only the drawing layers, never the list's scroll position.
+    var appsFocused by remember { mutableStateOf(false) }
+    val canRest = appsFocused && androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused &&
+        !reader && !curtainOn && !channelStage && !barHeld && !readingActivity &&
+        moving == null && menuRow == null && menuApp == null && menuItem == null
+    val wakeKey = remember(canRest, resetSignal) { AppsWakeKey() }
+    var inputTick by remember { mutableIntStateOf(0) }
+    var appsAsleep by remember(canRest, resetSignal) { mutableStateOf(false) }
+    LaunchedEffect(canRest, resetSignal, inputTick) {
+        if (canRest) {
+            delay(APPS_IDLE_MS)
+            appsAsleep = true
         }
+    }
+    val idleProgress = animateFloatAsState(if (appsAsleep) 1f else 0f,
+        tween(if (appsAsleep) 580 else 300, easing = CrushMotion.Ease), label = "apps-rest")
+    BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+        val down = event.type == KeyEventType.KeyDown
+        val wakeHome = asleep.value && !barHeld && !channelFocus.value
+        val consume = wakeKey.consume(event.key, down, appsAsleep || wakeHome)
+        if (down) {
+            sleepKeys.intValue++
+            asleep.value = false
+        }
+        if (canRest && down) {
+            appsAsleep = false
+            inputTick++
+        }
+        consume
     }) {
-        WallpaperBackground(wallpaper, Modifier.fillMaxSize())
+        WallpaperBackground(wallpaper, Modifier.fillMaxSize()) { wallImage = it }
         // Keeps dim text readable over a bright photo (darker where the rows are); both gradients are drawn dithered, so the dark page does not band.
         Box(Modifier.fillMaxSize().softLight().ditheredBackground(wallpaperScrim))
         RowsBackdrop(open)
         // Everything but the wallpaper slides right and steps back while the row menu bar is out; one layer, read at draw time.
         Box(Modifier.fillMaxSize().graphicsLayer { translationX = barPx * barShift.value; alpha = 1f - 0.45f * barShift.value }) {
-        ArticleImage(if (channelCovers) null else articles, open, Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = 1f - sleep.value }.revealIn(reveal, 0.1f))
+        ArticleImage(if (channelCovers) null else articles, open, Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = 1f - sleep.value }.revealIn(reveal, 0.1f)) { newsImage = it }
         Column(Modifier.fillMaxSize()) {
             // The open area: one quiet article, below the space the compact live bar (drawn over this, last) reserves.
             // Its height is read in layout, so collapsing never recomposes Home.
@@ -571,7 +599,8 @@ fun HomeScreen(
             val barReserve = BarReserve * barScale(LocalSizes.current.textScale) // the bar grows with the text size
             val reserve = with(LocalDensity.current) { barReserve.roundToPx() }
             val normalArea = screenHeight * OpenAreaFraction + reserve
-            Box(Modifier.fillMaxWidth().then(if (channelStage) Modifier else Modifier.clipToBounds()).drawWithContent {
+            Box(Modifier.fillMaxWidth().graphicsLayer { translationY = 62.dp.toPx() * idleProgress.value }
+                .then(if (channelStage) Modifier else Modifier.clipToBounds()).drawWithContent {
                 drawContent()
                 // On the apps row the wallpaper runs on under the rows: a dark gradient behind the row keeps it readable.
                 // Tied to the area's own fade: once the rows take over (open -> 0) it is gone, never a band with an edge.
@@ -625,7 +654,10 @@ fun HomeScreen(
             }) { MusicBackdrop(Modifier.fillMaxSize(), strength = { 0.5f + 0.5f * open.value }) } // half as bright over the content rows
             CompositionLocalProvider(LocalBringIntoViewSpec provides NoFocusScroll) { LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxWidth().weight(1f).graphicsLayer { alpha = 1f - sleep.value }.revealIn(reveal, 0.32f).onPreviewKeyEvent { e ->
+                modifier = Modifier.yieldTo(claudeYield).fillMaxWidth().weight(1f).graphicsLayer {
+                    translationY = 96.dp.toPx() * idleProgress.value
+                    alpha = (1f - idleProgress.value) * (1f - sleep.value)
+                }.revealIn(reveal, 0.32f).onPreviewKeyEvent { e ->
                     if (e.key != Key.DirectionUp && e.key != Key.DirectionDown) return@onPreviewKeyEvent false
                     val n = e.nativeKeyEvent
                     when {
@@ -646,7 +678,7 @@ fun HomeScreen(
                     val p = m.measure(c.copy(minHeight = h, maxHeight = h))
                     // No lap with the music channel: the first row's title stays fully below the screen.
                     layout(p.width, c.maxHeight) { p.place(0, (-lap * open.value * (1f - grow.value)).roundToInt() + newsBelow.intValue) }
-                }.fadeEdges({ 1f - open.value }, { docked.value }, pinLift).quietSemantics(gliding, !reader),
+                }.fadeEdges({ 1f - open.value }, { docked.value }, pinLift, claudeYield).quietSemantics(gliding, !reader),
                 verticalArrangement = Arrangement.spacedBy(CrushDims.RowGap - 12.dp), // tighter than RowGap: the rows' own top padding grew by 8 dp (air under the title)
                 // The bottom padding lets even the last row reach the keyline.
                 contentPadding = PaddingValues(top = CrushSpace.L, bottom = this@BoxWithConstraints.maxHeight),
@@ -660,7 +692,8 @@ fun HomeScreen(
                         RowTitle(section.title, active.value && !inBar && !barHeld && !channelFocus.value && !areaFocused.value) // the row stays "active" while focus is above it
                         LazyRow(
                             state = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(NestedCards) }),
-                            modifier = Modifier.activeRow(active.value).then(if (top) Modifier.focusRequester(appsRow) else Modifier).focusRestorer(),
+                            modifier = Modifier.activeRow(active.value).then(if (top) Modifier.focusRequester(appsRow)
+                                .onFocusChanged { appsFocused = it.hasFocus } else Modifier).focusRestorer(),
                             // top: air under the title for the enlarged card; icon tiles keep that room themselves. On the apps row it moves
                             // below instead, so the rows underneath stay where they were (off screen).
                             contentPadding = PaddingValues(start = CrushDims.ScreenPadding, end = CrushDims.ScreenPadding, top = if (icons) 0.dp else CrushSpace.S + 8.dp,
@@ -774,8 +807,9 @@ fun HomeScreen(
             } }
         }
         // One quiet glass island: time and weather | music | tickers | actions. Expanded at home, docked or hidden further down.
-        CompositionLocalProvider(LocalForceStack provides claudeOn) {
-        LiveBar(bar, barScroll, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart).revealIn(reveal, 0f).yieldTo(claudeYield), barReq, onFocusHeld = { barHeld = it }) {
+        CompositionLocalProvider(LocalForceStack provides claudeShow.mounted.value) {
+        LiveBar(bar, barScroll, onOpenSettings, onOpenUpdates, onOpenSection, { inBar = it }, Modifier.align(Alignment.TopStart).revealIn(reveal, 0f).yieldTo(claudeYield), barReq, onFocusHeld = { barHeld = it },
+            onActivity = if (claudeSessions.isNotEmpty()) ({ hiddenActivity = false; readingActivity = true }) else null) {
             when { // the news is the next stop down, as the channel is; below the apps row those are gone, and the row under the bar is next
                 inContent -> FocusRequester.Default
                 channelOn -> channelReq
@@ -784,7 +818,14 @@ fun HomeScreen(
             }
         }
         }
-        if (claudeShow.mounted.value) ClaudePanel(claudeShow, claudeExpand, claudeAway, Modifier.align(Alignment.TopEnd).revealIn(reveal, 0f))
+        }
+        if (claudeShow.mounted.value) {
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = activityDim.value) })
+            val image = if (channelCovers) null else (if (inContent) null else newsImage) ?: wallImage
+            ClaudePanel(claudeShow, readingActivity, leaveActivity, Modifier.align(Alignment.TopEnd).revealIn(reveal, 0f), image, prefs) {
+                leaveActivity()
+                hiddenActivity = true
+            }
         }
         menuRow?.let { info ->
             RowMenu(
@@ -878,14 +919,19 @@ private val DETAILS_GAP = 13.dp
 /** The apps row keeps its own, wider gap to the content rows below: on the apps row they stay further off screen. */
 private val AppsRowExtra = 4.dp
 
-private fun Modifier.fadeEdges(peek: () -> Float, dock: () -> Float, lift: Dp = 0.dp) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+private fun Modifier.fadeEdges(peek: () -> Float, dock: () -> Float, lift: Dp, sidebar: androidx.compose.runtime.State<Float>) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithCache {
         val d = dock().coerceIn(0f, 1f) // a docked bar covers the top: nothing shows under it, the fade ends below it
         val clear = (16.dp + (BarHeight + lift - 16.dp) * d).toPx() / size.height // nothing of a half-cut title shows
         val top = (24.dp + 88.dp * peek().coerceIn(0f, 1f) + (DockShift + lift) * d).toPx() / size.height
         val bottom = 1f - BottomFade.toPx() / size.height
         val mask = Brush.verticalGradient(0f to Color.Transparent, clear to Color.Transparent, top to Color.Black, bottom to Color.Black, 1f to Color.Transparent)
-        onDrawWithContent { drawContent(); drawRect(mask, blendMode = BlendMode.DstIn) }
+        val end = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = size.width - 36.dp.toPx(), endX = size.width)
+        onDrawWithContent {
+            drawContent()
+            drawRect(mask, blendMode = BlendMode.DstIn)
+            if (sidebar.value > 0f) drawRect(end, alpha = sidebar.value, blendMode = BlendMode.DstOut)
+        }
     }
 
 /** A soft pool of accent light in the top right, drawn once per size: the page is never flat black. */

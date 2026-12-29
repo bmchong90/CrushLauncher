@@ -20,6 +20,22 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.sin
 
+internal const val REQUEST_PULSE_MS = 2450L
+
+/** Keep the first observed time across polls and list reordering, even for offscreen rows. */
+internal fun requestStartTimes(
+    pending: Set<Pair<ActivitySource, String>>,
+    previous: Map<Pair<ActivitySource, String>, Long>,
+    now: Long,
+) = pending.associateWith { previous[it] ?: now }
+
+internal fun requestOutlineAlpha(elapsed: Long): Float {
+    if (elapsed !in 0L until 2 * REQUEST_PULSE_MS) return 0f
+    val phase = (elapsed % REQUEST_PULSE_MS).toFloat() / REQUEST_PULSE_MS
+    val t = if (phase < 0.33f) phase / 0.33f else ((0.90f - phase) / 0.57f).coerceIn(0f, 1f)
+    return 0.68f * t * t * (3f - 2f * t)
+}
+
 /**
  * The panel's one clock: [time] in seconds, advanced once per frame while the panel is visible. Read it in draw/graphicsLayer
  * lambdas only, so nothing recomposes per frame. [reduce]: system animations are off, the clock rests on a pleasant still frame.
@@ -28,8 +44,8 @@ class ClaudeMotion(val time: State<Float>, val reduce: Boolean) {
     /** Soft breathing 0.35..1 over 1.8 s (full glow while still). */
     fun breath() = if (reduce) 1f else 0.675f + 0.325f * sin(2 * PI.toFloat() * time.value / 1.8f)
 
-    /** Centre of a highlight band sweeping left to right across text, -0.6..1.6 every 2.6 s. */
-    fun sweep() = ((time.value / 2.6f) % 1f) * 2.2f - 0.6f
+    /** Phase for a gentle left-to-right pass across the status text. */
+    fun sweep() = (time.value / 1.6f) % 1f
 }
 
 /** True when the system animator scale is 0: every Claude transition then snaps. */

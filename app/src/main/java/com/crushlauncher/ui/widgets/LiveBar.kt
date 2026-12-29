@@ -88,6 +88,7 @@ import androidx.compose.runtime.collectAsState
 import kotlin.math.roundToInt
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.key
@@ -321,6 +322,7 @@ fun LiveBar(
     onFocusInside: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
+    onActivity: (() -> Unit)? = null,
     onFocusHeld: (Boolean) -> Unit = {}, // focus in the bar, asleep or not
     /** Where DOWN out of the bar lands (the channel or the first row), instead of whatever lies geometrically below the stop. */
     down: () -> FocusRequester = { FocusRequester.Default },
@@ -390,6 +392,10 @@ fun LiveBar(
                     when {
                         strip.asleep && e.type == KeyEventType.KeyDown -> { strip.asleep = false; wakeSwallows(e.key).also { swallowUp[0] = it } }
                         swallowUp[0] && e.type == KeyEventType.KeyUp -> { swallowUp[0] = false; true }
+                        onActivity != null && e.key == Key.DirectionRight && (strip.last == "settings" || strip.last == "wallpaper") -> {
+                            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) onActivity()
+                            true
+                        }
                         else -> false
                     }
                 }

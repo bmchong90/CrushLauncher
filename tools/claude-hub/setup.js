@@ -12,7 +12,7 @@ const home = os.homedir();
 const dir = path.join(home, '.crushlauncher', 'claude-hub');
 const app = path.join(dir, 'app');
 const port = Number(process.env.CLAUDE_HUB_PORT) || 47821;
-const FILES = ['hub.js', 'state.js', 'hook.js'];
+const FILES = ['hub.js', 'state.js', 'hook.js', 'git.js', 'banner.js', 'decision.js', 'desktop.js'];
 const CLAUDE_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest',
   'PermissionDenied', 'Notification', 'SubagentStart', 'SubagentStop', 'Stop', 'StopFailure'];
 const CODEX_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'SubagentStart',

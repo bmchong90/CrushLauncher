@@ -1,8 +1,18 @@
 'use strict';
+const { createHash } = require('node:crypto');
+const { decision } = require('./decision');
+
+// Keep the raw session identifier local. Prefixes alone collide for time-ordered IDs.
+function sessionKey(ev) {
+  return createHash('sha256').update(JSON.stringify([ev.source || 'claude', ev.sid])).digest('hex').slice(0, 32);
+}
+
 // Pure session state machine: no I/O, time is always passed in.
 const AGENT_KEEP_MS = 10 * 1000;
 const DROP_MS = 6 * 3600 * 1000;
 const STALE_WORKING_MS = 10 * 60 * 1000;
+const GIT_EVERY_MS = 60 * 1000;
+const GIT = new Set(['merged', 'open', 'draft', 'closed', 'committed']);
 const ORDER = { needs_input: 0, working: 1, done: 2, idle: 3 };
 const INPUT_NOTIFS = new Set(['permission_prompt', 'agent_needs_input', 'elicitation_dialog', 'elicitation_url_dialog']);
 
@@ -77,17 +87,17 @@ function activityFor(tool, detail) {
 }
 
 // Codex ids are UUIDv7: the first 8 characters are only a coarse timestamp, so use the random tail instead.
-const idFor = (ev) => (ev.source === 'codex' ? 'cx-' + String(ev.sid).slice(-12) : String(ev.sid).slice(0, 8));
+const legacyIdFor = (ev) => (ev.source === 'codex' ? 'cx-' + String(ev.sid).slice(-12) : String(ev.sid).slice(0, 8));
 
 // privacy: only project, state and timing are shown or saved.
 function createStore({ privacy = false } = {}) {
   const sessions = new Map();
 
   function get(ev, now) {
-    const id = idFor(ev);
+    const id = sessionKey(ev);
     let s = sessions.get(id);
     if (!s) {
-      s = { id, source: ev.source === 'codex' ? 'codex' : 'claude', title: ev.project || id, project: ev.project || null, state: 'idle', activity: null, agents: [], tasks: [], ids: [], created: 0, updatedAt: now };
+      s = { id, source: ev.source || 'claude', title: ev.project || 'Untitled session', project: ev.project || null, state: 'idle', activity: null, agents: [], tasks: [], ids: [], created: 0, updatedAt: now };
       sessions.set(id, s);
     }
     return s;
@@ -95,11 +105,23 @@ function createStore({ privacy = false } = {}) {
 
   function apply(ev, now) {
     if (!ev || !ev.sid || !ev.event) return;
-    if (ev.event === 'SessionEnd') { sessions.delete(idFor(ev)); return; }
     if (ev.event === 'UserPromptSubmit' && ev.agentId) return; // a subagent's prompt is not a new turn
+    // Migrate the short Claude and Codex keys used by the previous hook installer.
+    if (!ev.source || ev.source === 'claude' || ev.source === 'codex') {
+      const legacy = legacyIdFor(ev);
+      const prev = sessions.get(legacy);
+      if (prev && prev.source === (ev.source || 'claude')) {
+        sessions.delete(legacy);
+        prev.id = sessionKey(ev);
+        if (!sessions.has(prev.id)) sessions.set(prev.id, prev);
+      }
+    }
+    if (ev.event === 'SessionEnd') { sessions.delete(sessionKey(ev)); return; }
     const s = get(ev, now);
     if (ev.project) s.project = ev.project;
     if (ev.title) s.title = ev.title;
+    if (!privacy && ev.cwd) s.cwd = ev.cwd;
+    if (ev.event === 'Stop') s.gitAt = 0; // a finished turn may have committed or merged: look again now
     s.updatedAt = now;
     // Task lists persist across turns; only a full replace (even empty) or an op changes them.
     if (ev.event === 'PreToolUse' || ev.event === 'PostToolUse') {
@@ -117,6 +139,11 @@ function createStore({ privacy = false } = {}) {
     // Hooks are separate processes: a Post from the finished turn can land after Stop and must not revive it.
     if (late && (s.state === 'done' || s.interrupted)) return;
     if (ev.event === 'UserPromptSubmit' || ev.event === 'PreToolUse') s.interrupted = false;
+    const question = ev.tool === 'AskUserQuestion' || ev.tool === 'ExitPlanMode';
+    if (s.state === 'needs_input' && s.questionTool && (late || ev.event === 'PreToolUse')) {
+      if (late && (s.requestKey && ev.requestKey ? s.requestKey !== ev.requestKey : ev.tool && s.questionTool !== ev.tool)) return;
+      if (!late && !question) return;
+    }
     if (ev.event === 'UserPromptSubmit' || (resting && ev.event === 'PreToolUse')) s.startedAt = now;
     switch (ev.event) {
       case 'SessionStart':
@@ -124,8 +151,18 @@ function createStore({ privacy = false } = {}) {
       case 'UserPromptSubmit':
         s.state = 'working'; s.activity = 'Thinking…'; break;
       case 'PreToolUse':
+        if (question) {
+          s.questionTool = ev.tool;
+          s.requestKey = ev.requestKey;
+          s.decision = decision(ev.requestKey || now, ev.preview);
+          s.state = 'needs_input';
+          s.activity = ev.tool === 'ExitPlanMode' ? 'Review plan in Claude' : 'Reply in Claude';
+          break;
+        }
         s.state = 'working'; s.activity = activityFor(ev.tool, ev.detail); break;
       case 'PermissionRequest':
+        if (s.questionTool && s.state === 'needs_input') break;
+        s.decision = decision(ev.requestKey || now, ev.preview);
         s.state = 'needs_input'; s.activity = 'Permission: ' + (ev.tool || 'needed'); break;
       case 'PostToolUse':
       case 'PostToolUseFailure':
@@ -159,9 +196,13 @@ function createStore({ privacy = false } = {}) {
         for (const a of s.agents) if (a.status === 'running') { a.status = 'done'; a.finishedAt = now; }
         break;
     }
+    if (s.state !== 'needs_input') {
+      delete s.questionTool;
+      delete s.requestKey;
+      delete s.decision;
+    }
   }
 
-  const redact = (s) => ({ ...s, title: s.project || s.source, activity: null, tasks: [], agents: [], runningAgents: 0 });
 
   function snapshot(now) {
     const out = [];
@@ -172,11 +213,13 @@ function createStore({ privacy = false } = {}) {
       out.push({
         id: s.id, source: s.source, title: s.title, project: s.project,
         state: stale ? 'idle' : s.state,
+        ...(s.state === 'needs_input' && s.decision ? { decision: s.decision } : {}),
         activity: stale ? null : s.activity,
         elapsedMs: !stale && s.startedAt && (s.state === 'working' || s.state === 'needs_input') ? now - s.startedAt : null,
         tasks: s.tasks.map((t) => ({ text: t.text, status: t.status })),
         runningAgents: s.agents.filter((a) => a.status === 'running').length,
         agents: s.agents.map((a) => ({ id: a.id, type: a.type, status: a.status })),
+        git: s.git || null,
         updatedAt: s.updatedAt,
       });
     }
@@ -185,10 +228,25 @@ function createStore({ privacy = false } = {}) {
     return { sessions: privacy ? out.map(redact) : out, allDone, serverTime: now };
   }
 
+  // Sessions whose git badge is older than a minute; marks them as being checked.
+  function gitDue(now) {
+    const due = [];
+    for (const s of sessions.values()) {
+      if (!s.cwd || now - (s.gitAt || 0) < GIT_EVERY_MS) continue;
+      s.gitAt = now;
+      due.push({ id: s.id, cwd: s.cwd, pr: s.pr || null });
+    }
+    return due;
+  }
+  function setGit(id, r) {
+    const s = sessions.get(id);
+    if (s) { s.git = r.git; s.pr = r.pr; }
+  }
+
   // Persistence: only the fields the snapshot already shows (plus task ids).
   function dump() {
-    return { v: 1, sessions: [...sessions.values()].map((s) => (privacy ? redact(s) : s)).map((s) => ({ id: s.id, source: s.source, title: s.title, project: s.project, state: s.state, activity: s.activity,
-      tasks: s.tasks, ids: s.ids, created: s.created, agents: s.agents, startedAt: s.startedAt, updatedAt: s.updatedAt })) };
+    return { v: 2, sessions: [...sessions.values()].map(s => privacy ? redact(s) : s).map((s) => ({ id: s.id, source: s.source, title: s.title, project: s.project, state: s.state, activity: s.activity,
+      tasks: s.tasks, ids: s.ids, created: s.created, agents: s.agents, startedAt: s.startedAt, git: s.git, pr: s.pr, updatedAt: s.updatedAt })) };
   }
   function load(d, now) {
     if (!d || !Array.isArray(d.sessions)) return;
@@ -196,14 +254,22 @@ function createStore({ privacy = false } = {}) {
       if (!x || typeof x.id !== 'string' || !Number.isFinite(x.updatedAt) || now - x.updatedAt > DROP_MS) continue;
       const tasks = cleanTasks(x.tasks) || [];
       const ids = tasks.map((_, i) => (typeof (x.ids || [])[i] === 'string' ? x.ids[i] : String(i + 1)));
-      sessions.set(x.id, { id: x.id, source: x.source === 'codex' ? 'codex' : 'claude', title: String(x.title || x.id).slice(0, 120), project: typeof x.project === 'string' ? x.project.slice(0, 120) : null,
+      sessions.set(x.id, { id: x.id, source: x.source || 'claude', title: String(x.title || x.id).slice(0, 120), project: typeof x.project === 'string' ? x.project.slice(0, 120) : null,
         state: x.state in ORDER ? x.state : 'idle', activity: typeof x.activity === 'string' ? x.activity.slice(0, 120) : null,
+        git: GIT.has(x.git) ? x.git : null, pr: Number.isInteger(x.pr) ? x.pr : null,
         agents: [], tasks, ids, created: Number.isInteger(x.created) ? x.created : tasks.length,
         startedAt: Number.isFinite(x.startedAt) ? x.startedAt : null, updatedAt: x.updatedAt });
     }
   }
 
-  return { apply, snapshot, dump, load };
+  return { apply, snapshot, dump, load, gitDue, setGit };
 }
 
-module.exports = { createStore, cleanTasks, cleanTaskOp };
+// Whitelist fields so new desktop and hook details cannot leak through privacy mode.
+function redact(s) {
+  return { id: s.id, source: s.source, title: s.project || s.source, project: s.project, state: s.state,
+    elapsedMs: s.elapsedMs, startedAt: s.startedAt, updatedAt: s.updatedAt,
+    activity: null, tasks: [], agents: [], runningAgents: 0 };
+}
+
+module.exports = { redact, createStore, cleanTasks, cleanTaskOp, sessionKey };

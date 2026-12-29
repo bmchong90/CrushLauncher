@@ -19,7 +19,7 @@ const val PREF_CLAUDE_TOKEN = "claude.token"
 private const val TAG = "ClaudeData"
 private const val CLAUDE_EVERY_MS = 4_000L
 private const val CAP_TEXT = 120
-private const val CAP_SESSIONS = 8
+private const val CAP_SESSIONS = 32
 private const val CAP_AGENTS = 6
 private const val CAP_TASKS = 8
 private const val CAP_TASK_TEXT = 60
@@ -42,7 +42,18 @@ fun validateClaudeHost(raw: String): String? {
 
 fun validateClaudeToken(raw: String): String? = raw.trim().takeIf { TOKEN.matches(it) }
 
-/** One /status answer: what the panel lists, and whether the hub says every session is done. */
+enum class ActivitySource(val wire: String, val label: String) {
+    Codex("codex", "Codex"), Claude("claude", "Claude Code"), T3("t3", "T3 Code"), ChatGPT("chatgpt", "ChatGPT"), Other("other", "Other");
+
+    companion object {
+        fun parse(value: String?) = if (value.isNullOrBlank()) Claude else entries.firstOrNull { it.wire.equals(value, true) } ?: Other
+    }
+}
+
+internal fun activityOrder(sessions: List<ClaudeSession>) =
+    sessions.sortedWith(compareBy({ it.source.ordinal }, { it.state.ordinal }))
+
+/** One status response from the activity hub. */
 data class ClaudeStatus(val sessions: List<ClaudeSession>, val allDone: Boolean)
 
 /** "25s", "1m 25s", "1h 2m": Claude Code's turn timer. */
@@ -55,10 +66,11 @@ fun formatElapsed(ms: Long): String {
 fun parseClaudeStatus(json: String, now: Long = 0L): ClaudeStatus? = runCatching {
     val root = Json.parseToJsonElement(json).jsonObject
     fun JsonObject.str(k: String) = (get(k) as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.take(CAP_TEXT)
-    val sessions = (root["sessions"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.take(CAP_SESSIONS).map { s ->
+    val sessions = (root["sessions"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.take(CAP_SESSIONS).mapIndexed { index, s ->
         ClaudeSession(
-            id = s.str("id") ?: "",
-            title = s.str("title")?.ifBlank { null } ?: s.str("project") ?: "",
+            id = s.str("id")?.ifBlank { null } ?: "unknown-$index",
+            source = ActivitySource.parse(s.str("source")),
+            title = s.str("title")?.ifBlank { null } ?: s.str("project")?.ifBlank { null } ?: "Untitled session",
             state = when (s.str("state")) {
                 "needs_input" -> ClaudeState.NeedsInput
                 "working" -> ClaudeState.Working
@@ -66,7 +78,15 @@ fun parseClaudeStatus(json: String, now: Long = 0L): ClaudeStatus? = runCatching
                 else -> ClaudeState.Idle
             },
             activity = s.str("activity"),
-            source = if (s.str("source") == "codex") AgentSource.Codex else AgentSource.Claude, // absent from older hubs
+            decision = (s["decision"] as? JsonObject)?.takeIf { s.str("state") == "needs_input" }?.let { d ->
+                val question = d.str("question")?.trim()?.takeIf { it.isNotEmpty() }?.take(96)
+                val options = (d["options"] as? JsonArray).orEmpty().take(2).mapNotNull {
+                    (it as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { value -> value.isString }
+                        ?.content?.trim()?.takeIf { label -> label.isNotEmpty() }?.take(38)
+                }
+                d.str("id")?.takeIf { it.isNotBlank() }?.let { ActivityDecision(it, question, options) }
+            },
+            git = ClaudeGit.entries.firstOrNull { it.name.equals(s.str("git"), ignoreCase = true) },
             // the hub sends a duration, not a timestamp, so PC and TV clocks never need to agree
             startedAt = (s["elapsedMs"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()?.takeIf { it in 0..86_400_000 }?.let { now - it },
             agents = (s["agents"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.take(CAP_AGENTS)
@@ -82,16 +102,18 @@ fun parseClaudeStatus(json: String, now: Long = 0L): ClaudeStatus? = runCatching
             }.take(CAP_TASKS),
         )
     }
-    ClaudeStatus(sessions, root["allDone"]?.jsonPrimitive?.booleanOrNull == true)
+    val distinct = sessions.distinctBy { it.source to it.id }
+    ClaudeStatus(distinct, root["allDone"]?.jsonPrimitive?.booleanOrNull == true &&
+        distinct.none { it.state == ClaudeState.Working || it.state == ClaudeState.NeedsInput || it.agents.any { a -> a.running } })
 }.getOrNull()
 
-/** Keeps a finished list up for [holdMs], then hides sessions without tasks (those with a task list stay); anything not all-done shows at once. */
+/** Hold the completion summary briefly, including sessions that have task lists. */
 class DoneGate(private val now: () -> Long, private val holdMs: Long = DONE_HOLD_MS) {
     private var doneSince = -1L
     fun apply(s: ClaudeStatus): List<ClaudeSession> {
-        if (!s.allDone) { doneSince = -1L; return s.sessions }
+        if (!s.allDone || s.sessions.isEmpty()) { doneSince = -1L; return s.sessions }
         if (doneSince < 0) doneSince = now()
-        return if (now() - doneSince >= holdMs) s.sessions.filter { it.tasks.isNotEmpty() } else s.sessions // finished task lists stay until SessionEnd
+        return if (now() - doneSince >= holdMs) emptyList() else s.sessions
     }
 }
 
@@ -101,7 +123,7 @@ object ClaudeData {
     val sessions: StateFlow<List<ClaudeSession>> = _sessions
     private val _online = MutableStateFlow(false)
     val online: StateFlow<Boolean> = _online
-    private val gate = DoneGate(System::currentTimeMillis)
+    private val gate = DoneGate({ android.os.SystemClock.elapsedRealtime() })
     private var fails = 0
 
     /** One poll. Does nothing (and clears the panel) unless [on] and both [host] and [token] are valid. */

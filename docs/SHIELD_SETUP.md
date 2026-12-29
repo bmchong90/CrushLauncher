@@ -202,7 +202,7 @@ Notes:
 
 ## 13. Claude Code and Codex sessions on the TV (optional)
 
-Shows what your Claude Code and Codex sessions are doing (working, needs input, done) beside the bar. A small hub runs on your PC, the agents report to it through hooks, and the TV reads it over your home network. The hub has no window: the first session starts it, and later ones start it again if it stopped. Only sessions on this PC show, not cloud ones. See `tools/claude-hub/README.md` for exactly what is sent.
+Shows what your Claude Code and Codex sessions are doing (working, needs input, done) beside the bar. A small hub runs on your PC, the agents report to it through hooks, and the TV reads it over your home network. The hub has no window: the first session starts it, and later ones start it again if it stopped. Only sessions on this PC show, not cloud ones. See `tools/claude-hub/README.md` for optional desktop monitoring, decision previews, and details on what is sent.
 
 You need Node 22 or newer and this repository on the PC. Run the commands from the repository folder.
 
@@ -220,7 +220,7 @@ New-NetFirewallRule -DisplayName "claude-hub" -Direction Inbound -Protocol TCP -
 ```
 
 3. Codex only: open it in a terminal, type `/hooks` and approve the new hooks once. Then start new sessions; running ones keep the old settings. Sessions inside T3 Code use the same hooks (if you gave an agent its own home folder there, run setup again with `CLAUDE_CONFIG_DIR` or `CODEX_HOME` set to it).
-4. On the TV, open Settings > Home > Agents. Turn on "Show sessions", enter `<pc-ip>:47821` as the host and the token from `~/.crushlauncher/claude-hub/token`, then start a session and watch it appear.
+4. On the TV, open Settings > Home > Top bar > Activity. Turn on "Show sessions", enter `<pc-ip>:47821` as the host and the token from `~/.crushlauncher/claude-hub/token`, then start a session and watch it appear.
 
 After updating this repository, run setup again: the installed copy does not change by itself.
 
@@ -324,7 +324,7 @@ Check: `adb -s <ip>:5555 shell appops get com.crushlauncher REQUEST_INSTALL_PACK
 - Option B only: the HOME resolve check from step 7 shows `com.crushlauncher/.MainActivity`.
 - The user confirms that Settings > Music says "Can see what is playing" and, if they replaced Home, that Home opens CrushLauncher.
 
-**10. Agents hub (only if they want Claude Code or Codex sessions on the TV; ask first).** Follow section 13. Run `node tools/claude-hub/setup.js --dry-run`, show the user what it lists, and run it with `--yes` only after they agree. Ask before the firewall rule too (it needs an elevated PowerShell, so the user may have to run it). The user approves the Codex hooks themselves with `/hooks`. Never print the token or `hook-secret` in chat: the user reads the token from `~/.crushlauncher/claude-hub/token` and types it on the TV (Settings > Home > Agents), or you pass it only to the on-TV entry, never to any other service. Check: the hub answers `/status` with the bearer token, and the user sees a session appear on the TV. To undo: `node tools/claude-hub/setup.js --uninstall` and `Remove-NetFirewallRule -DisplayName claude-hub`.
+**10. Agents hub (only if they want Claude Code or Codex sessions on the TV; ask first).** Follow section 13. Run `node tools/claude-hub/setup.js --dry-run`, show the user what it lists, and run it with `--yes` only after they agree. Ask before the firewall rule too (it needs an elevated PowerShell, so the user may have to run it). The user approves the Codex hooks themselves with `/hooks`. Never print the token or `hook-secret` in chat: the user reads the token from `~/.crushlauncher/claude-hub/token` and types it on the TV (Settings > Home > Top bar > Activity), or you pass it only to the on-TV entry, never to any other service. Check: the hub answers `/status` with the bearer token, and the user sees a session appear on the TV. To undo: `node tools/claude-hub/setup.js --uninstall` and `Remove-NetFirewallRule -DisplayName claude-hub`.
 
 Then tell the user what changed on their Shield and how to undo it: nothing (app only), the remap in their button app (option A), or `pm enable com.google.android.tvlauncher` (option B, section 7). Also tell them that updates show up as a dot on the launcher's Settings icon, and that the Shield's IP can change (reserving it in the router stops that).
 

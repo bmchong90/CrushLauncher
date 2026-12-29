@@ -2,6 +2,7 @@ package com.crushlauncher.ui.settings
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -43,6 +46,26 @@ import com.crushlauncher.ui.theme.CrushType
 import com.crushlauncher.ui.theme.overallIndex
 import com.crushlauncher.ui.theme.sizeIndex
 import com.crushlauncher.ui.widgets.CityScreen
+import com.crushlauncher.ui.widgets.ActivityAlert
+import com.crushlauncher.ui.widgets.ActivityIsland
+import com.crushlauncher.ui.widgets.ActivityDecision
+import com.crushlauncher.ui.widgets.PREF_DECISION_PREVIEW
+import com.crushlauncher.ui.widgets.previewHoldMs
+import com.crushlauncher.ui.widgets.COMPLETION_MS
+import com.crushlauncher.ui.widgets.ISLAND_COMPACT_MS
+import com.crushlauncher.ui.widgets.ISLAND_DETAIL_CLOSE_MS
+import com.crushlauncher.ui.widgets.ISLAND_DETAIL_OPEN_MS
+import com.crushlauncher.ui.widgets.ISLAND_EXIT_MS
+import com.crushlauncher.ui.widgets.ISLAND_HEADER_PHASE
+import com.crushlauncher.ui.widgets.ISLAND_HOLD_MS
+import com.crushlauncher.ui.widgets.ISLAND_SCROLL_MS
+import com.crushlauncher.ui.widgets.ActivityOverlayService
+import com.crushlauncher.ui.widgets.ActivitySource
+import com.crushlauncher.ui.widgets.ClaudeState
+import com.crushlauncher.ui.widgets.PREF_ACTIVITY_OVERLAY
+import com.crushlauncher.ui.widgets.OverlayMode
+import com.crushlauncher.BuildConfig
+import com.crushlauncher.ui.widgets.PREF_CLAUDE_DEMO
 import com.crushlauncher.ui.home.SLEEP_PREF
 import com.crushlauncher.ui.widgets.PREF_CLAUDE_HOST
 import com.crushlauncher.ui.widgets.PREF_CLAUDE_ON
@@ -53,6 +76,7 @@ import com.crushlauncher.ui.widgets.TickersScreen
 import com.crushlauncher.ui.widgets.defaultUnit
 import com.crushlauncher.ui.widgets.parseTickers
 import com.crushlauncher.update.UpdateSettings
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 fun defaultSections(allApps: List<AppEntry>) = listOf(
@@ -168,7 +192,7 @@ fun HomeSettings(allApps: List<AppEntry>) {
                 GroupDivider()
                 nav.Link("city", "City", city.ifBlank { "Not set" }, "Where the weather comes from.")
                 GroupDivider()
-                nav.Link("claude", "Agents", if (claudeOn) "On" else "Off", "Shows your Claude Code and Codex sessions beside the bar.")
+                nav.Link("claude", "Activity", if (claudeOn) "On" else "Off", "Group sessions by source in the Home sidebar.")
                 GroupDivider()
                 SwitchRow("tickers.show", "Stocks", "Off: the bar shrinks to fit.")
                 if (stocksOn) Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { // children of Stocks
@@ -208,8 +232,14 @@ private fun ClaudeScreen(nav: SubNav) {
     var host by remember { mutableStateOf<String?>(null) } // null: show the saved one
     var token by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    nav.Screen("Agents") {
+    nav.Screen("Activity") {
         ToggleRow("Show sessions", on, { scope.launch { prefs.setString(PREF_CLAUDE_ON, if (it) "1" else "0") } })
+        Note("On Home, press Right from the Settings icon to browse sessions. Press Left or Back to return.")
+        OverlayOptions(on, validateClaudeHost(savedHost) != null && validateClaudeToken(savedToken) != null)
+        if (BuildConfig.DEBUG || BuildConfig.ACTIVITY_PREVIEW) {
+            PrefSegmented("Preview", PREF_CLAUDE_DEMO, listOf("Off" to "0", "Sample" to "1", "Cycle" to "2"), "0",
+                description = "Show sample sessions on Home. Cycle also previews the opening and closing transitions.")
+        }
         GroupLabel("Hub address")
         CrushField(host ?: savedHost, { host = it; error = null }, "192.168.x.x:47821", Modifier.fillMaxWidth(), KeyboardType.Uri, onDone = {
             val v = validateClaudeHost(host ?: savedHost)
@@ -221,7 +251,62 @@ private fun ClaudeScreen(nav: SubNav) {
             if (v == null) error = "The token is 16 to 128 letters, digits, - or _." else { error = null; token = ""; scope.launch { prefs.setString(PREF_CLAUDE_TOKEN, v) } }
         })
         error?.let { Note(it) }
-        Note("Set up the hub on your PC first (tools/claude-hub). Status, titles and short activity are sent over your home network, not encrypted. The hub's privacy mode sends only the project name and status.")
+        Note("The hub sends activity over your local network without encryption. Hub privacy mode limits it to project names, source, status and timing.")
+    }
+}
+
+@Composable
+private fun OverlayOptions(on: Boolean, paired: Boolean) {
+    val context = LocalContext.current
+    val allowed by ActivityOverlayService.permission.collectAsState()
+    val unavailable by ActivityOverlayService.unavailable.collectAsState()
+    var failed by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf(false) }
+    GroupLabel("Over other apps")
+    val prefs = rememberPrefs()
+    val previewMode by remember(prefs) { prefs.string(PREF_DECISION_PREVIEW, "choices") }.collectAsState("choices")
+    when {
+        !allowed -> {
+            ActionRow("Allow activity overlay", {
+                val page = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))
+                failed = runCatching { context.startActivity(page) }.recoverCatching {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+                }.isFailure
+            }, description = "Allow Crush Launcher to display a small alert in the top right. Smart mode is the default.")
+            if (failed) Note("Open Android Settings → Apps → Special app access → Display over other apps.")
+        }
+        else -> {
+            PrefSegmented("Overlay", PREF_ACTIVITY_OVERLAY,
+                OverlayMode.entries.map { it.label to it.value }, OverlayMode.Smart.value,
+                description = "Smart shows decisions and brief completions. Always on also shows running work.")
+            if (!on || !paired) Note("Turn on Show sessions and pair the hub to see live alerts.")
+            if (unavailable) Note("Overlay unavailable. Check Android's display permission and reopen Home.")
+        }
+    }
+    PrefSegmented("Decision preview", PREF_DECISION_PREVIEW,
+        listOf("With choices" to "choices", "Question" to "question", "Status only" to "status"), "choices",
+        description = "Previews stay up for 6–15 seconds depending on text length. Anyone watching can see them. Answer on your computer.")
+    ActionRow(if (preview) "Stop overlay preview" else "Preview overlay", { preview = !preview }, chevron = false)
+    if (preview) {
+        var sample by remember { mutableStateOf(emptyList<ActivityAlert>()) }
+        AndroidView(factory = { ActivityIsland(it) }, modifier = Modifier.fillMaxWidth().height(118.dp),
+            update = { it.display(sample) })
+        LaunchedEffect(previewMode) {
+            val decision = ActivityDecision("sample-$previewMode", "Which layout should I use for the news reader?",
+                listOf("Compact list", "Large thumbnails")).forPreview(previewMode)
+            val codex = ActivityAlert(ActivitySource.Codex, ClaudeState.NeedsInput, 1, decision)
+            sample = listOf(codex, ActivityAlert(ActivitySource.T3, ClaudeState.NeedsInput, 1))
+            val detailTime = decision?.question?.let {
+                previewHoldMs(it, decision.options) + (ISLAND_DETAIL_OPEN_MS * (1f - ISLAND_HEADER_PHASE)).toLong() +
+                    ISLAND_DETAIL_CLOSE_MS
+            } ?: 0L
+            delay(3 * ISLAND_HOLD_MS + ISLAND_SCROLL_MS + ISLAND_COMPACT_MS + detailTime)
+            sample = listOf(codex.copy(state = ClaudeState.Done, preview = null))
+            delay(COMPLETION_MS)
+            sample = emptyList()
+            delay(ISLAND_EXIT_MS + 150)
+            preview = false
+        }
     }
 }
 

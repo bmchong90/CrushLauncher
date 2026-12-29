@@ -1,5 +1,6 @@
 package com.crushlauncher.ui.settings
 
+import com.crushlauncher.BuildConfig
 import com.crushlauncher.ui.theme.CrushColors
 import com.crushlauncher.ui.theme.CrushDims
 import com.crushlauncher.ui.theme.CrushMotion
@@ -144,31 +145,40 @@ fun SettingsScreen(
         Spacer(Modifier.height(CrushSpace.M))
         Row(Modifier.fillMaxSize()) {
             // Compact rows so every section fits at 1080p; the rail scrolls with focus if more are added.
-            Column(
-                Modifier.fillMaxWidth(0.24f).fillMaxHeight()
-                    .onFocusChanged { inRail = it.hasFocus }
-                    .focusGroup()
-                    .verticalScroll(rememberScrollState())
-                    .drawBehind {
-                        if (railRowH > 0) drawRoundRect(railFill, Offset(0f, railY), Size(size.width, railRowH.toFloat()), CornerRadius(8.dp.toPx()))
-                    },
-            ) {
-                sections.forEachIndexed { i, s ->
-                    val lit = i == index && (inRail || inContent)
-                    val ink by animateColorAsState(if (lit) CrushColors.Text else CrushColors.TextDim, CrushMotion.fade(160), label = "rail-ink")
-                    RowBase(
-                        onClick = { runCatching { content.requestFocus() } },
-                        fill = false,
-                        modifier = Modifier
-                            .then(if (i == 0) Modifier.onSizeChanged { railRowH = it.height } else Modifier)
-                            .focusRequester(titles[i])
-                            .focusProperties { right = content }
-                            .onFocusChanged { if (it.isFocused) selected = i },
-                    ) {
-                        s.icon?.let { Icon(it, null, Modifier.size(18.dp), tint = ink) }
-                        Text(s.title, fontSize = CrushType.Label, color = ink)
+            Column(Modifier.fillMaxWidth(0.24f).fillMaxHeight()) {
+                Column(
+                    Modifier.fillMaxWidth().weight(1f)
+                        .onFocusChanged { inRail = it.hasFocus }
+                        .focusGroup()
+                        .verticalScroll(rememberScrollState())
+                        .drawBehind {
+                            if (railRowH > 0) drawRoundRect(railFill, Offset(0f, railY), Size(size.width, railRowH.toFloat()), CornerRadius(8.dp.toPx()))
+                        },
+                ) {
+                    sections.forEachIndexed { i, s ->
+                        val lit = i == index && (inRail || inContent)
+                        val ink by animateColorAsState(if (lit) CrushColors.Text else CrushColors.TextDim, CrushMotion.fade(160), label = "rail-ink")
+                        RowBase(
+                            onClick = { runCatching { content.requestFocus() } },
+                            fill = false,
+                            modifier = Modifier
+                                .then(if (i == 0) Modifier.onSizeChanged { railRowH = it.height } else Modifier)
+                                .focusRequester(titles[i])
+                                .focusProperties { right = content }
+                                .onFocusChanged { if (it.isFocused) selected = i },
+                        ) {
+                            s.icon?.let { Icon(it, null, Modifier.size(18.dp), tint = ink) }
+                            Text(s.title, fontSize = CrushType.Label, color = ink)
+                        }
                     }
                 }
+                Text(
+                    text = "v${BuildConfig.VERSION_NAME}",
+                    modifier = Modifier.padding(start = CrushSpace.M, top = CrushSpace.M, bottom = CrushSpace.S),
+                    fontSize = CrushType.Caption,
+                    color = CrushColors.TextDim,
+                    maxLines = 1,
+                )
             }
             Spacer(Modifier.width(CrushSpace.L))
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.04f))) {

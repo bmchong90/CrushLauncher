@@ -86,7 +86,7 @@ Shows what the user's Claude Code and Codex sessions are doing (working, needs i
 1. Run `node tools/claude-hub/setup.js --dry-run` and show the user what it will change. With their OK, run it with `--yes` (`--privacy on` for project names and status only). It installs a copy in `~/.crushlauncher/claude-hub/app`, so rerun it after changing the hub's code.
 2. Add a firewall rule for TCP 47821, private profile, remote address = the TV only. This needs an elevated PowerShell, so the user may have to run it.
 3. Codex: the user approves the hooks once with `/hooks`. New sessions pick the hooks up; running ones do not.
-4. On the TV, Settings > Home > Agents: turn on "Show sessions", enter `<pc-ip>:47821` and the token from `~/.crushlauncher/claude-hub/token`.
+4. On the TV, open Settings > Home > Top bar > Activity. Turn on "Show sessions", enter `<pc-ip>:47821` and the token from `~/.crushlauncher/claude-hub/token`.
 
 Never print the token or `hook-secret` in chat. The user reads the token from the file and types it on the TV. Undo: `node tools/claude-hub/setup.js --uninstall`, `Remove-NetFirewallRule -DisplayName claude-hub`. Test the hub's code with `node tools/claude-hub/test.js`.
 
