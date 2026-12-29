@@ -17,17 +17,19 @@ import androidx.compose.ui.graphics.toArgb
 import com.crushlauncher.R
 import kotlin.math.roundToInt
 
-internal const val ISLAND_EXIT_MS = 940L
+internal const val ISLAND_EXIT_MS = 840L
 private const val ISLAND_ENTER_MS = 1040L
 // The resting preview is still 250 dp. Leave transparent room to spring past its left edge.
 internal const val ISLAND_WINDOW_WIDTH_DP = 268
 internal const val ISLAND_HOLD_MS = 4400L
 internal const val ISLAND_SCROLL_MS = 780L
-internal const val ISLAND_COMPACT_MS = 840L
+internal const val ISLAND_COMPACT_MS = 550L
+internal const val ISLAND_SWAP_MS = 350L
 internal const val ISLAND_DETAIL_OPEN_MS = 1120L
-internal const val ISLAND_DETAIL_CLOSE_MS = 940L
+internal const val ISLAND_DETAIL_CLOSE_MS = 640L
 internal const val ISLAND_HEADER_PHASE = 0.4f
 private const val WORDMARK_SCALE = 0.84f
+private const val STACK_STEP_DP = 16f
 internal const val CHECK_DRAW_MS = 420L
 internal const val DONE_PULSE_MS = 520L
 
@@ -58,6 +60,17 @@ internal fun islandDetailHeight(detail: Float) = islandSettle((detail - 0.44f) /
 // sequence makes room before a new label becomes visible.
 internal fun islandLabelAlpha(compact: Float) = 1f - smooth(compact / 0.34f)
 internal fun islandTuck(compact: Float) = islandSettle((compact - 0.21f) / 0.79f, spring = 18f)
+
+// Keep the shell still until the incoming icon has settled, including its rebound.
+internal fun islandSwapSlide(ms: Float) = islandSettle(ms / ISLAND_SWAP_MS, spring = 20f)
+internal fun islandReopenProgress(ms: Float) = ((ms - ISLAND_SWAP_MS) / ISLAND_COMPACT_MS).coerceIn(0f, 1f)
+
+// Only background work can settle into a single static row. Questions still take turns.
+internal fun compactWorkSources(items: List<ActivityAlert>): List<ActivitySource> {
+    if (items.size < 2 || items.any { it.state != ClaudeState.Working }) return emptyList()
+    return items.map { it.source }.distinct().sorted().takeIf { it.size > 1 }.orEmpty()
+}
+
 internal fun checkProgress(ms: Float) = smooth(ms / CHECK_DRAW_MS)
 internal fun doneScale(ms: Float): Float {
     val phase = (ms - CHECK_DRAW_MS) / DONE_PULSE_MS
@@ -69,6 +82,7 @@ internal fun doneScale(ms: Float): Float {
 internal class ActivityIsland(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF5090C12.toInt() }
+    private val disc = Paint(Paint.ANTI_ALIAS_FLAG)
     private val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFB354.toInt() }
     private val alertMark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND
@@ -104,6 +118,7 @@ internal class ActivityIsland(context: Context) : View(context) {
     private val seen = mutableSetOf<Pair<ActivitySource, String>>()
     private val shownLabels = mutableSetOf<ActivityAlert>()
     private var compact = 0f
+    private var stack = emptyList<ActivitySource>()
     private var messages = emptyList<ActivityAlert>()
     private var index = 0
     private var current: ActivityAlert? = null
@@ -116,8 +131,9 @@ internal class ActivityIsland(context: Context) : View(context) {
     private val rotate = Runnable {
         val item = current ?: return@Runnable
         if (compact < 1f && messages.all { it == item || it in shownLabels }) {
+            stack = compactWorkSources(messages)
             animate(ISLAND_COMPACT_MS, compact, 1f, { compact = it }) {
-                scheduleRotation(1200L)
+                if (stack.isEmpty()) scheduleRotation(1200L) else describeStack()
             }
         } else if (messages.size > 1) {
             shownLabels.add(item)
@@ -126,10 +142,21 @@ internal class ActivityIsland(context: Context) : View(context) {
     }
     private val closeDetail = Runnable { resizeDetail(0f) { scheduleRotation() } }
 
+    private fun describeStack() {
+        contentDescription = messages.joinToString { "${it.source.label}, ${it.label}" }
+    }
+
     fun display(items: List<ActivityAlert>, newRequest: ActivitySource? = null, onHidden: () -> Unit = {}) {
         if (items == messages && newRequest == null) return
+        // More sessions in the same sources should not reopen a quiet island.
+        if (stack.isNotEmpty() && compactWorkSources(messages) == stack && compactWorkSources(items) == stack) {
+            messages = items
+            current = items[index]
+            describeStack()
+            return
+        }
         seen.retainAll(items.mapNotNull { alert -> alert.preview?.let { alert.source to it.id } }.toSet())
-        val reopen = newRequest != null || items.any { it !in messages }
+        val reopen = stack.isNotEmpty() || newRequest != null || items.any { it !in messages }
         if (reopen) shownLabels.clear() else shownLabels.retainAll(items.toSet())
         removeCallbacks(closeDetail)
         detailMotion?.cancel()
@@ -165,6 +192,7 @@ internal class ActivityIsland(context: Context) : View(context) {
         if (reveal < 1f) {
             doneTime = 0f
             compact = 0f
+            stack = emptyList()
             pillWidth = needed
             index = incoming.coerceAtLeast(0)
             current = items[index]
@@ -265,6 +293,20 @@ internal class ActivityIsland(context: Context) : View(context) {
         val opening = reopen && initialCompact > 0f
         val finalCompact = if (reopen || initialCompact == 0f) 0f else 1f
         doneTime = if (finalCompact == 1f || current in shownLabels) (CHECK_DRAW_MS + DONE_PULSE_MS).toFloat() else 0f
+        if (opening && previous != null) {
+            val duration = ISLAND_SWAP_MS + ISLAND_COMPACT_MS
+            animate(duration, 0f, duration.toFloat(), { ms ->
+                slide = islandSwapSlide(ms)
+                val progress = islandReopenProgress(ms)
+                compact = initialCompact * (1f - progress)
+                pillWidth = start + (target - start) * islandSettle(progress)
+            }) {
+                previous = null
+                stack = emptyList()
+                schedule()
+            }
+            return
+        }
         // Start widening before the scroll. Let outgoing text clear before narrowing.
         val scrollDelay = if (target > start || opening) 140f else 0f
         val resizeDelay = if (!opening && target < start && previous != null) ISLAND_SCROLL_MS * 0.6f else 0f
@@ -276,6 +318,7 @@ internal class ActivityIsland(context: Context) : View(context) {
             slide = if (previous == null) 1f else islandSettle((ms - scrollDelay) / ISLAND_SCROLL_MS, spring = 20f)
         }) {
             previous = null
+            if (finalCompact == 0f) stack = emptyList()
             schedule()
         }
     }
@@ -342,6 +385,32 @@ internal class ActivityIsland(context: Context) : View(context) {
         canvas.drawPath(check, alertMark)
     }
 
+    private fun drawSource(canvas: Canvas, source: ActivitySource, x: Float, alpha: Int, growth: Float, overlap: Float) {
+        if (alpha == 0) return
+        val tint = sourceTint(source).toArgb()
+        val icon = icons.getOrPut(source) {
+            requireNotNull(context.getDrawable(sourceIcon(source) ?: R.drawable.ic_activity_monitor))
+                .mutate().also { it.setTint(tint) }
+        }
+        val y = 15f * density
+        if (overlap > 0f) {
+            // A dark rim separates the overlapping circles without covering the glyphs.
+            disc.color = bg.color
+            disc.alpha = (alpha * overlap).roundToInt()
+            canvas.drawCircle(x, y, 11f * density, disc)
+            disc.color = tint
+            disc.alpha = (alpha * overlap * 0.16f).roundToInt()
+            canvas.drawCircle(x, y, 9.7f * density, disc)
+        }
+        val t3 = source == ActivitySource.T3
+        val halfWidth = (if (t3) 7f + (9.5f * WORDMARK_SCALE - 7f) * growth else 7.5f - overlap) * density
+        val halfHeight = if (t3) halfWidth * icon.intrinsicHeight / icon.intrinsicWidth else halfWidth
+        icon.setBounds((x - halfWidth).roundToInt(), (y - halfHeight).roundToInt(),
+            (x + halfWidth).roundToInt(), (y + halfHeight).roundToInt())
+        icon.alpha = alpha
+        icon.draw(canvas)
+    }
+
     override fun onDraw(canvas: Canvas) {
         val item = current ?: return
         val scale = islandScale(reveal)
@@ -350,7 +419,8 @@ internal class ActivityIsland(context: Context) : View(context) {
         val h = 30f * density
         val expandedWidth = minOf(width.toFloat(), 250f * density).coerceAtLeast(pillWidth)
         val tuck = islandTuck(compact)
-        val restingWidth = pillWidth + (54f * density - pillWidth) * tuck
+        val compactWidth = (54f + (stack.size - 1).coerceAtLeast(0) * STACK_STEP_DP) * density
+        val restingWidth = pillWidth + (compactWidth - pillWidth) * tuck
         val rowWidth = restingWidth + (expandedWidth - restingWidth) * islandDetailWidth(detail)
         val w = h + (rowWidth - h) * expand
         val body = islandDetailHeight(detail)
@@ -368,21 +438,17 @@ internal class ActivityIsland(context: Context) : View(context) {
             canvas.save()
             // A short, eased crossfade keeps the island itself stationary.
             canvas.translate(0f, h * 0.78f * offset)
-            val tint = sourceTint(alert.source).toArgb()
-            val icon = icons.getOrPut(alert.source) {
-                requireNotNull(context.getDrawable(sourceIcon(alert.source) ?: R.drawable.ic_activity_monitor))
-                    .mutate().also { it.setTint(tint) }
+            val iconAlpha = 255 * opacity * smooth(scale * 3f)
+            val spread = smooth((compact - 0.28f) / 0.64f) * expand.coerceIn(0f, 1f)
+            if (stack.isNotEmpty() && spread > 0f && alert == (previous ?: current) && alert.state == ClaudeState.Working) {
+                stack.forEachIndexed { i, source ->
+                    val x = h / 2 + i * STACK_STEP_DP * density * spread
+                    val fade = if (source == alert.source) 1f else spread
+                    drawSource(canvas, source, x, (iconAlpha * fade).roundToInt(), 0f, spread)
+                }
+            } else {
+                drawSource(canvas, alert.source, h / 2, iconAlpha.roundToInt(), expand * (1f - tuck), 0f)
             }
-            val pad = (7.5f * density).roundToInt()
-            val edge = (22.5f * density).roundToInt()
-            if (alert.source == ActivitySource.T3) {
-                val halfWidth = (7f + (9.5f * WORDMARK_SCALE - 7f) * expand * (1f - tuck)) * density
-                val halfHeight = halfWidth * icon.intrinsicHeight / icon.intrinsicWidth
-                icon.setBounds((h / 2 - halfWidth).roundToInt(), (h / 2 - halfHeight).roundToInt(),
-                    (h / 2 + halfWidth).roundToInt(), (h / 2 + halfHeight).roundToInt())
-            } else icon.setBounds(pad, pad, edge, edge)
-            icon.alpha = (255 * opacity * smooth(scale * 3f)).roundToInt()
-            icon.draw(canvas)
             val labelFade = islandLabelAlpha(compact)
             val brandAlpha = (255 * opacity * labelFade * smooth((reveal - 0.65f) / 0.2f)).roundToInt()
             if (brandAlpha > 0) wordmarks[alert.source]?.let { mark ->
